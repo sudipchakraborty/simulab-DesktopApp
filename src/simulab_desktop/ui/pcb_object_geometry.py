@@ -140,14 +140,14 @@ def canvas_objects(info, design, layers):
         handles = tuple(transform.map(handle) for handle in _corners(rect))
         yield CanvasObject(row["uuid"], "image", row, transform.map(_rectangle(rect)), True, handles)
     for row in info.get("footprint_locations", ()):
-        if row.get("uuid") and row.get("bounds") and (row["layer"] in visible or any(
-                layer.startswith(row["layer"][:2]) for layer in visible)):
+        placement_layer = row.get("layer") or ("B.Cu" if row.get("side") == "back" else "F.Cu")
+        if row.get("uuid") and row.get("bounds") and any(layer.startswith(placement_layer[:2]) for layer in visible):
             x1, y1, x2, y2 = row["bounds"]
             rect = QRectF(x1, y1, x2 - x1, y2 - y1)
             yield CanvasObject(row["uuid"], "footprint", row, _rectangle(rect), True)
     for collection, kind in (("tracks", "track"), ("arcs", "track-arc"), ("vias", "via")):
         for row in design.get(collection, ()):
-            if not row.get("uuid") or not visible.intersection(row["layers"]):
+            if not row.get("uuid") or not visible.intersection(row.get("layers") or (row.get("layer"),)):
                 continue
             if kind == "via":
                 radius = row["size"] / 2
