@@ -1,6 +1,6 @@
 <# .SYNOPSIS Launch SimuLab Desktop in a hidden-console native Python window. #>
 [CmdletBinding()]
-param([string]$Project, [switch]$Console, [switch]$NoRestore)
+param([string]$Project, [switch]$Console, [switch]$NoRestore, [string]$PcbProject)
 $ErrorActionPreference = 'Stop'
 $pythonExecutable = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $pythonExecutable)) {
@@ -9,6 +9,7 @@ if (-not (Test-Path -LiteralPath $pythonExecutable)) {
 $applicationArguments = @('-m', 'simulab_desktop')
 if ($NoRestore) { $applicationArguments += '--no-restore' }
 if ($Project) { $applicationArguments += $Project }
+if ($PcbProject) { $applicationArguments += @('--pcb', $PcbProject) }
 if ($Console) {
     & $pythonExecutable @applicationArguments
 } else {

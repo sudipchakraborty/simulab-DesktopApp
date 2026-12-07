@@ -1,0 +1,8 @@
+{
+  "referenceIlluminanceLux": 100,
+  "referenceResistanceOhms": 10000,
+  "maximumIlluminanceLux": 100000,
+  "darkResistanceOhms": 1000000,
+  "minimumResistanceOhms": 100,
+  "exponent": 0.7
+}

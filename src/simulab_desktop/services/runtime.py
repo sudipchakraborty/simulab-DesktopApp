@@ -1,4 +1,4 @@
-"""@brief Asynchronous versioned transport to an isolated genuine MCU runtime."""
+"""@brief Asynchronous versioned transport to the isolated circuit and MCU runtime."""
 
 from __future__ import annotations
 
@@ -15,13 +15,16 @@ class RuntimeProcess(QObject):
     """@brief Supervise a replaceable local engine without blocking the Qt event loop.
     @param node Executable path; otherwise SIMULAB_NODE or the system PATH is used.
     @param bridge Standalone bridge entry; defaults to the installed package.
+    @param report_command_errors Include per-request engine errors in the failed signal.
+        The message signal carries error replies with their request ID regardless.
     """
 
     message = Signal(dict)
     failed = Signal(str)
     ready = Signal()
 
-    def __init__(self, node: str | None = None, bridge: Path | None = None, parent=None):
+    def __init__(self, node: str | None = None, bridge: Path | None = None, parent=None,
+                 *, report_command_errors: bool = True):
         super().__init__(parent)
         self.node = node or os.environ.get("SIMULAB_NODE") or shutil.which("node")
         self.bridge = bridge or Path(__file__).parents[1] / "runtime" / "bridge.mjs"
@@ -35,6 +38,7 @@ class RuntimeProcess(QObject):
         self._id = 0
         self._ready = False
         self._closing = False
+        self._report_command_errors = report_command_errors
         self._buffer = bytearray()
         self._pending: list[dict] = []
         self.last_stderr = ""
@@ -44,7 +48,7 @@ class RuntimeProcess(QObject):
         if self.process.state() != QProcess.ProcessState.NotRunning:
             return True
         if not self.node:
-            self.failed.emit("Node.js 24+ is required for real MCU execution. Install Node or set SIMULAB_NODE.")
+            self.failed.emit("Node.js 24+ is required for circuit simulation. Install Node or set SIMULAB_NODE.")
             return False
         if not self.bridge.is_file():
             self.failed.emit(f"Packaged runtime is missing: {self.bridge}")
@@ -85,6 +89,12 @@ class RuntimeProcess(QObject):
         self.session += 1
         self.close()
 
+    def load_bench(self, project: dict) -> int:
+        """@brief Load a projected boardless bench under a new session identity."""
+        self.session += 1
+        self._pending.clear()
+        return self.send("load-bench", project=project)
+
     def _write(self, message: dict):
         self.process.write((json.dumps(message, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8"))
 
@@ -119,7 +129,7 @@ class RuntimeProcess(QObject):
                 continue
             if reply.get("session") != self.session:
                 continue
-            if reply.get("type") == "error":
+            if self._report_command_errors and reply.get("type") == "error":
                 self.failed.emit(str(reply.get("message", "Runtime execution failed.")))
             self.message.emit(reply)
 
@@ -128,7 +138,7 @@ class RuntimeProcess(QObject):
 
     def _error(self, _error):
         if not self._closing:
-            self.failed.emit(f"Unable to execute the real MCU runtime: {self.process.errorString()}")
+            self.failed.emit(f"Unable to execute the SimuLab runtime: {self.process.errorString()}")
 
     def _finished(self, code, _status):
         self._ready = False

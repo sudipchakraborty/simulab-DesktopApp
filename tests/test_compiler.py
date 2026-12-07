@@ -317,6 +317,76 @@ def test_hosts_with_shared_cache_never_compile_each_others_source(tmp_path, isol
         second.close()
 
 
+@pytest.fixture
+def esp_core_companion_runtime(tmp_path):
+    runtime = tmp_path / "fixture-runtime"
+    source = Path(__file__).parents[1] / "src" / "simulab_desktop" / "compiler_runtime"
+    shutil.copytree(source, runtime)
+    # Exercise the bundled host configuration and cache. Replace only the Arduino runner.
+    (runtime / "runner.mjs").write_text('''
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+export function commandRunner() {
+  const run = async (args, { arduinoCachePath }) => {
+    const core = join(arduinoCachePath, 'cores', 'esp32s3_fixture', 'core.a');
+    await mkdir(dirname(core), { recursive: true });
+    await writeFile(core, '!<arch>\\nSDK archive');
+    const sketch = await readFile(join(args.at(-1), 'sketch.ino'));
+    if (sketch.toString() === 'rejected sketch') return { code: 1, stdout: '', stderr: 'Sketch compile error' };
+    const output = args[args.indexOf('--output-dir') + 1];
+    await writeFile(join(output, 'sketch.ino.merged.bin'), sketch);
+    return { code: 0, stdout: '', stderr: '' };
+  };
+  run.fingerprint = async () => 'a'.repeat(64);
+  run.supportsEspCoreCache = async () => true;
+  return run;
+}
+''', encoding="utf-8")
+    return runtime
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node is an explicit runtime dependency")
+def test_esp_core_archive_survives_across_distinct_host_profiles(tmp_path, esp_core_companion_runtime):
+    shared = tmp_path / "local-data" / "compiler" / "shared-cores"
+    for profile, sketch, restored in (("first", "first sketch", False), ("second", "changed sketch", True)):
+        private = tmp_path / profile / "compiler"
+        with LocalCompiler(runtime_dir=esp_core_companion_runtime, cli_executable=shutil.which("node"),
+                           cache_dir=private, esp_core_cache_dir=shared) as local:
+            private_root = local.runtime_root
+            assert private_root.parent == private.resolve()
+            result = local.compile("esp32s3", {"sketch.ino": sketch})
+            assert result["success"] and result["coreCacheRestored"] is restored
+            assert result["cached"] is False
+            assert local.fetch_artifact({"job": result["job"], "name": "sketch.ino.merged.bin"}) == sketch.encode()
+        assert not private_root.exists()
+    assert [path.name for path in shared.iterdir()] == ["esp32s3.core"]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node is an explicit runtime dependency")
+def test_legacy_esp_core_archive_promotes_after_successful_build(tmp_path, esp_core_companion_runtime):
+    profile = tmp_path / "first" / "compiler"
+    shared = tmp_path / "local-data" / "compiler" / "shared-cores"
+    toolchain = {"runtime_dir": esp_core_companion_runtime, "cli_executable": shutil.which("node")}
+    with LocalCompiler(cache_dir=profile, **toolchain) as legacy:
+        first = legacy.compile("esp32s3", {"sketch.ino": "first sketch"})
+        assert first["success"] and not first["coreCacheRestored"]
+    archive = profile / "esp32-core-cache-v1" / "esp32s3.core"
+    saved_archive = archive.read_bytes()
+
+    with LocalCompiler(cache_dir=profile, esp_core_cache_dir=shared, **toolchain) as upgraded:
+        rejected = upgraded.compile("esp32s3", {"sketch.ino": "rejected sketch"})
+        assert not rejected["success"] and rejected["coreCacheRestored"]
+        assert not shared.exists()
+        accepted = upgraded.compile("esp32s3", {"sketch.ino": "changed sketch"})
+        assert accepted["success"] and accepted["coreCacheRestored"] and not accepted["cached"]
+    promoted = shared / "esp32s3.core"
+    assert promoted.read_bytes() == archive.read_bytes() == saved_archive
+
+    with LocalCompiler(cache_dir=tmp_path / "next" / "compiler", esp_core_cache_dir=shared, **toolchain) as reopened:
+        result = reopened.compile("esp32s3", {"sketch.ino": "another sketch"})
+        assert result["success"] and result["coreCacheRestored"] and not result["cached"]
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node is an explicit runtime dependency")
 def test_each_host_owns_unique_root_and_close_preserves_unrelated_data(tmp_path):
     cache = tmp_path / "cache"

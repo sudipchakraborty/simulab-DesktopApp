@@ -4279,6 +4279,9 @@ var Esp32S3Runtime = class {
   }
 };
 
+// desktop-domain-entry.mjs
+var import_avr8js3 = __toESM(require_cjs(), 1);
+
 // ../simulab-frontend/src/circuit/boardRegistry.ts
 var mcuKinds = ["uno", "nano", "mega2560", "yd-esp32-s3"];
 function isMcuKind(kind) {
@@ -4381,6 +4384,7 @@ function solveDc(nodes, drivers, branches, limit = 256) {
         if (other === n) continue;
         const g = 1 / b.ohms;
         row[index.get(n)] += g;
+        row[unknown.length] += (b.a === n ? 1 : -1) * g * (b.voltageDrop ?? 0);
         if (fixed.has(other)) row[unknown.length] += g * fixed.get(other);
         else row[index.get(other)] -= g;
       }
@@ -4412,7 +4416,7 @@ function solveDc(nodes, drivers, branches, limit = 256) {
   }
   for (const b of branches)
     if (volts[b.a] != null && volts[b.b] != null && Number.isFinite(b.ohms) && b.ohms >= 1e-6 && b.ohms <= 1e12)
-      currents[b.id] = (volts[b.a] - volts[b.b]) / b.ohms;
+      currents[b.id] = (volts[b.a] - volts[b.b] - (b.voltageDrop ?? 0)) / b.ohms;
   return { volts, currents, issues };
 }
 
@@ -7707,7 +7711,7 @@ var CircuitRuntime = class {
           ohms: Number(c.properties.shuntOhms ?? 0.1)
         });
     }
-    const dc = solveDc(nodes, Object.fromEntries(drivers), branches);
+    const dc = this.solveNetwork(nodes, Object.fromEntries(drivers), branches);
     this.dcCurrents = dc.currents;
     this.dcIssues = dc.issues;
     this.pins = {};
@@ -7716,6 +7720,10 @@ var CircuitRuntime = class {
       for (const p of catalog[c.kind].pins)
         this.pins[c.id][p.id] = dc.volts[root(this.key(c.id, p.id))] ?? null;
     }
+  }
+  /** @brief Resolve the electrical network. Desktop subclasses may add circuit branches. */
+  solveNetwork(nodes, drivers, branches) {
+    return solveDc(nodes, drivers, branches);
   }
   connected(c, p, boardPin) {
     const board = this.project.components.find(
@@ -8906,7 +8914,21 @@ var InstrumentSession = class {
     }
   }
 };
+
+// desktop-domain-entry.mjs
+var {
+  AVRADC: desktopAdc,
+  ADCMuxInputType: desktopAdcMux,
+  ADCReference: desktopAdcRef,
+  adcConfig: desktopAdcConfig,
+  AVRSPI: desktopSpi,
+  spiConfig: desktopSpiConfig
+} = import_avr8js3.default;
 export {
+  desktopAdcMux as ADCMuxInputType,
+  desktopAdcRef as ADCReference,
+  desktopAdc as AVRADC,
+  desktopSpi as AVRSPI,
   AvrRuntime,
   CircuitRuntime,
   ENGINE_CONTRACT_VERSION,
@@ -8914,6 +8936,7 @@ export {
   InstrumentRequestError,
   InstrumentSession,
   UnoRuntime,
+  desktopAdcConfig as adcConfig,
   buttonInputs,
   capabilities,
   catalog,
@@ -8928,5 +8951,6 @@ export {
   parseProject,
   parseWorkspace,
   projectSignals,
-  simulationTarget
+  simulationTarget,
+  desktopSpiConfig as spiConfig
 };

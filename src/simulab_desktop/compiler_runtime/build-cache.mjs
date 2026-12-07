@@ -60,34 +60,55 @@ export async function fileTreeFingerprint(paths, { maxFiles = 200000, maxDirecto
     if (files.length > maxFiles || seen.size > maxDirectories) throw new Error('Toolchain exceeds cache validation file/directory limit');
     if (performance.now() > deadline) throw new Error('Compiler cache validation timed out');
   };
-  const walk = async (path) => {
+  // Prefetch a bounded batch of sibling directories. Visit them in the same
+  // sorted order so overlapping roots and reparse points retain their identity.
+  const inspect = async (path) => {
     bounded();
     let info;
-    try { info = await stat(path, { bigint: true }); }
-    catch (error) { if (error.code === 'ENOENT') return; throw error; }
-    if (info.isDirectory()) {
-      const canonical = await realpath(path);
-      if (seen.has(canonical)) return;
-      seen.add(canonical);
-      bounded();
-      onEntry?.(resolve(path), directorySignature(info));
-      const children = await readdir(path, { withFileTypes: true });
-      for (const child of children.sort((a, b) => a.name.localeCompare(b.name))) {
-        bounded();
-        if (child.name === '__pycache__' || child.name === '.git' || /\.py[co]$/i.test(child.name)) continue;
-        if (child.isFile()) files.push(join(path, child.name));
-        else await walk(join(path, child.name));
-      }
-    } else if (info.isFile()) {
-      files.push(path);
+    try {
+      info = await stat(path, { bigint: true });
+      if (!info.isDirectory()) return { path, info };
+      const [canonical, children] = await Promise.all([realpath(path), readdir(path, { withFileTypes: true })]);
+      return { path, info, canonical, children };
+    } catch (error) {
+      if (error.code === 'ENOENT' && !info) return undefined;
+      throw error;
     }
   };
-  for (const path of paths.filter(Boolean)) await walk(resolve(path));
+  const walk = async (entry) => {
+    if (!entry) return;
+    const { path, info, canonical, children } = entry;
+    if (!children) {
+      if (info.isFile()) files.push(path);
+      return;
+    }
+    if (seen.has(canonical)) return;
+    seen.add(canonical);
+    bounded();
+    onEntry?.(resolve(path), directorySignature(info));
+    const directories = [];
+    for (const child of children.sort((a, b) => a.name.localeCompare(b.name))) {
+      bounded();
+      if (child.name === '__pycache__' || child.name === '.git' || /\.py[co]$/i.test(child.name)) continue;
+      const childPath = join(path, child.name);
+      if (child.isFile()) files.push(childPath);
+      else directories.push(childPath);
+    }
+    for (let i = 0; i < directories.length; i += 16) {
+      const entries = await Promise.all(directories.slice(i, i + 16).map(inspect));
+      for (const nested of entries) await walk(nested);
+    }
+  };
+  const roots = paths.filter(Boolean).map((path) => resolve(path));
+  for (let i = 0; i < roots.length; i += 16) {
+    const entries = await Promise.all(roots.slice(i, i + 16).map(inspect));
+    for (const entry of entries) await walk(entry);
+  }
   bounded();
   files.sort();
-  for (let i = 0; i < files.length; i += 32) {
+  for (let i = 0; i < files.length; i += 64) {
     bounded();
-    entries.push(...await Promise.all(files.slice(i, i + 32).map(async (path) => {
+    entries.push(...await Promise.all(files.slice(i, i + 64).map(async (path) => {
       let info;
       try { info = await stat(path, { bigint: true }); }
       catch (error) { if (error.code === 'ENOENT') return [resolve(path), 'missing']; throw error; }

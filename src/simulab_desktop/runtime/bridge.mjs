@@ -3,8 +3,10 @@
  */
 import { readFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
+import { solveDcSnapshot } from "./dc-preview.mjs";
 import { RuntimeSession, SessionError, InstrumentRequestError } from "./session.mjs";
 import { pacingDelay } from "./pacing.mjs";
+import { BenchSession } from "./bench-session.mjs";
 import * as espBinding from "../resources/emulators/esp-emu-0.51.0/esp_emu.js";
 
 const VERSION = "1.0.0";
@@ -70,12 +72,14 @@ function disposeActive() {
 /** @brief Surface original engine errors. Input/request rejection never substitutes another firmware image. */
 function failure(command, error) {
   const instrument = error instanceof InstrumentRequestError;
+  const scope = command.type === "scope-probes" && error.code === "INVALID_SCOPE_PROBE";
   const id = Number.isSafeInteger(command.id) && command.id >= 0 ? command.id : 0;
   const owner = Number.isSafeInteger(command.session) && command.session >= 0 ? command.session : sessionId;
-  send(instrument ? "instrument-error" : "error", id, owner, {
+  send(scope ? "scope-error" : instrument ? "instrument-error" : "error", id, owner, {
     code: error.code ?? (instrument ? "INSTRUMENT_REQUEST" : "RUNTIME_ERROR"),
     message: error instanceof Error ? error.message : String(error),
     ...(instrument ? { componentId: command.componentId } : {}),
+    ...(scope ? { revision: command.revision } : {}),
   });
 }
 
@@ -93,7 +97,7 @@ function tick() {
   try {
     const s3 = current.target === "esp32s3";
     const mega = current.target === "mega2560";
-    current.runSlice(s3 ? 100000 : mega ? 16000 : 160000);
+    current.runSlice(sliceBudget(current));
     if (current.latest.timeMicros < lastTickMicros) rebasePacing();
     lastTickMicros = current.latest.timeMicros;
     const now = performance.now();
@@ -107,6 +111,12 @@ function tick() {
     try { current.runtime.stop(); } catch { /* Preserve the original WASM/CPU error. */ }
     failure({ id: 0, session: current.id }, error);
   }
+}
+
+function sliceBudget(current) {
+  if (current.target === "bench") return 64;
+  const ordinary = current.target === "esp32s3" ? 100000 : current.target === "mega2560" ? 16000 : 160000;
+  return Math.min(ordinary, current.generatorCycles ?? ordinary);
 }
 
 function startLive() {
@@ -136,8 +146,9 @@ async function run(command, current) {
     while (remaining > 0) {
       if (active !== current || deterministic !== token)
         throw new SessionError("STALE_SESSION", "The loaded session changed during execution.");
-      const result = current.runSlice(Math.min(s3 ? 100000 : current.target === "mega2560" ? 16000 : 160000, remaining));
-      remaining = s3 ? remaining - Math.min(100000, remaining) : Math.max(0, endCycle - result.cycles);
+      const budget = Math.min(sliceBudget(current), remaining);
+      const result = current.runSlice(budget);
+      remaining = s3 ? remaining - budget : Math.max(0, endCycle - result.cycles);
       await new Promise(resolve => setImmediate(resolve));
       if (active !== current || deterministic !== token)
         throw new SessionError("STALE_SESSION", "The loaded session changed during execution.");
@@ -155,7 +166,13 @@ async function dispatch(command) {
       !Number.isSafeInteger(command.id) || command.id < 0 ||
       !Number.isSafeInteger(command.session) || command.session < 0 || typeof command.type !== "string")
     throw new SessionError("INVALID_PROTOCOL", "Expected JSON protocol 1.0.0 with nonnegative integer id/session.");
-  if (command.type === "load") {
+  if (command.type === "solve-dc") {
+    if (command.session !== 0)
+      throw new SessionError("INVALID_DC_SESSION", "DC preview uses the standalone session 0.");
+    send("dc-snapshot", command.id, command.session, { projection: solveDcSnapshot(command.project) });
+    return;
+  }
+  if (command.type === "load" || command.type === "load-bench") {
     if (command.session <= sessionId)
       throw new SessionError("STALE_SESSION", "A firmware load requires a newer monotonic session ID.");
     disposeActive();
@@ -164,7 +181,7 @@ async function dispatch(command) {
       espBinding.initSync({ module: readFileSync(new URL("../resources/emulators/esp-emu-0.51.0/esp_emu_bg.wasm", import.meta.url)) });
       initializedEsp = true;
     }
-    active = new RuntimeSession(command, espBinding);
+    active = command.type === "load-bench" ? new BenchSession(command) : new RuntimeSession(command, espBinding);
     snapshot(command);
     return;
   }
@@ -187,6 +204,8 @@ async function dispatch(command) {
   }
   const current = active;
   if (!current) throw new SessionError("NOT_LOADED", "Load compatible firmware before operating the MCU.");
+  if (current.target === "bench" && ["step", "uart", "pin", "instrument"].includes(command.type))
+    throw new SessionError("UNSUPPORTED_COMMAND", "This operation requires a running MCU and compatible firmware.");
   switch (command.type) {
     case "run": await run(command, current); return;
     case "start": case "resume":
@@ -195,6 +214,7 @@ async function dispatch(command) {
     case "pause": case "stop": case "reset":
       cancelLive(); current.lifecycle(command.type); snapshot(command); return;
     case "snapshot": snapshot(command); return;
+    case "scope-probes": current.setScopeProbes(command.revision, command.probes); snapshot(command); return;
     case "step": current.step(); cancelLive(); snapshot(command); return;
     case "uart": current.uart(command.text); snapshot(command); return;
     case "pin": current.setPin(command.pin, command.level); snapshot(command); return;

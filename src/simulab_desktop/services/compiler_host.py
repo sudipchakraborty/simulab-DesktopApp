@@ -59,12 +59,25 @@ def discover_toolchain(cli_executable=None, config_file=None):
     return executable, config
 
 
+def _default_compiler_cache_dir() -> Path:
+    return Path(os.environ.get("LOCALAPPDATA", Path.home() / ".cache")) / "SimuLabDesktop" / "compiler"
+
+
+def default_esp_core_cache_dir() -> Path:
+    """@brief Return the per-user ESP32 SDK archive location shared by Desktop profiles.
+
+    @return Absolute archive directory. Working builds and firmware use private host roots.
+    """
+    return _default_compiler_cache_dir().resolve() / "esp32-core-cache-v1"
+
+
 class LocalCompiler:
     """@brief Injectably supervise a private ephemeral-loopback compiler host.
     @param node_executable Existing Node executable (Node 24+ is supported).
     @param cli_executable Installed Arduino CLI; missing tools yield actionable status.
     @param config_file Existing installed-toolchain YAML configuration.
     @param cache_dir Parent of private per-start build/cache directories.
+    @param esp_core_cache_dir Optional shared SDK archive directory. Defaults below cache_dir.
     @param runtime_dir Optional independent copy of the bundled compiler host modules.
     @details start() is required before operations, or use the context manager. All
     methods block and belong in a background worker. close() kills this process tree
@@ -72,13 +85,15 @@ class LocalCompiler:
     """
 
     def __init__(self, *, node_executable=None, cli_executable=None, config_file=None,
-                 cache_dir=None, runtime_dir=None, request_timeout=10, compile_timeout=600,
-                 poll_interval=0.15, startup_timeout=10):
+                 cache_dir=None, esp_core_cache_dir=None, runtime_dir=None,
+                 request_timeout=10, compile_timeout=600, poll_interval=0.15, startup_timeout=10):
         from .compiler import _positive
         self.node_executable = _resolve_executable(node_executable or "node")
         self.cli_executable, self.config_file = discover_toolchain(cli_executable, config_file)
-        default_cache = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".cache")) / "SimuLabDesktop" / "compiler"
-        self.cache_dir = Path(cache_dir or default_cache).expanduser().resolve()
+        self.cache_dir = Path(cache_dir or _default_compiler_cache_dir()).expanduser().resolve()
+        self._esp_core_cache_dir = None
+        if esp_core_cache_dir is not None:
+            self._esp_core_cache_dir = Path(os.path.abspath(Path(esp_core_cache_dir).expanduser()))
         self.runtime_dir = Path(runtime_dir or Path(__file__).resolve().parent.parent / "compiler_runtime").resolve()
         self.startup_timeout = _positive(startup_timeout, "startup_timeout")
         self._options = dict(request_timeout=request_timeout, compile_timeout=compile_timeout, poll_interval=poll_interval)
@@ -109,6 +124,19 @@ class LocalCompiler:
         """
         return self._runtime_root
 
+    def _shared_core_path(self) -> str | None:
+        """Return the optional shared location if its parent can be prepared safely."""
+        path = self._esp_core_cache_dir
+        if path is None:
+            return None
+        try:
+            if path.resolve() != path or (path.exists() and not path.is_dir()):
+                return None
+            path.parent.mkdir(parents=True, exist_ok=True)
+            return str(path) if path.resolve() == path else None
+        except (OSError, RuntimeError):
+            return None  # Optional acceleration can fall back to the profile archive directory.
+
     def start(self):
         """@brief Launch the bundled host with an in-memory token; return this service."""
         from .compiler import CompilerClient, CompilerError
@@ -129,6 +157,7 @@ class LocalCompiler:
         self._token = secrets.token_hex(32)
         environment = os.environ.copy()
         environment.pop("SIMULAB_TOKEN", None)
+        environment.setdefault("UV_THREADPOOL_SIZE", "8")
         options = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                        text=True, encoding="utf-8", errors="replace", bufsize=1, env=environment,
                        cwd=str(self.runtime_dir))
@@ -155,6 +184,9 @@ class LocalCompiler:
             configuration = {"token": self._token, "executable": self.cli_executable,
                              "configFile": self.config_file, "root": str(self._runtime_root),
                              "timeoutMs": max(1000, min(1_800_000, int(self._options["compile_timeout"] * 1000)))}
+            shared_core_path = self._shared_core_path()
+            if shared_core_path is not None:
+                configuration["espCoreCacheDir"] = shared_core_path
             owned.stdin.write(json.dumps(configuration) + "\n")
             owned.stdin.flush()
             try:

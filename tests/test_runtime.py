@@ -133,6 +133,53 @@ class RuntimeTests(unittest.TestCase):
         self.assertGreater(stepped["snapshot"]["cycles"], 0)
         self.assertEqual(stepped["snapshot"]["state"], "paused")
 
+    def test_real_firmware_drives_led_using_its_electrical_parameters(self):
+        project = circuit(extras=[
+            component("resistor", "limiter", {"resistanceOhms": 220}),
+            component("led", "indicator", {"forwardVoltageV": 2, "forwardResistanceOhms": 30,
+                                             "minimumVisibleCurrentMa": 10}),
+        ], wires=[
+            wire("supply", "mcu", "D13", "limiter", "1"),
+            wire("input", "limiter", "2", "indicator", "A"),
+            wire("return", "indicator", "K", "mcu", "GND"),
+        ])
+        self.ok(self.bridge.load(project=project))
+        high = self.ok(self.bridge.command("run", cycles=5_000_000))
+        self.assertEqual(high["snapshot"]["gpio"]["D13"], 1)
+        self.assertIs(high["projection"]["ledStates"]["indicator"], True)
+        self.assertAlmostEqual(high["projection"]["components"]["indicator"]["values"]["forwardCurrentMa"], 12)
+        raised = self.ok(self.bridge.command(
+            "device", componentId="indicator", properties={"minimumVisibleCurrentMa": 15},
+        ))
+        self.assertEqual(raised["snapshot"]["gpio"]["D13"], 1)
+        self.assertIs(raised["projection"]["ledStates"]["indicator"], False)
+        self.assertAlmostEqual(raised["projection"]["components"]["indicator"]["values"]["forwardCurrentMa"], 12)
+        off = self.ok(self.bridge.command("run", cycles=4_000_000))
+        self.assertEqual(off["snapshot"]["gpio"]["D13"], 0)
+        self.assertAlmostEqual(off["projection"]["components"]["indicator"]["values"]["forwardCurrentMa"], 0)
+
+    def test_real_uno_blink_reverses_current_through_two_pin_bicolour_led(self):
+        from simulab_desktop.core.registry import create_registry
+
+        registry = create_registry()
+        project = circuit(extras=[
+            component("dc-supply", "bias", {"voltage": 2.5}),
+            component("resistor", "limiter", {"resistanceOhms": 100}),
+            component("led-bicolor-antiparallel", "indicator"),
+        ], wires=[
+            wire("output", "mcu", "D13", "limiter", "1"),
+            wire("upper", "limiter", "2", "indicator", "1"),
+            wire("lower", "indicator", "2", "bias", "POS"),
+            wire("return", "bias", "NEG", "mcu", "GND"),
+        ])
+        self.ok(self.bridge.load(project=registry.engine_project(project)))
+        for cycles, gpio, expected in ((5_000_000, 1, "G"), (4_000_000, 0, "R")):
+            results = self.ok(self.bridge.command("run", cycles=cycles))
+            self.assertEqual(results["snapshot"]["gpio"]["D13"], gpio)
+            channels = results["projection"]["components"]["indicator"]["values"]["channels"]
+            self.assertEqual({colour for colour, state in channels.items() if state["lit"]}, {expected})
+            self.assertGreater(channels[expected]["forwardCurrentMa"], 0)
+
     def test_nano_real_input_and_mega_native_firmware(self):
         self.ok(self.bridge.load("nano", "input-mirror.hex"))
         self.ok(self.bridge.command("pin", pin="D2", level=False))
@@ -289,7 +336,21 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(next_frame["snapshot"]["state"], "running")
 
     def test_s3_actual_boot_uart_gpio_and_no_instruction_debug(self):
-        self.ok(self.bridge.load("esp32s3", "esp32s3-reference.bin"))
+        # Arduino CLI normally emits a full flash-size merged file. Keep the
+        # real firmware at its original offsets and fill unused flash.
+        image = (PACKAGE / "resources" / "firmware" / "esp32s3-reference.bin").read_bytes()
+        merged = image.ljust(4 * 1024 * 1024, b"\xff")
+        project = circuit("yd-esp32-s3", extras=[
+            component("resistor", "limiter", {"resistanceOhms": 220}),
+            component("led", "indicator", {"forwardVoltageV": 2, "forwardResistanceOhms": 30,
+                                             "minimumVisibleCurrentMa": 5}),
+        ], wires=[
+            wire("supply", "mcu", "P1.4", "limiter", "1"),
+            wire("input", "limiter", "2", "indicator", "A"),
+            wire("return", "indicator", "K", "mcu", "P1.22"),
+        ])
+        self.ok(self.bridge.command("load", target="esp32s3", project=project,
+                                    firmwareBase64=base64.b64encode(merged).decode("ascii")))
         boot = self.ok(self.bridge.command("run", instructions=23_000_000))
         self.assertIn("MicroPython v1.29.0", boot["snapshot"]["serial"])
         self.assertIn(">>>", boot["snapshot"]["serial"])
@@ -297,6 +358,8 @@ class RuntimeTests(unittest.TestCase):
         high = self.ok(self.bridge.command("run", instructions=5_000_000))
         self.assertIn("\r\nNATIVE_HIGH\r\n", high["snapshot"]["serial"])
         self.assertEqual(high["snapshot"]["gpio"]["GPIO4"], 1)
+        self.assertIs(high["projection"]["ledStates"]["indicator"], True)
+        self.assertAlmostEqual(high["projection"]["components"]["indicator"]["values"]["forwardCurrentMa"], 5.2)
         self.ok(self.bridge.command("uart", text="q=Pin(5,Pin.IN); print('INPUT='+str(q.value()))\r"))
         self.ok(self.bridge.command("pin", pin="GPIO5", level=True))
         high_input = self.ok(self.bridge.command("run", instructions=5_000_000))

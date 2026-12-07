@@ -22,7 +22,8 @@ def main(argv=None):
     """
     parser = argparse.ArgumentParser(description="SimuLab native Python desktop circuit studio")
     parser.add_argument("project", nargs="?", help="Portable workspace or circuit JSON")
-    parser.add_argument("--data-dir", type=Path, help="Override local recovery/settings/cache directory")
+    parser.add_argument("--pcb", type=Path, help="Open a saved PCB project directly in SimuLab's board editor")
+    parser.add_argument("--data-dir", type=Path, help="Override local recovery, settings and private build directory")
     parser.add_argument("--plugin", action="append", default=[], help="Trusted local Python plugin file/directory")
     parser.add_argument("--example", choices=[p.stem for p in resource_path("examples").glob("*.json")])
     parser.add_argument("--no-restore", action="store_true", help="Ignore prior layout/recovery")
@@ -35,14 +36,14 @@ def main(argv=None):
     apply_theme(application)
     registry = create_registry(options.plugin)
     window = MainWindow(registry, data_dir=options.data_dir, restore=not options.no_restore)
-    if window._settings.get("lightTheme"):
-        apply_theme(application, light=True)
     if options.project:
         window.open_path(Path(options.project), confirm=False)
     elif options.example:
         window.open_path(resource_path("examples", options.example + ".json"), example=True, confirm=False)
     window.show()
-    QTimer.singleShot(100, window.view.fit_circuit)
+    if options.pcb:
+        window._open_pcb_workspace()
+        window._pcb_workspace.open_board(options.pcb, confirm=False)
     if options.screenshot:
         def capture():
             options.screenshot.parent.mkdir(parents=True, exist_ok=True)

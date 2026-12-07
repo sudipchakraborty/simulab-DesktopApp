@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "name": "SA56-11EWA",
+  "component_kind": "fnd-common-anode",
+  "pads": [
+    {
+      "number": "1",
+      "pin_id": "E",
+      "kind": "through_hole",
+      "shape": "rect",
+      "x": -5.08,
+      "y": 7.62,
+      "width": 1.8,
+      "height": 1.8,
+      "drill": 1,
+      "rotation": 0
+    },
+    {
+      "number": "2",
+      "pin_id": "D",
+      "kind": "through_hole",
+      "shape": "circle",
+      "x": -2.54,
+      "y": 7.62,
+      "width": 1.8,
+      "height": 1.8,
+      "drill": 1,
+      "rotation": 0
+    },
+    {
+      "number": "3",
+      "pin_id": "COM",
+      "kind": "through_hole",
+      "shape": "circle",
+      "x": 0.0,
+      "y": 7.62,
+      "width": 1.8,
+      "height": 1.8,
+      "drill": 1,
+      "rotation": 0
+    },
+    {
+      "number": "4",
+      "pin_id": "C",
+      "kind": "through_hole",
+      "shape": "circle",
+      "x": 2.54,
+      "y": 7.62,
+      "width": 1.8,
+      "height": 1.8,
+      "drill": 1,
+      "rotation": 0
+    },
+    {
+      "number": "5",
+      "pin_id": "DP",
+      "kind": "through_hole",
+      "shape": "circle",
+      "x": 5.08,
+      "y": 7.62,
+      "width": 1.8,
+      "height": 1.8,
+      "drill": 1,
+      "rotation": 0
+    },
+    {
+      "number": "6",
+      "pin_id": "B",
+      "kind": "through_hole",
+      "shape": "circle",
+      "x": 5.08,
+      "y": -7.62,
+      "width": 1.8,
+      "height": 1.8,
+      "drill": 1,
+      "rotation": 0
+    },
+    {
+      "number": "7",
+      "pin_id": "A",
+      "kind": "through_hole",
+      "shape": "circle",
+      "x": 2.54,
+      "y": -7.62,
+      "width": 1.8,
+      "height": 1.8,
+      "drill": 1,
+      "rotation": 0
+    },
+    {
+      "number": "8",
+      "pin_id": "COM",
+      "kind": "through_hole",
+      "shape": "circle",
+      "x": 0.0,
+      "y": -7.62,
+      "width": 1.8,
+      "height": 1.8,
+      "drill": 1,
+      "rotation": 0
+    },
+    {
+      "number": "9",
+      "pin_id": "F",
+      "kind": "through_hole",
+      "shape": "circle",
+      "x": -2.54,
+      "y": -7.62,
+      "width": 1.8,
+      "height": 1.8,
+      "drill": 1,
+      "rotation": 0
+    },
+    {
+      "number": "10",
+      "pin_id": "G",
+      "kind": "through_hole",
+      "shape": "circle",
+      "x": -5.08,
+      "y": -7.62,
+      "width": 1.8,
+      "height": 1.8,
+      "drill": 1,
+      "rotation": 0
+    }
+  ],
+  "description": "Kingbright SA56-11EWA, 0.56 inch single-digit common-anode display",
+  "body_width": 12.7,
+  "body_height": 19.05
+}

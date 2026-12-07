@@ -1,0 +1,16 @@
+{
+  "target": "atmega328p",
+  "clockHz": 16000000,
+  "compiler": "Arduino AVR GCC 7.3.0-atmel3.6.1-arduino7",
+  "compilerCommand": "avr-gcc -mmcu=atmega328p -DF_CPU=16000000UL -std=gnu11 -Os -Wall -Wextra -Werror -ffunction-sections -fdata-sections -Wl,--gc-sections [mode] -o native-parts.elf native-parts.c",
+  "objcopyCommand": "avr-objcopy -O ihex -R .eeprom native-parts.elf [output]",
+  "fixtures": {
+    "native-lcd.hex": {"mode": "-DTEST_LCD", "tests": "HD44780 4-bit initialization, four DDRAM row addresses and GPIO data readback"},
+    "native-i2c.hex": {"mode": "", "tests": "AVR TWI DS1307 calendar, CH bit and RAM wrap and PCF8574T address straps and GPIO"}
+  },
+  "sha256": {
+    "native-parts.c": "9ebe38a3928092b31ba2d66368e98d6beeb49a526f58f4e42513567943504e4e",
+    "native-lcd.hex": "593c16ba75e69021c8760cd5c406092d012c546d7f74b7430e53b0516b674a3c",
+    "native-i2c.hex": "53e6ca67f2ea89238ff422acb1250b2d138ab8cb2a6457596e255781e5afc043"
+  }
+}

@@ -1,0 +1,184 @@
+{
+  "ds3231": {
+    "label": "DS3231 breakout harness · 1 × 6 header",
+    "source": "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical",
+    "mounting": "connector",
+    "pins": {"VCC": ["1"], "GND": ["2"], "SDA": ["3"], "SCL": ["4"], "SQW": ["5"], "32K": ["6"]},
+    "note": "The 2.54 mm PCB header uses the SimuLab harness order. Wire by signal name to a breakout exposing SQW and 32K.",
+    "evidence": []
+  },
+  "mux4067": {
+    "label": "4067 breakout harness · 2 × 12 header",
+    "source": "Connector_PinHeader_2.54mm:PinHeader_2x12_P2.54mm_Vertical",
+    "mounting": "connector",
+    "pins": {
+      "VCC": ["1"], "GND": ["2"], "S0": ["3"], "S1": ["4"],
+      "S2": ["5"], "S3": ["6"], "COM": ["7"], "EN": ["8"],
+      "C0": ["9"], "C1": ["10"], "C2": ["11"], "C3": ["12"],
+      "C4": ["13"], "C5": ["14"], "C6": ["15"], "C7": ["16"],
+      "C8": ["17"], "C9": ["18"], "C10": ["19"], "C11": ["20"],
+      "C12": ["21"], "C13": ["22"], "C14": ["23"], "C15": ["24"]
+    },
+    "note": "This dual-row 2.54 mm footprint terminates a harness. Follow the selected breakout's signal labels when wiring it.",
+    "evidence": []
+  },
+  "rgb-led-common-cathode": {
+    "label": "Kingbright WP154A4SUREQBFZGC 5 mm RGB LED",
+    "source": "LED_THT:LED_D5.0mm-4_RGB",
+    "mounting": "direct",
+    "pins": {"R": ["1"], "K": ["2"], "B": ["3"], "G": ["4"]},
+    "note": "The common-cathode reference uses 1.27 mm lead spacing and 0.9 mm drills. Pad order from pin 1 is red, common cathode, blue, green.",
+    "evidence": ["https://www.kingbrightusa.com/images/catalog/SPEC/WP154A4SUREQBFZGC.pdf"]
+  },
+  "led-bicolor-antiparallel": {
+    "label": "Kingbright L-57EGW 5 mm two-lead red/green LED",
+    "source": "LED_THT:LED_D5.0mm",
+    "mounting": "direct",
+    "pins": {"1": ["1"], "2": ["2"]},
+    "note": "The datasheet shows 2.54 mm lead spacing and 0.9 mm drills. Pad 1 is the green anode and red cathode. Pad 2 is the red anode and green cathode.",
+    "evidence": ["https://www.kingbright.com/attachments/file/psearch/000/00/00/L-57EGW%28Ver.22A%29.pdf#page=1"]
+  },
+  "led-bicolor-common-cathode": {
+    "label": "Kingbright WP59EGW 5 mm common-cathode red/green LED",
+    "source": "LED_THT:LED_D5.0mm-3",
+    "mounting": "direct",
+    "pins": {"R": ["1"], "K": ["2"], "G": ["3"]},
+    "note": "Three through-hole leads on 2.54 mm centers. Pad 1 is the red anode, pad 2 is the common cathode, and pad 3 is the green anode.",
+    "evidence": ["https://www.kingbrightusa.com/images/catalog/SPEC/WP59EGW.pdf"]
+  },
+  "led-bicolor-common-anode": {
+    "label": "Kingbright WP59EGW/CA 5 mm common-anode red/green LED",
+    "source": "LED_THT:LED_D5.0mm-3",
+    "mounting": "direct",
+    "pins": {"R": ["1"], "A": ["2"], "G": ["3"]},
+    "note": "Three through-hole leads on 2.54 mm centers. Pad 1 is the red cathode, pad 2 is the common anode, and pad 3 is the green cathode.",
+    "evidence": ["https://www.kingbrightusa.com/images/catalog/SPEC/WP59EGW-CA.pdf"]
+  },
+  "ldr": {
+    "label": "Senba GL5528 5 mm photoresistor, 3 mm pitch",
+    "source": "OptoDevice:R_LDR_5.0x4.1mm_P3mm_Vertical",
+    "mounting": "direct",
+    "pins": {"1": ["1"], "2": ["2"]},
+    "note": "The through-hole lands fit the Senba GL5528 drawing's 3.00 mm pitch and 0.50 mm leads. The two terminals are nonpolar. Use the 3 mm pitch part when ordering.",
+    "evidence": ["https://www.marutsu.co.jp/contents/shop/marutsu/datasheet/GL5528.pdf#page=2"]
+  },
+  "magnetic-proximity-switch": {
+    "label": "Littelfuse 59165-1-T-00-D gull-wing reed switch",
+    "source": "native:littelfuse-59165-gull-wing.simulab-footprint.json",
+    "mounting": "direct",
+    "pins": {"1": ["1"], "2": ["2"]},
+    "note": "The normally open switch uses the gull-wing soldering pattern with two 2.03 x 1.14 mm lands and 20.83 mm outside span. The 57045 actuator magnet is mounted separately.",
+    "evidence": ["https://www.littelfuse.com/assetdocs/littelfuse_reed_switch_59165_datasheet.pdf?assetguid=5790fb05-694c-43c9-a75c-7a9f3464843b#page=1"]
+  },
+  "ws2812": {
+    "label": "Worldsemi WS2812B 5050 single LED",
+    "source": "LED_SMD:LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm",
+    "mounting": "direct",
+    "pins": {"VDD": ["1"], "GND": ["3"], "DIN": ["4"], "DOUT": ["2"]},
+    "note": "Direct fit for one WS2812B in the 5.0 × 5.0 mm PLCC-4 package. Use the strip's own connector footprint for a multi-pixel assembly.",
+    "evidence": ["https://cdn-shop.adafruit.com/datasheets/WS2812B.pdf"]
+  },
+  "ws2812-strip": {
+    "label": "WS2812B strip harness · 1 × 4 header",
+    "source": "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
+    "mounting": "connector",
+    "pins": {"VDD": ["1"], "GND": ["2"], "DIN": ["3"], "DOUT": ["4"]},
+    "note": "Wire power and data to the selected strip by signal name. DIN connects to the first pixel and DOUT connects to the last pixel output when exposed.",
+    "evidence": ["https://cdn-shop.adafruit.com/datasheets/WS2812B.pdf"]
+  },
+  "relay": {
+    "label": "Relay module harness · 1 × 6 header",
+    "source": "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical",
+    "mounting": "connector",
+    "pins": {"VCC": ["1"], "GND": ["2"], "IN": ["3"], "COM": ["4"], "NO": ["5"], "NC": ["6"]},
+    "note": "This 2.54 mm header is a low-voltage harness reference. Connect the control and contact signals by label and select connector ratings and spacing for the actual load.",
+    "evidence": []
+  },
+  "relay-spdt": {
+    "label": "Sanyou SRD Form C · 5 V coil",
+    "source": "Relay_THT:Relay_SPDT_SANYOU_SRD_Series_Form_C",
+    "mounting": "direct",
+    "pins": {"COIL_POS": ["2"], "COIL_NEG": ["5"], "COM": ["1"], "NO": ["3"], "NC": ["4"]},
+    "modelProperties": {"ratedVoltage": 5, "resistanceOhms": 70},
+    "note": "Five-pin Sanyou SRD Form C relay with a 5 V DC, 70 Ω coil. The bare coil needs a driver sized for the load and coil.",
+    "evidence": ["https://sanyourelay.oss-cn-shenzhen.aliyuncs.com/upload/file/20240126/3415cacc42b343098720ece6d1990f9f.pdf"]
+  },
+  "relay-dpdt": {
+    "label": "Omron G5V-2 DC5 · DPDT",
+    "source": "Relay_THT:Relay_DPDT_Omron_G5V-2",
+    "mounting": "direct",
+    "pins": {"COIL_POS": ["1"], "COIL_NEG": ["16"], "COM1": ["4"], "NO1": ["8"], "NC1": ["6"], "COM2": ["13"], "NO2": ["9"], "NC2": ["11"]},
+    "modelProperties": {"ratedVoltage": 5, "resistanceOhms": 50},
+    "note": "Standard Omron G5V-2 DC5, eight pins with a nonpolar 5 V DC, 50 Ω coil. The G5V-2-H1 high-sensitivity coil has different resistance.",
+    "evidence": ["https://components.omron.com/sites/components.omron.com.us/files/datasheet_pdf/K046-E1.pdf"]
+  },
+  "relay-spst-12v": {
+    "label": "Sanyou SRD Form A · 12 V coil",
+    "source": "Relay_THT:Relay_SPST_SANYOU_SRD_Series_Form_A",
+    "mounting": "direct",
+    "pins": {"COIL_POS": ["2"], "COIL_NEG": ["5"], "COM": ["1"], "NO": ["3"]},
+    "modelProperties": {"ratedVoltage": 12, "resistanceOhms": 400},
+    "note": "Four-pin Sanyou SRD Form A relay with normally open contacts and a 12 V DC, 400 Ω coil.",
+    "evidence": ["https://sanyourelay.oss-cn-shenzhen.aliyuncs.com/upload/file/20240126/3415cacc42b343098720ece6d1990f9f.pdf"]
+  },
+  "h-bridge": {
+    "label": "External H-bridge harness · 1 × 8 header",
+    "source": "Connector_PinHeader_2.54mm:PinHeader_1x08_P2.54mm_Vertical",
+    "mounting": "connector",
+    "pins": {"VM": ["1"], "VCC": ["2"], "GND": ["3"], "IN1": ["4"], "IN2": ["5"], "EN": ["6"], "OUT1": ["7"], "OUT2": ["8"]},
+    "note": "The ideal SimuLab driver exposes these eight signals. Wire an external driver by signal name and size the connector for motor current.",
+    "evidence": []
+  },
+  "hx711": {
+    "label": "HX711 digital harness · 1 × 4 header",
+    "source": "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
+    "mounting": "connector",
+    "pins": {"VCC": ["1"], "GND": ["2"], "SCK": ["3"], "DOUT": ["4"]},
+    "note": "Wire this 2.54 mm header to the digital side of the selected HX711 breakout. The load cell connects on the breakout's analog side.",
+    "evidence": []
+  },
+  "dht22": {
+    "label": "ASAIR AM2302 / DHT22 · vertical SIP-4",
+    "source": "Sensor:ASAIR_AM2302_P2.54mm_Vertical",
+    "mounting": "direct",
+    "pins": {"VCC": ["1"], "DATA": ["2"], "GND": ["4"]},
+    "note": "Matches the bare four-lead, 2.54 mm pitch vertical package. Pad 3 is an unconnected lead.",
+    "evidence": [
+      "https://aosong.com/en/Products/info.aspx?itemid=2294",
+      "https://evelta.com/content/datasheets/007-AM2302.pdf"
+    ]
+  },
+  "tactile-switch": {
+    "label": "6 mm four-lead tactile switch",
+    "source": "Button_Switch_THT:SW_PUSH_6mm",
+    "mounting": "direct",
+    "pins": {"1A": ["1"], "1B": ["1"], "2A": ["2"], "2B": ["2"]},
+    "note": "Uses the 6.5 × 4.5 mm hole pattern shown for the Omron B3F-1000. KiCad repeats each pad number for the two leads on the same contact.",
+    "evidence": ["https://www.aratas.com/us-en/system/files/datasheet_pdf/A070-E1.pdf"]
+  },
+  "electromagnetic-switch": {
+    "label": "Sanyou SRD Form C · 5 V coil",
+    "source": "Relay_THT:Relay_SPDT_SANYOU_SRD_Series_Form_C",
+    "mounting": "direct",
+    "pins": {"COIL_POS": ["2"], "COIL_NEG": ["5"], "COM": ["1"], "NO": ["3"], "NC": ["4"]},
+    "modelProperties": {"ratedVoltage": 5, "resistanceOhms": 70},
+    "note": "This five-pad layout matches the Sanyou SRD Form C relay. Select the 5 V coil to match the default circuit model.",
+    "evidence": ["https://sanyourelay.oss-cn-shenzhen.aliyuncs.com/upload/file/20240126/3415cacc42b343098720ece6d1990f9f.pdf"]
+  },
+  "ir-emitter": {
+    "label": "IR emitter module harness · 1 × 3 header",
+    "source": "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical",
+    "mounting": "connector",
+    "pins": {"VCC": ["1"], "GND": ["2"], "IN": ["3"]},
+    "note": "This 2.54 mm PCB header uses the SimuLab harness order. Wire it to the external IR emitter module by signal name.",
+    "evidence": []
+  },
+  "ir-detector": {
+    "label": "IR detector module harness · 1 × 3 header",
+    "source": "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical",
+    "mounting": "connector",
+    "pins": {"VCC": ["1"], "GND": ["2"], "OUT": ["3"]},
+    "note": "This 2.54 mm PCB header uses the SimuLab harness order. Wire it to the external IR detector module by signal name.",
+    "evidence": []
+  }
+}

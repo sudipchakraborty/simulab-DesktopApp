@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "name": "pcb-hole-4mm",
+  "component_kind": "pcb-hole-4mm",
+  "pads": [
+    {
+      "number": "",
+      "pin_id": "",
+      "kind": "mounting_hole",
+      "shape": "circle",
+      "x": 0,
+      "y": 0,
+      "width": 4,
+      "height": 4,
+      "drill": 4,
+      "rotation": 0
+    }
+  ],
+  "description": "Non-plated round mounting hole, 4.0 mm diameter",
+  "body_width": 0,
+  "body_height": 0
+}

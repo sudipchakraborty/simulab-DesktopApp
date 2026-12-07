@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import dataclass
 import json
 import math
 from uuid import uuid4
 
 from .registry import ComponentRegistry
 from .netlist import endpoint_key, has_endpoint
+from .schematic_geometry import DEFAULT_WIRE_ROUTING, Point, split_wire_route, validate_wire_routing, wire_route_bias
+from .sheets import component_sheet_id
 
 
 def _coordinate(value):
@@ -51,7 +54,7 @@ def delete_wires(project: dict, wire_ids) -> dict:
 
 
 def connect(project: dict, from_endpoint: dict, to_endpoint: dict, registry: ComponentRegistry,
-            color: str = "#5bbfa8", label: str = "") -> dict:
+            color: str = "#5bbfa8", label: str = "", *, routing: str | None = None) -> dict:
     """@brief Connect two named pins; shared pins branch, self and duplicate wires fail."""
     if not has_endpoint(project, from_endpoint, registry) or not has_endpoint(project, to_endpoint, registry):
         raise ValueError("Connect to a defined component pin")
@@ -64,7 +67,10 @@ def connect(project: dict, from_endpoint: dict, to_endpoint: dict, registry: Com
     result = deepcopy(project)
     if from_endpoint["pinId"] in ("DEBUG", "CONSOLE") or to_endpoint["pinId"] in ("DEBUG", "CONSOLE"):
         result["schemaVersion"] = "1.4.0"
-    result["wires"].append({"id": str(uuid4()), "from": deepcopy(from_endpoint), "to": deepcopy(to_endpoint), "color": color, "label": label})
+    wire = {"id": str(uuid4()), "from": deepcopy(from_endpoint), "to": deepcopy(to_endpoint), "color": color, "label": label}
+    if routing is not None:
+        wire["routing"] = validate_wire_routing(routing)
+    result["wires"].append(wire)
     return _validate(result, registry)
 
 
@@ -104,21 +110,97 @@ def move_components(project: dict, positions: dict[str, dict]) -> dict:
     return result
 
 
-def split_wire(project: dict, wire_id: str, x: float, y: float, registry: ComponentRegistry) -> dict:
-    """@brief Split one selected wire through a real junction; crossing wires remain untouched."""
-    original = next((w for w in project["wires"] if w["id"] == wire_id), None)
+@dataclass(frozen=True)
+class WirePoint:
+    """@brief An explicit attachment on one selected wire and its displayed route."""
+
+    wire_id: str
+    position: Point
+    route: tuple[Point, ...] = ()
+
+
+def _wire_endpoint_side(point: WirePoint) -> str | None:
+    if point.route:
+        for side, index in (("from", 0), ("to", -1)):
+            if math.dist(point.position, point.route[index]) < 1e-7:
+                return side
+    return None
+
+
+def _attach_to_wire(project, point: WirePoint, registry, shared_endpoint=None) -> dict:
+    """Split one wire in a detached project and return its attachment endpoint."""
+    original = next((wire for wire in project["wires"] if wire["id"] == point.wire_id), None)
     if original is None:
         raise ValueError("The selected wire no longer exists")
-    junction = registry.create("junction", x, y)
-    result = add_component(project, junction)
-    endpoint = {"componentId": junction["id"], "pinId": "J"}
-    result["wires"] = [w for w in result["wires"] if w["id"] != wire_id]
-    first, second = deepcopy(original), deepcopy(original)
-    first["to"] = deepcopy(endpoint)
-    second["from"] = deepcopy(endpoint)
-    second["id"] = str(uuid4())
-    result["wires"].extend((first, second))
+    if point.route:
+        first_route, second_route = split_wire_route(point.position, point.route)
+        point = WirePoint(point.wire_id, first_route[-1], point.route)
+        side = _wire_endpoint_side(point)
+        if side is not None:
+            return original[side]
+
+    endpoint = shared_endpoint
+    if endpoint is None:
+        junction = registry.create("junction", *point.position)
+        if "sheets" in project:
+            source = next(component for component in project["components"]
+                          if component["id"] == original["from"]["componentId"])
+            junction["sheetId"] = component_sheet_id(source, project)
+        project["components"].append(junction)
+        endpoint = {"componentId": junction["id"], "pinId": "J"}
+    project["schemaVersion"] = "1.4.0"
+    first = {**original, "to": endpoint}
+    second = {**original, "from": endpoint, "id": str(uuid4())}
+    if point.route:
+        style = original.get("routing", DEFAULT_WIRE_ROUTING)
+        for wire, section in ((first, first_route), (second, second_route)):
+            bias = wire_route_bias(section, style)
+            if math.isclose(bias, .5):
+                wire.pop("routingBias", None)
+            else:
+                wire["routingBias"] = bias
+    index = project["wires"].index(original)
+    project["wires"][index:index + 1] = [first, second]
+    return endpoint
+
+
+def split_wire(project: dict, wire_id: str, x: float, y: float, registry: ComponentRegistry, *,
+               route: tuple[Point, ...] = ()) -> dict:
+    """@brief Insert a junction into one wire, retaining its drawn bends when supplied.
+    @param route Visible route used to snap the junction and keep both original sections.
+    """
+    result = deepcopy(project)
+    _attach_to_wire(result, WirePoint(wire_id, (x, y), route), registry)
     return _validate(result, registry)
+
+
+def connect_wire_points(project: dict, source: dict | WirePoint, target: dict | WirePoint,
+                        registry: ComponentRegistry, *, routing: str | None = None) -> dict:
+    """@brief Atomically connect explicit pins or selected wire sections.
+    @param project Current circuit. It is unchanged even if validation fails.
+    @param source Starting pin endpoint or point on a selected wire.
+    @param target Ending pin endpoint or point on a selected wire.
+    @param registry Component and pin definitions.
+    @param routing Optional routing for the additional wire.
+    @return Circuit with all needed junctions and the new electrical connection.
+    """
+    if not isinstance(source, WirePoint) and not isinstance(target, WirePoint):
+        return connect(project, source, target, registry, routing=routing)
+    same_position = False
+    if isinstance(source, WirePoint) and isinstance(target, WirePoint):
+        if source.wire_id == target.wire_id:
+            raise ValueError("Choose a different wire for the branch")
+        same_position = math.dist(source.position, target.position) < 1e-7
+        if same_position and _wire_endpoint_side(target) is not None:
+            source, target = target, source
+    result = deepcopy(project)
+    if isinstance(source, WirePoint):
+        source = _attach_to_wire(result, source, registry)
+    if isinstance(target, WirePoint):
+        target = _attach_to_wire(result, target, registry, source if same_position else None)
+    if same_position and endpoint_key(source) == endpoint_key(target):
+        return _validate(result, registry)
+    return connect(result, source, target, registry, routing=routing)
 
 
 # Simple names support hosts with their own command/toolbar naming conventions.

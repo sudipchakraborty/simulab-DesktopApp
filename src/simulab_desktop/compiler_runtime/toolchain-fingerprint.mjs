@@ -51,14 +51,14 @@ export function compileDependencyRoots(properties) {
  * lookups reuse that digest only while registered filesystem watchers observe no changes. Source/configuration
  * content is hashed even when timestamps are preserved. Watcher failures fall back to full validation.
  */
-export function createToolchainFingerprint({ cli, executable, configFile, watch = filesystemWatch, scan = fileTreeFingerprint }) {
+export function createToolchainFingerprint({ cli, executable, configFile, validationMs = 60000, watch = filesystemWatch, scan = fileTreeFingerprint }) {
   const selections = new Map();
   const pathKey = (path) => process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path);
   const close = (entry) => { for (const monitor of entry.monitors ?? []) monitor.close(); entry.monitors = []; };
   /** Validate notified inputs rather than treating Windows LAST_ACCESS events as writes. */
   const notificationsUnchanged = async (entry) => {
     if (!entry.reliable || entry.uncertain) return false;
-    const budget = { bytes: 0, deadline: performance.now() + 60000 };
+    const budget = { bytes: 0, deadline: performance.now() + validationMs };
     for (let pass = 0; pass < 3; pass++) {
       const pending = [...entry.dirty]; entry.dirty.clear();
       for (let offset = 0; offset < pending.length; offset += 32) {
@@ -135,21 +135,24 @@ export function createToolchainFingerprint({ cli, executable, configFile, watch 
     selected.digest = undefined; // A failed revalidation must never expose the previously accepted digest.
     // Register watchers before scanning; a mutation during validation must never become a cache hit.
     await monitor(selected);
-    let unobservedDigest;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    let previousScan;
+    for (let attempt = 0; attempt < 3; attempt++) {
       const signatures = new Map();
-      const digest = await scan([executable, configFile, ...selected.inputs], { onEntry(path, signature) { signatures.set(pathKey(path), signature); } });
+      const digest = await scan([executable, configFile, ...selected.inputs], { timeoutMs: validationMs, onEntry(path, signature) { signatures.set(pathKey(path), signature); } });
       selected.signatures = signatures;
-      // Without a working watcher, require two equal full snapshots and never take the warm fast path.
-      if (!selected.reliable) {
-        if (unobservedDigest === digest) { selected.digest = digest; return digest; }
-        unobservedDigest = digest;
-        continue;
-      }
-      if (await notificationsUnchanged(selected)) {
+      if (selected.reliable && await notificationsUnchanged(selected)) {
         selected.digest = digest;
         return digest;
       }
+      // Some Windows watchers report unknown changes even during ordinary SDK
+      // reads. Validate two equal full snapshots and bypass watcher-only reuse.
+      if (previousScan === digest) {
+        close(selected);
+        selected.reliable = false;
+        selected.digest = digest;
+        return digest;
+      }
+      previousScan = digest;
     }
     throw new Error('Compiler inputs changed during cache validation; retry when edits finish');
   };

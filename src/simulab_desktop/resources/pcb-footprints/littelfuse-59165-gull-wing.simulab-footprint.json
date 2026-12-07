@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "name": "Littelfuse_59165_GullWing",
+  "component_kind": "magnetic-proximity-switch",
+  "description": "Littelfuse 59165 series normally open gull-wing reed switch. Datasheet pad centers are 18.80 mm apart (20.83 mm outside span minus one 2.03 mm pad length).",
+  "body_width": 16.0,
+  "body_height": 2.4,
+  "pads": [
+    {"number": "1", "pin_id": "1", "kind": "smd", "shape": "rect", "x": -9.4, "y": 0, "width": 2.03, "height": 1.14, "drill": 0, "rotation": 0},
+    {"number": "2", "pin_id": "2", "kind": "smd", "shape": "rect", "x": 9.4, "y": 0, "width": 2.03, "height": 1.14, "drill": 0, "rotation": 0}
+  ]
+}

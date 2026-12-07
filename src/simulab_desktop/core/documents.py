@@ -9,6 +9,16 @@ import re
 import tempfile
 
 from .registry import ComponentRegistry, RESOURCES
+from .native_parts import DEFINITIONS as NATIVE_DEFINITIONS, validate_native_properties
+from .bench import GENERATOR_KINDS, validate_generator
+from .physics_parameters import LED_DEFAULTS, validate_led_parameters
+from .ports import MAX_PORT_NAME_LENGTH, PORT_DEFAULT_NETS, PORT_KINDS
+from .schematic_geometry import (LEAD_LENGTH_MAX, LEAD_LENGTH_MIN, SCHEMATIC_DISPLAY_PROPERTIES, validate_schematic_display,
+                                 validate_wire_color, validate_wire_routing, validate_wire_width)
+from .sheets import (MAX_SHEETS, MAX_SHEET_NAME_LENGTH, MAX_SHEET_SIZE, MIN_SHEET_SIZE,
+                     component_sheet_id, project_sheets)
+from .variants import (DC_SUPPLY_BOUNDS, DPDT_COIL_RESISTANCE_MAX, MOMENTARY_SWITCH,
+                       NATIVE_VARIANT_KINDS, SWITCH_VARIANTS)
 
 SCHEMAS = ("1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0")
 BOARDS = ("uno", "nano", "mega2560", "esp32", "esp32s3", "yd-n16r8")
@@ -81,7 +91,37 @@ def _endpoint(value) -> dict:
 
 
 def _validate_properties(kind: str, properties: dict, registry: ComponentRegistry):
-    effective_kind = registry.get(kind).get("engineKind", kind)
+    if "leadLength" in properties:
+        _number(properties["leadLength"], LEAD_LENGTH_MIN, LEAD_LENGTH_MAX, field="Lead length")
+    if kind in PORT_KINDS:
+        properties["netName"] = _text(properties.get("netName", PORT_DEFAULT_NETS.get(kind, "")),
+                                      MAX_PORT_NAME_LENGTH, "port net name").strip()
+        return
+    definition = registry.get(kind)
+    if kind in NATIVE_VARIANT_KINDS:
+        for key, default in definition["defaultProperties"].items():
+            if not kind.startswith("led-") or key not in LED_DEFAULTS:
+                properties.setdefault(key, default)
+        if kind == "dc-supply":
+            _number(properties["voltage"], *DC_SUPPLY_BOUNDS, field="voltage")
+        if kind in GENERATOR_KINDS:
+            validate_generator(properties, kind)
+        if kind in SWITCH_VARIANTS and not isinstance(properties["pressed"], bool):
+            raise ValueError("pressed must be boolean")
+        if kind == MOMENTARY_SWITCH:
+            properties["pressed"] = False
+        if kind.startswith("led-") and not (isinstance(properties["color"], str)
+                                             and re.fullmatch(r"#[0-9a-fA-F]{6}", properties["color"])):
+            raise ValueError("LED color must use #RRGGBB")
+        if kind.startswith("resistor-"):
+            _number(properties["resistanceOhms"], 1e-6, 1e12, "resistanceOhms")
+        if kind == "relay-dpdt":
+            _number(properties["resistanceOhms"], 1, DPDT_COIL_RESISTANCE_MAX, "resistanceOhms")
+    effective_kind = definition.get("engineKind", kind)
+    if effective_kind == "led":
+        validate_led_parameters(properties)
+    if effective_kind in NATIVE_DEFINITIONS:
+        validate_native_properties(effective_kind, properties)
     if effective_kind not in _EXPANDED - {"nano", "mega2560", "tactile-switch"}:
         return
     for key, value in properties.items():
@@ -97,12 +137,31 @@ def _validate_properties(kind: str, properties: dict, registry: ComponentRegistr
         raise ValueError("Minimum angle must not exceed maximum angle")
 
 
+def _parse_sheets(value) -> list[dict]:
+    if not isinstance(value, list) or not 1 <= len(value) <= MAX_SHEETS:
+        raise ValueError(f"Expected 1..{MAX_SHEETS} sheets")
+    sheets, ids = [], set()
+    for raw in value:
+        sheet = _object(raw, "sheet")
+        identity = _identifier(sheet.get("id"))
+        if identity in ids:
+            raise ValueError("Duplicate sheet ID")
+        ids.add(identity)
+        name = _text(sheet.get("name"), MAX_SHEET_NAME_LENGTH, "sheet name").strip()
+        if not name:
+            raise ValueError("Sheet name must not be empty")
+        sheets.append({"id": identity, "name": name,
+                       "width": _number(sheet.get("width"), MIN_SHEET_SIZE, MAX_SHEET_SIZE, "sheet width"),
+                       "height": _number(sheet.get("height"), MIN_SHEET_SIZE, MAX_SHEET_SIZE, "sheet height")})
+    return sheets
+
+
 def parse_project(text: str, registry: ComponentRegistry) -> dict:
     """@brief Validate untrusted circuit JSON, preserving explicit endpoint topology.
 
-    @param text Browser CircuitProject schemas 1.0.0 through 1.4.0.
+    @param text CircuitProject schemas 1.0.0 through 1.4.0 and optional desktop sheet metadata.
     @param registry Allowed built-in and explicitly installed plugin kinds.
-    @return Sanitized independent portable circuit dictionary.
+    @return Sanitized circuit dictionary, retaining sheet placement and logical port assignments.
     """
     root = _object(_json(text, 2_000_000), "circuit")
     version = root.get("schemaVersion")
@@ -112,8 +171,13 @@ def parse_project(text: str, registry: ComponentRegistry) -> dict:
     if not isinstance(parts, list) or len(parts) > 1000 or not isinstance(wires, list) or len(wires) > 5000:
         raise ValueError("Invalid component/wire arrays or limits exceeded")
     components = []
+    result = {"schemaVersion": version, "name": _text(root.get("name")), "components": components, "wires": []}
+    if "sheets" in root:
+        result["sheets"] = _parse_sheets(root["sheets"])
+    sheet_ids = {sheet["id"] for sheet in project_sheets(result)}
     endpoints = set()
     ids = set()
+    placements = {}
     for raw in parts:
         c = _object(raw, "component")
         identity = _identifier(c.get("id"))
@@ -128,7 +192,7 @@ def parse_project(text: str, registry: ComponentRegistry) -> dict:
             raise ValueError(f"Component {kind} requires circuit schema {SCHEMAS[minimum]}")
         position = _object(c.get("position"), "position")
         properties = _object(c.get("properties"), "properties")
-        if len(properties) > 50:
+        if len(properties.keys() - SCHEMATIC_DISPLAY_PROPERTIES) > 50:
             raise ValueError("Too many component properties")
         props = {}
         for key, value in properties.items():
@@ -140,16 +204,23 @@ def parse_project(text: str, registry: ComponentRegistry) -> dict:
                 props[key] = value
             else:
                 props[key] = _number(value, -1e12, 1e12, "property")
+        validate_schematic_display(props)
         _validate_properties(kind, props, registry)
         rotation = c.get("rotation")
         if isinstance(rotation, bool) or not isinstance(rotation, (int, float)) or rotation not in (0, 90, 180, 270):
             raise ValueError("Rotation must be 0, 90, 180 or 270")
-        components.append({"id": identity, "kind": kind, "label": _text(c.get("label")),
-                           "position": {"x": _number(position.get("x"), -100000, 100000, "coordinate"),
-                                        "y": _number(position.get("y"), -100000, 100000, "coordinate")},
-                           "rotation": rotation, "properties": props})
+        component = {"id": identity, "kind": kind, "label": _text(c.get("label")),
+                     "position": {"x": _number(position.get("x"), -100000, 100000, "coordinate"),
+                                  "y": _number(position.get("y"), -100000, 100000, "coordinate")},
+                     "rotation": rotation, "properties": props}
+        if "sheetId" in c:
+            sheet_id = _identifier(c["sheetId"])
+            if sheet_id not in sheet_ids:
+                raise ValueError(f"Component '{identity}' refers to unknown sheet '{sheet_id}'")
+            component["sheetId"] = sheet_id
+        components.append(component)
+        placements[identity] = component_sheet_id(component, result)
         endpoints.update((identity, p["id"]) for p in definition["pins"])
-    result = {"schemaVersion": version, "name": _text(root.get("name")), "components": components, "wires": []}
     wire_ids, pairs = set(), set()
     for raw in wires:
         wire = _object(raw, "wire")
@@ -163,15 +234,22 @@ def parse_project(text: str, registry: ComponentRegistry) -> dict:
             raise ValueError("Virtual instrument endpoints require schema 1.4.0")
         if a not in endpoints or b not in endpoints:
             raise ValueError("Wire references an unknown pin")
+        if placements[a[0]] != placements[b[0]]:
+            raise ValueError("Use named ports to connect pins on different sheets")
         pair = tuple(sorted((a, b)))
         if a == b or pair in pairs:
             raise ValueError("Self wire or duplicate connection")
         pairs.add(pair)
-        color = _text(wire.get("color"), 9)
-        if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
-            raise ValueError("Wire color must use #RRGGBB")
-        result["wires"].append({"id": identity, "from": start, "to": end, "color": color,
-                                "label": _text(wire.get("label"))})
+        color = validate_wire_color(_text(wire.get("color"), 9))
+        parsed_wire = {"id": identity, "from": start, "to": end, "color": color,
+                       "label": _text(wire.get("label"))}
+        if "routing" in wire:
+            parsed_wire["routing"] = validate_wire_routing(wire["routing"])
+        if "routingBias" in wire:
+            parsed_wire["routingBias"] = _number(wire["routingBias"], 0, 1, "wire bend bias")
+        if "strokeWidth" in wire:
+            parsed_wire["strokeWidth"] = validate_wire_width(wire["strokeWidth"])
+        result["wires"].append(parsed_wire)
     return result
 
 
@@ -199,7 +277,7 @@ def new_workspace(registry: ComponentRegistry, board_kind: str | None = None) ->
 
 
 def parse_document(text: str, registry: ComponentRegistry) -> dict:
-    """@brief Load either a circuit or IDE document and return a sanitized browser workspace v1."""
+    """@brief Load a circuit or IDE document into sanitized workspace v1 with optional sheet data."""
     root = _object(_json(text, 3_100_000), "workspace")
     if "schemaVersion" in root and "components" in root:
         workspace = new_workspace(registry)

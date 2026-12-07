@@ -1,9 +1,13 @@
 """@brief Explicit named-terminal topology and structural ERC; drawing geometry is irrelevant."""
 from __future__ import annotations
 
+from .ports import LOGICAL_CONNECTION_KINDS, PORT_PIN, named_port_groups
 from .registry import ComponentRegistry
 
-_YD_RAILS = [["P1.1", "P1.2"], ["P1.22", "P2.1", "P2.21", "P2.22"]]
+_FIXED_CONNECTIONS = {
+    "yd-esp32-s3": [["P1.1", "P1.2"], ["P1.22", "P2.1", "P2.21", "P2.22"]],
+    "tactile-switch": [["1A", "1B"], ["2A", "2B"]],
+}
 
 
 def endpoint_key(endpoint: dict) -> tuple[str, str]:
@@ -20,9 +24,9 @@ def has_endpoint(project: dict, endpoint: dict, registry: ComponentRegistry) -> 
 
 
 def build_nets(project: dict, registry: ComponentRegistry) -> list[dict]:
-    """@brief Return deterministic explicit connected components, including isolated pins.
+    """@brief Return deterministic connected components, including isolated pins.
 
-    @param project Portable circuit; crossings never introduce an edge.
+    @param project Circuit whose wires and matching named ports establish net edges.
     @param registry Component pin definitions and optional internalNets.
     @return Rows with stable deterministic net IDs and endpoint dictionaries.
     """
@@ -36,15 +40,17 @@ def build_nets(project: dict, registry: ComponentRegistry) -> list[dict]:
             adjacency[b].add(a)
     for component in project["components"]:
         definition = registry.get(component["kind"])
-        groups = definition.get("internalNets", [])
-        if definition.get("engineKind", component["kind"]) == "yd-esp32-s3" and not groups:
-            groups = _YD_RAILS
+        model = definition.get("engineKind", component["kind"])
+        groups = definition.get("internalNets") or _FIXED_CONNECTIONS.get(model, ())
         for group in groups:
             pins = group.get("pinIds", []) if isinstance(group, dict) else group
             for other in pins[1:]:
                 join((component["id"], pins[0]), (component["id"], other))
     for wire in project["wires"]:
         join(endpoint_key(wire["from"]), endpoint_key(wire["to"]))
+    for port_ids in named_port_groups(project["components"]).values():
+        for identity in port_ids[1:]:
+            join((port_ids[0], PORT_PIN), (identity, PORT_PIN))
     seen, nets = set(), []
     for start in sorted(adjacency):
         if start in seen:
@@ -86,6 +92,10 @@ def validate_circuit(project: dict, registry: ComponentRegistry) -> list[dict]:
         rails = {p.get("label", p["id"]) for p in definitions if p.get("electricalType") == "power" and p.get("label", p["id"]) in ("5V", "3V3")}
         if len(rails) > 1:
             issues.append({"severity": "error", "message": f"{net['id']}: incompatible power rails connected."})
-        if any(t.startswith("virtual-") for t in types) and any(not p.get("electricalType", "").startswith("virtual-") and components[e["componentId"]]["kind"] != "junction" for p, e in zip(definitions, members)):
+        if any(t.startswith("virtual-") for t in types) and any(
+            not pin.get("electricalType", "").startswith("virtual-")
+            and components[endpoint["componentId"]]["kind"] not in LOGICAL_CONNECTION_KINDS
+            for pin, endpoint in zip(definitions, members)
+        ):
             issues.append({"severity": "warning", "message": f"{net['id']}: virtual simulator service net is electrically isolated; use DEBUG/CONSOLE ports only."})
     return issues

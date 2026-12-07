@@ -15,6 +15,7 @@ compiler = LocalCompiler(
     # cli_executable=".../arduino-cli.exe",
     # config_file=".../arduino-cli.yaml",
     # cache_dir=".../private/compiler-cache",
+    # esp_core_cache_dir=".../shared/esp32-core-cache-v1",
 )
 compiler.start()
 try:
@@ -105,17 +106,28 @@ raises an actionable `CompilerError`. Default build/cache storage is
 `%LOCALAPPDATA%/SimuLabDesktop/compiler` (or the user's cache folder), separate from
 documents and packaged resources. `cache_dir` remains the configured parent;
 every `start()` creates a distinct private `host-*` child, with no token in its
-name or contents. Concurrent application/host instances therefore never share a
-source workspace, incremental cache, artifact cache, or retained job directory.
+name or contents. Concurrent application/host instances therefore never share a source workspace,
+working compiler cache, artifact cache, or retained job directory.
 The backend validates files, board, compiler/core/library fingerprints, and exact
 cache entries; no client firmware cache can bypass it.
 
-Exact and incremental cache reuse lasts while that host stays open. On `close()`,
-the service first stops all owned descendants, then deletes only its own root.
-Starting again creates a new root and rebuilds current source; this deliberately
-trades reuse across restarts for source isolation and bounded normal-lifetime
-disk retention. Unrelated files in the configured parent survive. Startup
-failures also remove their owned directory. Cleanup checks canonical containment,
+Exact firmware and incremental sketch reuse lasts while that host stays open.
+With Arduino CLI 1.5, standard ESP32, ESP32-S3 and YD N16R8 builds can also reuse
+a compiled Arduino SDK core after reopening. The Desktop GUI shares one archive
+per ESP board profile under its per-user `compiler/esp32-core-cache-v1`, including
+when `--data-dir` changes. `LocalCompiler` callers can inject a shared directory.
+Without one, the archive stays under the supplied compiler cache directory. A
+previous profile archive can seed the shared cache after a successful build.
+The host verifies the installed toolchain fingerprint and archive SHA-256 and
+copies the archive into its own private build directory. Current source still
+compiles and links against that core. Sketches with `build_opt.h` use a fresh
+isolated build. Core reuse also excludes custom compiler include/path environment
+settings. ESP32 parallel jobs are bounded by logical CPUs and available physical
+memory. The GUI allows up to 20 minutes for a genuinely cold build to finish.
+
+On `close()`, the service stops all owned descendants and deletes its unique
+per-start root. Preserved SDK core archives and unrelated files in the configured
+parent survive. Startup failures also remove their owned directory. Cleanup checks canonical containment,
 directory identity, and symbolic-link/reparse escapes before recursive removal;
 if ownership changed, it raises an actionable error and retains the directory.
 An abrupt OS/Python crash can leave a private directory for manual inspection
@@ -127,8 +139,8 @@ Windows Job Object kill-on-close owns all descendants before the host receives
 its configuration. Node and CLI processes launch without a shell or visible
 console. Host shutdown closes connections and the compiler daemon; Python closes
 the owned process job as the final descendant cleanup. POSIX uses a private
-session/process group. `compiler_runtime/provenance.json` pins unchanged copied
-module hashes; `compiler_runtime/NOTICE.md` records source/license boundaries.
+session/process group. `compiler_runtime/provenance.json` records source and current native module
+hashes. `compiler_runtime/NOTICE.md` records source and license boundaries.
 
 ## Verified evidence, 2026-11-26
 
@@ -165,3 +177,34 @@ reaching 100%; changed build: 31 observations including actual 12, 20, 32, 68, 8
 sample; its successful returned result and exact firmware hash establish reuse.
 The owned host PID 50464 and Arduino daemon were absent after close. No physical
 board upload or hardware behavior was tested by this compiler work package.
+
+## ESP32 compiler verification, 2026-12-02
+
+Timed native compilation with Arduino CLI 1.5.1 and ESP32 core 3.3.8. The old
+fresh private S3 build reached 60% compiler progress at 619.5 s and was stopped
+after about 748 s without a merged image. This is a lower bound on that cold run,
+not a completed cold timing. The optimized runner reused a verified SDK archive
+in a new private host and did a real compile and link of the changed sketch.
+
+| S3 build | Wall time | SDK archive restored | Exact firmware reused |
+| --- | ---: | --- | --- |
+| Changed sketch in a new host | 72.610 s | yes | no |
+| Identical source in the same host | 0.298 s | no | yes |
+
+Both final runs returned the same 4,194,304-byte merged image, SHA-256
+`6900d49641077dc01a89ca467838d6c70264c04ab6476792a15935c1ab81165b`.
+The benchmark-only seed came from an existing real S3 build with an identical
+validated installed-toolchain fingerprint. The desktop runtime does not import
+another application's cache. A clean first build or toolchain update still
+requires full compilation. Classic ESP32 and YD profile routing are covered by
+unit cases. This timing applies to the real ESP32-S3 runs.
+
+The Windows scanner prefetched bounded sibling batches while retaining sorted
+file identity and content hashes. One quiescent scan checked 12,400 entries in
+about 6.0 s with the same fingerprint as the original validator. When ambiguous
+filesystem notifications make a watcher unreliable, two equal fresh scans are
+required before accepting a fingerprint. [Arduino CLI 1.5.1 cache selection](https://github.com/arduino/arduino-cli/blob/v1.5.1/commands/service_compile.go#L150-L189)
+
+Compiler verification passed 26 Python tests and five Node tests. Coverage
+includes isolation across reopened hosts, exact reuse, changed source, custom
+GCC response files, validation failures and corruption recovery.

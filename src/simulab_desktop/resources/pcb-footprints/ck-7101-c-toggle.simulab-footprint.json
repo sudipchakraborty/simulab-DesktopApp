@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "name": "CK_7101SYCQE_C_Toggle",
+  "component_kind": "switch-toggle",
+  "description": "C&K 7101SYCQE miniature toggle with C through-hole terminations. The board connects the common terminal 2 and throw 3. Keep terminal 1 electrically unconnected.",
+  "body_width": 12.7,
+  "body_height": 6.86,
+  "pads": [
+    {"number": "1", "pin_id": "", "kind": "through_hole", "shape": "rect", "x": -4.7, "y": 0, "width": 2.8, "height": 2.8, "drill": 1.85, "rotation": 0},
+    {"number": "2", "pin_id": "1", "kind": "through_hole", "shape": "circle", "x": 0, "y": 0, "width": 2.8, "height": 2.8, "drill": 1.85, "rotation": 0},
+    {"number": "3", "pin_id": "2", "kind": "through_hole", "shape": "circle", "x": 4.7, "y": 0, "width": 2.8, "height": 2.8, "drill": 1.85, "rotation": 0}
+  ]
+}

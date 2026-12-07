@@ -118,7 +118,7 @@ export function compilerRpc(endpoint, method, body, { timeoutMs = 600000, onMess
  * @details Wire definitions follow official CLI1.5.1 common/commands/compile.proto. No package dependency,
  * shell, public binding, daemonize flag or user-selected RPC method is used.
  */
-export function createNativeCompiler(executable, configFile, { timeoutMs = 600000 } = {}) {
+export function createNativeCompiler(executable, configFile, { timeoutMs = 600000, cachePath } = {}) {
   let child, ready, fingerprint, stopping, shutdownFailed = false;
   const terminate = () => {
     const owned = child; child = undefined; ready = undefined;
@@ -140,7 +140,8 @@ export function createNativeCompiler(executable, configFile, { timeoutMs = 60000
     if (ready) return ready;
     ready = new Promise((resolve, reject) => {
       const args = [...(configFile ? ['--config-file', configFile] : []), 'daemon', '--port', '0', '--no-color'];
-      const owned = spawn(executable, args, { shell: false, windowsHide: true });
+      const env = cachePath ? { ...process.env, ARDUINO_BUILD_CACHE_PATH: cachePath } : process.env;
+      const owned = spawn(executable, args, { shell: false, windowsHide: true, env });
       child = owned;
       let text = '', resolved = false;
       const fail = (error) => { if (resolved) return; resolved = true; clearTimeout(timer); terminate(); reject(error); };
@@ -189,7 +190,12 @@ export function createNativeCompiler(executable, configFile, { timeoutMs = 60000
       try { ({ endpoint, instanceMessage } = await ensure()); }
       catch (error) { error.interrupted = false; throw error; }
       const flag = (name) => args.indexOf(name) < 0 ? undefined : args[args.indexOf(name) + 1];
-      const fields = [[1, instanceMessage], [2, flag('--fqbn')], [3, args.at(-1)], [7, flag('--build-path')], [9, flag('--warnings') ?? 'all'], [14, Number(flag('--jobs') ?? 0)], [18, flag('--output-dir')], [23, false]];
+      const fields = [[1, instanceMessage], [2, flag('--fqbn')], [3, args.at(-1)],
+        [9, flag('--warnings') ?? 'all'], [14, Number(flag('--jobs') ?? 0)], [18, flag('--output-dir')], [23, false]];
+      // An explicit BuildPath disables Arduino's core-archive support. Give Arduino a private
+      // cache root instead and prevent the configured extra paths from supplying unverified cores.
+      if (options.arduinoCachePath) fields.push([6, options.arduinoCachePath], [30, options.arduinoCachePath]);
+      else fields.push([7, flag('--build-path')]);
       let stdout = '', stderr = '', size = 0;
       try {
         const result = await compilerRpc(endpoint, 'Compile', proto(fields), { timeoutMs, onMessage(message) {

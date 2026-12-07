@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "name": "pcb-hole-40mm",
+  "component_kind": "pcb-hole-40mm",
+  "pads": [
+    {
+      "number": "",
+      "pin_id": "",
+      "kind": "mounting_hole",
+      "shape": "circle",
+      "x": 0,
+      "y": 0,
+      "width": 40,
+      "height": 40,
+      "drill": 40,
+      "rotation": 0
+    }
+  ],
+  "description": "Non-plated round mounting hole, 40.0 mm diameter",
+  "body_width": 0,
+  "body_height": 0
+}

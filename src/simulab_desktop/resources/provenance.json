@@ -70,7 +70,8 @@
     "frontend/src/simulation/buttonInputs.ts": "601905df7c8ac6d6187e1218397d3b84553673e89f0400a9deef03b05e3be4b4",
     "frontend/src/simulation/controllerPinStates.ts": "40b9dcdd794f0e4834bae58704d49d34a674efc3951889226c2bc6ae52475d32",
     "frontend/src/simulation/projection.ts": "768fbbf2a9fe6293c4924c95a5f7a875a4f1091b8355516923a73b6770dbfa28",
-    "frontend/src/simulation/targets.ts": "a8b1b5cc3038c14d9d4477178afd048099aa83113877e285fb0dd7b5078d7ae6"
+    "frontend/src/simulation/targets.ts": "a8b1b5cc3038c14d9d4477178afd048099aa83113877e285fb0dd7b5078d7ae6",
+    "desktop/scripts/desktop-engine-hooks.mjs": "1940db13823ca24b1f33d4e35326b7aa205691cb9109cfa4423aebf30debeecd"
   },
   "files": {
     "catalog.json": {
@@ -98,8 +99,8 @@
       "sha256": "1239d4d885dcad42201a27ed9324f8f0f760b78700d8db9ced39a511cffe7eae"
     },
     "engine.mjs": {
-      "bytes": 302130,
-      "sha256": "c7851acfa64d46757adad5ad65198b886906ff6505fc016f37d4417ed0426f37"
+      "bytes": 302922,
+      "sha256": "23c61b37b17ee39f32d40e960b59642b0538d8ef2af0bbc60bb14612b0dffc7b"
     },
     "examples/component-laboratory.json": {
       "bytes": 11509,

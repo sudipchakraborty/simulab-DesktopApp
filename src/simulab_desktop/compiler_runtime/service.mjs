@@ -6,6 +6,7 @@ import { boards } from "./boards.mjs";
 import { createSimulationSessions } from "./simulation-sessions.mjs";
 import { createBuildCache, prepareWorkspace, ownedPath, canReuseExactArtifacts } from "./build-cache.mjs";
 import { createCompileProgress } from "./compile-progress.mjs";
+import { createEspCoreCache, espCompileJobs, espCorePlan } from "./esp-core-cache.mjs";
 const fail = (status, message) => {
   throw Object.assign(new Error(message), { status });
 };
@@ -43,6 +44,8 @@ export function createCompanion({
   runner,
   now = Date.now,
   buildFingerprint = runner.fingerprint ?? (async () => "injected-toolchain"),
+  espCoreCacheDir,
+  legacyEspCoreCacheDir,
 }) {
   if (typeof token !== "string" || token.length < 8)
     throw new Error("Companion token is required");
@@ -51,6 +54,8 @@ export function createCompanion({
   const simulationSessions = createSimulationSessions({ origins, now });
   const cache = createBuildCache(ownedPath(root, "artifact-cache"), { now });
   const progress = createCompileProgress({ now });
+  const espCoreCache = espCoreCacheDir ? createEspCoreCache(espCoreCacheDir) : null;
+  const legacyEspCoreCache = legacyEspCoreCacheDir ? createEspCoreCache(legacyEspCoreCacheDir) : null;
   let busy = false;
   const ports = async () => {
     const r = await runner(["board", "list", "--format", "json"]);
@@ -234,10 +239,12 @@ export function createCompanion({
           const sketch = await prepareWorkspace(root, data.board, data.files);
           const fingerprint = await buildFingerprint(data.board, sketch);
           const cacheKey = cache.key(data.board, boards[data.board].fqbn, data.files, fingerprint);
-          const reusable = canReuseExactArtifacts(data.files);
+          const corePlan = espCorePlan(data.board, data.files);
+          const reusable = !corePlan.customFlags && canReuseExactArtifacts(data.files);
           const cached = reusable ? await cache.restore(cacheKey, output) : undefined;
           if (cached) {
             const result = { ...cached, job: id, cached: true, durationMs: Math.max(0, now() - started) };
+            delete result.coreCacheRestored;
             jobs.set(id, { owner: principal?.owner, board: data.board, output, artifacts: result.artifacts, success: true, created: now() });
             progress.finish(tracking, true, true);
             send(200, result);
@@ -248,14 +255,22 @@ export function createCompanion({
           let previousFingerprint;
           try { previousFingerprint = await readFile(stampPath, "utf8"); }
           catch (error) { if (error.code !== "ENOENT") throw error; }
-          if (previousFingerprint && previousFingerprint !== fingerprint)
+          const sharedCore = corePlan.shared && espCoreCache && await runner.supportsEspCoreCache?.(fingerprint);
+          const stamp = `${fingerprint}:${sharedCore ? 'arduino-core-v1' : corePlan.stamp}`;
+          const previousMatches = previousFingerprint === stamp;
+          // A sketch-provided GCC response file may reference inputs outside the project tree.
+          if (corePlan.customFlags || !previousMatches)
             await rm(buildPath, { recursive: true, force: true });
+          const primaryCoreRestored = Boolean(sharedCore && !previousMatches &&
+            await espCoreCache.restore(data.board, fingerprint, buildPath));
+          const coreRestored = primaryCoreRestored || Boolean(sharedCore && !previousMatches && legacyEspCoreCache &&
+            await legacyEspCoreCache.restore(data.board, fingerprint, buildPath));
           const args = [
             "compile",
             "--fqbn",
             boards[data.board].fqbn,
             "--jobs",
-            "8",
+            String(corePlan.stamp === 'default' ? 8 : espCompileJobs()),
             "--warnings",
             "all",
             "--output-dir",
@@ -274,18 +289,29 @@ export function createCompanion({
           });
           let result;
           try {
-            result = await runner(args, { fingerprint, onProgress: (value) => progress.update(tracking, value) });
+            result = await runner(args, { fingerprint, ...(sharedCore ? { arduinoCachePath: buildPath } : {}),
+              onProgress: (value) => progress.update(tracking, value) });
           } catch (error) {
             await writeFile(join(dir, "build.log"), error.message);
             // An interrupted archiver can leave core.a missing otherwise-valid compiled objects.
             // Board is allowlisted and this is a single file under the service-owned cache.
-            if (error.interrupted !== false) await rm(ownedPath(root, "cache", data.board, "core", "core.a"), { force: true });
+            if (error.interrupted !== false) {
+              if (sharedCore) await rm(buildPath, { recursive: true, force: true });
+              else await rm(ownedPath(buildPath, 'core', 'core.a'), { force: true });
+            }
             throw error;
           }
           const log = result.stdout + "\n" + result.stderr;
           await writeFile(join(dir, "build.log"), log);
           const artifacts = await readdir(output);
-          const unchanged = fingerprint === await buildFingerprint(data.board, sketch);
+          let unchanged = false;
+          try {
+            unchanged = fingerprint === await buildFingerprint(data.board, sketch);
+          } finally {
+            // Even the first build can leave valid-looking objects from inputs that changed.
+            // Do not let an unverified local core or object tree seed the next request.
+            if (!unchanged) await rm(buildPath, { recursive: true, force: true });
+          }
           const success = result.code === 0 && unchanged && artifacts.some((name) => /\.(?:hex|bin)$/.test(name));
           jobs.set(id, {
             owner: principal?.owner,
@@ -314,11 +340,15 @@ export function createCompanion({
             artifacts,
             board: data.board,
             cached: false,
+            ...(sharedCore ? { coreCacheRestored: coreRestored } : {}),
             durationMs: Math.max(0, now() - started),
           };
           if (success) {
             await mkdir(buildPath, { recursive: true });
-            await writeFile(stampPath, fingerprint, "utf8");
+            await writeFile(stampPath, stamp, "utf8");
+            // A legacy profile copy becomes shared only after a successful, unchanged build.
+            if (sharedCore && !previousMatches && !primaryCoreRestored)
+              await espCoreCache.save(data.board, fingerprint, buildPath);
             if (reusable) await cache.store(cacheKey, output, response);
           }
           progress.finish(tracking, success);

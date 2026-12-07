@@ -2,11 +2,11 @@ import { spawn } from "node:child_process";
 import { createNativeCompiler } from "./compiler-rpc.mjs";
 import { createToolchainFingerprint } from "./toolchain-fingerprint.mjs";
 /** @brief Run a fixed executable without a shell; bound duration and combined log bytes. */
-export function commandRunner(executable, configFile) {
+export function commandRunner(executable, configFile, { cachePath } = {}) {
   const timeoutMs = Number(process.env.SIMULAB_TOOLCHAIN_TIMEOUT_MS ?? 600000);
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 1800000)
     throw new Error("Trusted toolchain timeout must be 1000..1800000 ms");
-  const native = createNativeCompiler(executable, configFile, { timeoutMs });
+  const native = createNativeCompiler(executable, configFile, { timeoutMs, cachePath });
   const cli = (args, options = {}) =>
     new Promise((resolve, reject) => {
       const child = spawn(
@@ -72,8 +72,20 @@ export function commandRunner(executable, configFile) {
     options.onProgress?.({ stage: "Compiling (percentage unavailable in compatibility mode)" });
     return cli(args, options);
   };
+  let support, checkedToolchain;
+  run.supportsEspCoreCache = (fingerprint) => {
+    if (fingerprint !== checkedToolchain || !support) support = cli(['version', '--format', 'json'], { timeoutMs: 10000 }).then((response) => {
+      // The cache-path RPC and installed build layout are verified on Arduino CLI 1.5.
+      if (mode !== 'grpc' || response.code !== 0) return false;
+      try { return /^1\.5\.\d+$/.test(JSON.parse(response.stdout).VersionString); }
+      catch { return false; }
+    }, () => false);
+    checkedToolchain = fingerprint;
+    return support;
+  };
   /** @brief Revalidate external installed tool/core/library changes before every exact artifact-cache lookup. */
-  run.fingerprint = createToolchainFingerprint({ cli, executable, configFile });
+  const validationMs = Math.max(60000, Math.min(180000, Math.floor(timeoutMs / 5)));
+  run.fingerprint = createToolchainFingerprint({ cli, executable, configFile, validationMs });
   run.invalidate = () => native.invalidate();
   run.close = () => { run.fingerprint.close(); return native.close(); };
   return run;

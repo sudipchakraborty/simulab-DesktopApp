@@ -1,0 +1,202 @@
+{
+  "led": {
+    "label": "5 mm round through-hole LED",
+    "source": "LED_THT:LED_D5.0mm",
+    "mounting": "direct",
+    "pins": {"A": ["2"], "K": ["1"]},
+    "note": "Straight radial 5 mm LED reference package. Match the lead spacing and cathode marking to the LED you will fit.",
+    "evidence": ["https://kicad.github.io/footprints/LED_THT.html"]
+  },
+  "led-red": {
+    "label": "Red LED · 5 mm round through-hole",
+    "source": "LED_THT:LED_D5.0mm",
+    "mounting": "direct",
+    "pins": {"A": ["2"], "K": ["1"]},
+    "note": "For a straight two-lead 5 mm LED with 2.54 mm pitch, such as a red Kingbright WP7113. Pad 1 is the cathode.",
+    "evidence": ["https://www.kingbrightusa.com/webimages/2021/catalog/Through-Hole%20LED.pdf"]
+  },
+  "led-blue": {
+    "label": "Blue LED · 5 mm round through-hole",
+    "source": "LED_THT:LED_D5.0mm",
+    "mounting": "direct",
+    "pins": {"A": ["2"], "K": ["1"]},
+    "note": "For a straight two-lead 5 mm LED with 2.54 mm pitch, such as a blue Kingbright WP7113. Pad 1 is the cathode.",
+    "evidence": ["https://www.kingbrightusa.com/webimages/2021/catalog/Through-Hole%20LED.pdf"]
+  },
+  "led-green": {
+    "label": "Green LED · 5 mm round through-hole",
+    "source": "LED_THT:LED_D5.0mm",
+    "mounting": "direct",
+    "pins": {"A": ["2"], "K": ["1"]},
+    "note": "For a straight two-lead 5 mm LED with 2.54 mm pitch, such as a green Kingbright WP7113. Pad 1 is the cathode.",
+    "evidence": ["https://www.kingbrightusa.com/webimages/2021/catalog/Through-Hole%20LED.pdf"]
+  },
+  "led-orange": {
+    "label": "Orange LED · 5 mm round through-hole",
+    "source": "LED_THT:LED_D5.0mm",
+    "mounting": "direct",
+    "pins": {"A": ["2"], "K": ["1"]},
+    "note": "For a straight two-lead 5 mm LED with 2.54 mm pitch, such as an orange Kingbright WP7113. Pad 1 is the cathode.",
+    "evidence": ["https://www.kingbrightusa.com/webimages/2021/catalog/Through-Hole%20LED.pdf"]
+  },
+  "resistor": {
+    "label": "DIN0207 axial resistor, 7.62 mm pitch",
+    "source": "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal",
+    "mounting": "direct",
+    "pins": {"1": ["1"], "2": ["2"]},
+    "note": "Horizontal axial resistor reference package, 6.3 mm body length, 2.5 mm body diameter and 7.62 mm lead spacing.",
+    "evidence": ["https://kicad.github.io/footprints/Resistor_THT.html"]
+  },
+  "resistor-rectangle": {
+    "label": "DIN0207 axial resistor · rectangular schematic symbol",
+    "source": "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal",
+    "mounting": "direct",
+    "pins": {"1": ["1"], "2": ["2"]},
+    "note": "Horizontal DIN0207 reference body, 6.3 × 2.5 mm with 7.62 mm lead pitch. The schematic symbol is rectangular.",
+    "evidence": ["https://kicad.github.io/footprints/Resistor_THT.html"]
+  },
+  "resistor-zigzag": {
+    "label": "DIN0207 axial resistor · zigzag schematic symbol",
+    "source": "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal",
+    "mounting": "direct",
+    "pins": {"1": ["1"], "2": ["2"]},
+    "note": "Horizontal DIN0207 reference body, 6.3 × 2.5 mm with 7.62 mm lead pitch. The schematic symbol is zigzag.",
+    "evidence": ["https://kicad.github.io/footprints/Resistor_THT.html"]
+  },
+  "switch": {
+    "label": "6 mm through-hole push button",
+    "source": "Button_Switch_THT:SW_PUSH_6mm",
+    "mounting": "direct",
+    "pins": {"1": ["1"], "2": ["2"]},
+    "note": "6 mm normally open tactile reference package. Its four physical leads form two electrical contacts.",
+    "evidence": ["https://kicad.github.io/footprints/Button_Switch_THT.html"]
+  },
+  "switch-spst": {
+    "label": "C&K SDA01H1BD · one-position slide DIP switch",
+    "source": "native:ck-sda01h1bd-spst.simulab-footprint.json",
+    "mounting": "direct",
+    "pins": {"1": ["1"], "2": ["2"]},
+    "note": "One maintained SPST contact with through-hole terminals 7.62 mm apart. Use the extended-actuator through-hole variant.",
+    "evidence": ["https://www.littelfuse.com/assetdocs/littelfuse-ck-dip-sda-series-datasheet?assetguid=4c05d837-289b-47ec-919d-7946d921222c"]
+  },
+  "switch-spdt": {
+    "label": "C&K OS102011MS2QN1 · SPDT slide switch",
+    "source": "Button_Switch_THT:SW_Slide_SPDT_Straight_CK_OS102011MS2Q",
+    "mounting": "direct",
+    "pins": {"COM": ["2"], "NO": ["3"], "NC": ["1"]},
+    "note": "Vertical non-shorting slide switch. Terminal 2 is common. The model's resting position uses terminal 1.",
+    "evidence": ["https://www.ckswitches.com/media/1428/os.pdf"]
+  },
+  "switch-dpdt": {
+    "label": "C&K JS202011CQN · DPDT slide switch",
+    "source": "Button_Switch_THT:SW_CK_JS202011CQN_DPDT_Straight",
+    "mounting": "direct",
+    "pins": {"COM1": ["2"], "NO1": ["3"], "NC1": ["1"], "COM2": ["5"], "NO2": ["4"], "NC2": ["6"]},
+    "note": "Straight six-pin slide switch. Terminals 2 and 5 are common. Terminals 1 and 6 engage together in the modeled resting position.",
+    "evidence": ["https://www.littelfuse.com/assetdocs/littelfuse-ck-slide-js-series-datasheet?assetguid=aba42b08-0d2c-423b-813d-a2faa5a3bb14"]
+  },
+  "switch-push-to-on": {
+    "label": "Omron B3F-1000 · 6 mm push-to-on switch",
+    "source": "Button_Switch_THT:SW_PUSH_6mm",
+    "mounting": "direct",
+    "pins": {"1": ["1"], "2": ["2"]},
+    "note": "Momentary normally open tactile package with 6.5 × 4.5 mm hole pattern. KiCad duplicates each pad number across the two leads of that contact.",
+    "evidence": ["https://www.aratas.com/us-en/system/files/datasheet_pdf/A070-E1.pdf"]
+  },
+  "switch-toggle": {
+    "label": "C&K 7101SYCQE · PCB lever toggle",
+    "source": "native:ck-7101-c-toggle.simulab-footprint.json",
+    "mounting": "direct",
+    "pins": {"1": ["2"], "2": ["3"]},
+    "note": "C-termination through-hole package. Use terminal 2 (common) and terminal 3 for latching on/off. Leave terminal 1 unconnected.",
+    "evidence": ["https://www.littelfuse.com/assetdocs/littelfuse-ck-toggle-7000-series-datasheet?assetguid=fed01bc6-88d0-4bda-b896-13c98cf9e90e", "https://www.ckswitches.com/media/2222/shortform.pdf"]
+  },
+  "dc-supply": {
+    "label": "External DC supply · 2-position MKDS 3 terminal block",
+    "source": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal",
+    "mounting": "connector",
+    "pins": {"POS": ["1"], "NEG": ["2"]},
+    "note": "5.08 mm Phoenix Contact MKDS 3 connector for an off-board supply. Pad 1 is positive and pad 2 is the return.",
+    "evidence": ["https://www.phoenixcontact.com/en-us/products/printed-circuit-board-terminal-mkds-3-2-508-1711725"]
+  },
+  "dc-motor": {
+    "label": "Brushed motor, 2-position MKDS 3 terminal block",
+    "source": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal",
+    "mounting": "connector",
+    "pins": {"POS": ["1"], "NEG": ["2"]},
+    "note": "5.08 mm Phoenix Contact MKDS 3 screw terminal for two off-board motor leads. Size the terminals, PCB copper and wiring for the actual motor's stall current.",
+    "evidence": ["https://www.phoenixcontact.com/en-us/products/printed-circuit-board-terminal-mkds-3-2-508-1711725"]
+  },
+  "stepper": {
+    "label": "Bipolar stepper, 4-position MKDS 3 terminal block",
+    "source": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-4-5.08_1x04_P5.08mm_Horizontal",
+    "mounting": "connector",
+    "pins": {"A1": ["1"], "A2": ["2"], "B1": ["3"], "B2": ["4"]},
+    "note": "5.08 mm Phoenix Contact MKDS 3 screw terminal for the two off-board motor windings. Identify the coil pairs on the actual motor before wiring it.",
+    "evidence": ["https://www.phoenixcontact.com/en-ca/products/printed-circuit-board-terminal-mkds-3-4-508-1712805"]
+  },
+  "stepper-driver": {
+    "label": "STEP/DIR driver, 10-position MKDS 3 terminal block",
+    "source": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-10-5.08_1x10_P5.08mm_Horizontal",
+    "mounting": "connector",
+    "pins": {"VCC": ["1"], "VM": ["2"], "GND": ["3"], "STEP": ["4"], "DIR": ["5"], "EN": ["6"], "A1": ["7"], "A2": ["8"], "B1": ["9"], "B2": ["10"]},
+    "note": "Custom 5.08 mm screw-terminal harness for an off-board STEP/DIR driver. Use the driver's actual connector, supply requirements and enable polarity when building the harness.",
+    "evidence": ["https://kicad.github.io/footprints/TerminalBlock_Phoenix.html"]
+  },
+  "servo": {
+    "label": "PWM servo, 3-position 2.54 mm header",
+    "source": "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical",
+    "mounting": "connector",
+    "pins": {"GND": ["1"], "VCC": ["2"], "PWM": ["3"]},
+    "note": "Straight through-hole header for a mating 2.54 mm three-position socket. Compare the servo plug orientation and signal order to this harness map.",
+    "evidence": ["https://kicad.github.io/footprints/Connector_PinHeader_2.54mm.html"]
+  },
+  "arm-6dof": {
+    "label": "Generic 6DOF arm, 8-position JST XH harness",
+    "source": "Connector_JST:JST_XH_B8B-XH-A_1x08_P2.50mm_Vertical",
+    "mounting": "connector",
+    "pins": {"VCC": ["1"], "GND": ["2"], "J1": ["3"], "J2": ["4"], "J3": ["5"], "J4": ["6"], "J5": ["7"], "J6": ["8"]},
+    "note": "Custom 2.50 mm JST XH harness with an XHP-8 cable housing for a controller that exposes the modeled joint signals. Determine supply and wire requirements from the actual arm.",
+    "evidence": ["https://www.jst.com/wp-content/uploads/2025/06/eXH.pdf"]
+  },
+  "universal-arm": {
+    "label": "Universal-style arm, 8-position JST XH harness",
+    "source": "Connector_JST:JST_XH_B8B-XH-A_1x08_P2.50mm_Vertical",
+    "mounting": "connector",
+    "pins": {"VCC": ["1"], "GND": ["2"], "J1": ["3"], "J2": ["4"], "J3": ["5"], "J4": ["6"], "J5": ["7"], "J6": ["8"]},
+    "note": "Custom 2.50 mm JST XH harness with an XHP-8 cable housing for the educational joint signals. A commercial arm requires a controller or adapter matched to its own interface.",
+    "evidence": ["https://www.jst.com/wp-content/uploads/2025/06/eXH.pdf"]
+  },
+  "dobot-magician": {
+    "label": "Dobot educational profile, 6-position JST XH harness",
+    "source": "Connector_JST:JST_XH_B6B-XH-A_1x06_P2.50mm_Vertical",
+    "mounting": "connector",
+    "pins": {"VCC": ["1"], "GND": ["2"], "J1": ["3"], "J2": ["4"], "J3": ["5"], "J4": ["6"]},
+    "note": "Custom 2.50 mm JST XH harness with an XHP-6 cable housing for the educational signals. An actual Dobot requires an adapter for its vendor interface.",
+    "evidence": ["https://www.jst.com/wp-content/uploads/2025/06/eXH.pdf"]
+  },
+  "uarm-metal": {
+    "label": "uArm educational profile, 6-position JST XH harness",
+    "source": "Connector_JST:JST_XH_B6B-XH-A_1x06_P2.50mm_Vertical",
+    "mounting": "connector",
+    "pins": {"VCC": ["1"], "GND": ["2"], "J1": ["3"], "J2": ["4"], "J3": ["5"], "J4": ["6"]},
+    "note": "Custom 2.50 mm JST XH harness with an XHP-6 cable housing for the educational signals. An actual uArm requires an adapter for its vendor interface.",
+    "evidence": ["https://www.jst.com/wp-content/uploads/2025/06/eXH.pdf"]
+  },
+  "conveyor": {
+    "label": "Conveyor assembly, 6-position MKDS 3 terminal block",
+    "source": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-6-5.08_1x06_P5.08mm_Horizontal",
+    "mounting": "connector",
+    "pins": {"VCC": ["1"], "VM": ["2"], "GND": ["3"], "EN": ["4"], "IN1": ["5"], "IN2": ["6"]},
+    "note": "Custom 5.08 mm screw-terminal harness for off-board conveyor controls. Use a driver and wiring rated for the actual motor and separate logic and motor supply requirements.",
+    "evidence": ["https://kicad.github.io/footprints/TerminalBlock_Phoenix.html"]
+  },
+  "robotic-car": {
+    "label": "Robotic car, 8-position MKDS 3 terminal block",
+    "source": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-8-5.08_1x08_P5.08mm_Horizontal",
+    "mounting": "connector",
+    "pins": {"VCC": ["1"], "VM": ["2"], "GND": ["3"], "EN": ["4"], "IN1": ["5"], "IN2": ["6"], "IN3": ["7"], "IN4": ["8"]},
+    "note": "Custom 5.08 mm screw-terminal harness for off-board vehicle controls. Build the harness around the actual driver's connector, signal levels and motor supply.",
+    "evidence": ["https://kicad.github.io/footprints/TerminalBlock_Phoenix.html"]
+  }
+}

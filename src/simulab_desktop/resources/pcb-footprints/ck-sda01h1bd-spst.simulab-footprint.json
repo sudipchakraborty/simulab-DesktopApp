@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "name": "CK_SDA01H1BD_SPST",
+  "component_kind": "switch-spst",
+  "description": "C&K SDA01H1BD extended-actuator SPST, 7.62 mm through-hole pitch and 0.8 mm recommended holes.",
+  "body_width": 7.49,
+  "body_height": 4.52,
+  "pads": [
+    {"number": "1", "pin_id": "1", "kind": "through_hole", "shape": "rect", "x": -3.81, "y": 0, "width": 1.75, "height": 1.75, "drill": 0.8, "rotation": 0},
+    {"number": "2", "pin_id": "2", "kind": "through_hole", "shape": "circle", "x": 3.81, "y": 0, "width": 1.75, "height": 1.75, "drill": 0.8, "rotation": 0}
+  ]
+}

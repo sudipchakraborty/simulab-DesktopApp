@@ -7,6 +7,7 @@ import { resolve, dirname, relative, join } from "node:path";
 import { readFile, writeFile, mkdir, copyFile, readdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { addDesktopSolverHooks } from "./desktop-engine-hooks.mjs";
 
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -16,7 +17,7 @@ const option = (name, fallback) => {
 };
 const frontend = option("--frontend", resolve(desktop, "../simulab-frontend"));
 const engine = option("--engine", resolve(desktop, "../simulab-engine"));
-const destination = resolve(desktop, "src/simulab_desktop/resources");
+const destination = option("--destination", resolve(desktop, "src/simulab_desktop/resources"));
 const require = createRequire(join(frontend, "package.json"));
 const { build } = require("esbuild");
 await mkdir(destination, { recursive: true });
@@ -24,6 +25,13 @@ await mkdir(destination, { recursive: true });
 const from = (root, path) => JSON.stringify(join(root, path).replaceAll("\\", "/"));
 const source = `
 export { AvrRuntime, UnoRuntime, ENGINE_CONTRACT_VERSION, capabilities } from ${from(engine, "src/index.ts")};
+import avrPeripherals from ${from(engine, "node_modules/avr8js")};
+const {
+  AVRADC: desktopAdc, ADCMuxInputType: desktopAdcMux, ADCReference: desktopAdcRef,
+  adcConfig: desktopAdcConfig, AVRSPI: desktopSpi, spiConfig: desktopSpiConfig,
+} = avrPeripherals;
+export { desktopAdc as AVRADC, desktopAdcMux as ADCMuxInputType, desktopAdcRef as ADCReference,
+  desktopAdcConfig as adcConfig, desktopSpi as AVRSPI, desktopSpiConfig as spiConfig };
 export { Esp32S3Runtime } from ${from(engine, "esp32/adapter.mjs")};
 export { CircuitRuntime } from ${from(frontend, "src/models/circuitRuntime.ts")};
 export { parseProject, createSampleProject } from ${from(frontend, "src/circuit/project.ts")};
@@ -46,6 +54,7 @@ const built = await build({
   outfile: output, bundle: true, platform: "node", target: "node22", format: "esm",
   legalComments: "eof", metafile: true,
 });
+await writeFile(output, addDesktopSolverHooks(await readFile(output, "utf8")));
 const domain = await import(pathToFileURL(output).href + "?import=" + Date.now());
 const catalogue = Object.fromEntries(Object.entries(domain.catalog).map(([kind, definition]) => [kind, {
   ...definition, kind, category: domain.componentCategory(kind),
@@ -103,8 +112,10 @@ function revision(root) {
     dirty: Boolean(execFileSync("git", ["-C", root, "status", "--porcelain"], { encoding: "utf8" }).trim()) };
 }
 const files = {};
+const importedResources = new Set(["engine.mjs", "catalog.json", "starters.json", "examples", "firmware", "emulators", "licenses"]);
 async function collect(directory) {
   for (const entry of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (directory === destination && !importedResources.has(entry.name)) continue;
     const path = join(directory, entry.name);
     if (entry.isDirectory()) await collect(path);
     else if (entry.name !== "provenance.json") {
@@ -114,7 +125,7 @@ async function collect(directory) {
   }
 }
 await collect(destination);
-const inputs = {};
+const inputs = { "desktop/scripts/desktop-engine-hooks.mjs": hash(await readFile(join(desktop, "scripts/desktop-engine-hooks.mjs"))) };
 for (const filename of Object.keys(built.metafile.inputs).sort()) {
   if (filename === "desktop-domain-entry.mjs") continue;
   const path = resolve(filename);

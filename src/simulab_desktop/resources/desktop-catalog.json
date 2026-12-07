@@ -1,0 +1,1128 @@
+{
+  "ldr": {
+    "name": "LDR (Photoresistor)",
+    "shortName": "LDR",
+    "category": "Optoelectronics",
+    "designatorPrefix": "R",
+    "kicadReference": "R",
+    "description": "Two-terminal light-dependent resistor. Set incident illuminance in lux to lower its electrical resistance as it gets brighter.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive","side":"left","edgePosition":64},
+      {"id":"2","label":"2","electricalType":"passive","side":"right","edgePosition":64}
+    ],
+    "defaultProperties": {"illuminanceLux": 100.0},
+    "symbol": {
+      "width": 134,
+      "height": 80,
+      "shape": "none",
+      "leadLength": 10,
+      "artwork": [
+        {"kind":"line","points":[[0,0.64],[0.28,0.64]]},
+        {"kind":"rectangle","points":[[0.28,0.53],[0.72,0.75]]},
+        {"kind":"line","points":[[0.72,0.64],[1,0.64]]},
+        {"kind":"line","points":[[0.25,0.15],[0.39,0.43]]},
+        {"kind":"polygon","points":[[0.35,0.398],[0.39,0.43],[0.375,0.357]],"width":1.4},
+        {"kind":"line","points":[[0.40,0.15],[0.54,0.43]]},
+        {"kind":"polygon","points":[[0.50,0.398],[0.54,0.43],[0.525,0.357]],"width":1.4}
+      ]
+    }
+  },
+  "rgb-led-common-cathode": {
+    "name": "RGB LED (common cathode)",
+    "shortName": "RGB LED (CC)",
+    "category": "LEDs",
+    "description": "Three independently driven LED anodes sharing one passive common cathode. Connect the common cathode to the circuit return and use a current-limiting resistor on each anode.",
+    "pins": [
+      {"id":"R","label":"R","electricalType":"passive","side":"top"},
+      {"id":"G","label":"G","electricalType":"passive","side":"top"},
+      {"id":"B","label":"B","electricalType":"passive","side":"top"},
+      {"id":"K","label":"GND","electricalType":"passive","side":"bottom"}
+    ],
+    "ledJunctions": {"R":["R","K"],"G":["G","K"],"B":["B","K"]},
+    "defaultProperties": {
+      "redForwardVoltageV": 1.8,
+      "greenForwardVoltageV": 2.2,
+      "blueForwardVoltageV": 3,
+      "forwardResistanceOhms": 10,
+      "minimumVisibleCurrentMa": 0.1
+    },
+    "symbol": {
+      "width": 184,
+      "height": 114,
+      "shape": "none",
+      "leadLength": 12,
+      "artwork": [
+        {"kind":"line","points":[[0.25,0],[0.25,0.34]]},
+        {"kind":"polygon","points":[[0.19,0.34],[0.31,0.34],[0.25,0.52]],"stroke":"#dd3e4f","fill":"#a21d30","channel":"R","width":2.2},
+        {"kind":"line","points":[[0.19,0.52],[0.31,0.52]],"width":2.4},
+        {"kind":"line","points":[[0.25,0.52],[0.25,0.81]]},
+        {"kind":"line","points":[[0.31,0.40],[0.357,0.322]]},
+        {"kind":"polygon","points":[[0.342,0.326],[0.358,0.32],[0.354,0.344]],"width":1.0},
+        {"kind":"line","points":[[0.327,0.463],[0.374,0.385]]},
+        {"kind":"polygon","points":[[0.359,0.389],[0.375,0.383],[0.371,0.407]],"width":1.0},
+
+        {"kind":"line","points":[[0.50,0],[0.50,0.34]]},
+        {"kind":"polygon","points":[[0.44,0.34],[0.56,0.34],[0.50,0.52]],"stroke":"#369e53","fill":"#216f3a","channel":"G","width":2.2},
+        {"kind":"line","points":[[0.44,0.52],[0.56,0.52]],"width":2.4},
+        {"kind":"line","points":[[0.50,0.52],[0.50,0.81]]},
+        {"kind":"line","points":[[0.56,0.40],[0.607,0.322]]},
+        {"kind":"polygon","points":[[0.592,0.326],[0.608,0.32],[0.604,0.344]],"width":1.0},
+        {"kind":"line","points":[[0.577,0.463],[0.624,0.385]]},
+        {"kind":"polygon","points":[[0.609,0.389],[0.625,0.383],[0.621,0.407]],"width":1.0},
+
+        {"kind":"line","points":[[0.75,0],[0.75,0.34]]},
+        {"kind":"polygon","points":[[0.69,0.34],[0.81,0.34],[0.75,0.52]],"stroke":"#477de6","fill":"#2c51a4","channel":"B","width":2.2},
+        {"kind":"line","points":[[0.69,0.52],[0.81,0.52]],"width":2.4},
+        {"kind":"line","points":[[0.75,0.52],[0.75,0.81]]},
+        {"kind":"line","points":[[0.81,0.40],[0.857,0.322]]},
+        {"kind":"polygon","points":[[0.842,0.326],[0.858,0.32],[0.854,0.344]],"width":1.0},
+        {"kind":"line","points":[[0.827,0.463],[0.874,0.385]]},
+        {"kind":"polygon","points":[[0.859,0.389],[0.875,0.383],[0.871,0.407]],"width":1.0},
+
+        {"kind":"line","points":[[0.25,0.81],[0.75,0.81]]},
+        {"kind":"line","points":[[0.50,0.81],[0.50,1]]},
+        {"kind":"ellipse","points":[[0.245,0.803],[0.255,0.817]],"width":3.2},
+        {"kind":"ellipse","points":[[0.495,0.803],[0.505,0.817]],"width":3.2},
+        {"kind":"ellipse","points":[[0.745,0.803],[0.755,0.817]],"width":3.2}
+      ]
+    }
+  },
+  "led-bicolor-antiparallel": {
+    "name": "Bi-colour LED (2-pin, antiparallel)",
+    "shortName": "RG LED (2-pin)",
+    "category": "LEDs",
+    "designatorPrefix": "L",
+    "kicadReference": "D",
+    "description": "Red and green junctions share two terminals with opposite polarity. Pin 1 positive lights green; pin 2 positive lights red. Use a series current-limiting resistor.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive","side":"top"},
+      {"id":"2","label":"2","electricalType":"passive","side":"bottom"}
+    ],
+    "ledJunctions": {"R":["2","1"],"G":["1","2"]},
+    "defaultProperties": {
+      "redForwardVoltageV": 1.8,
+      "greenForwardVoltageV": 2.2,
+      "forwardResistanceOhms": 10,
+      "minimumVisibleCurrentMa": 0.1
+    },
+    "symbol": {
+      "width": 156,
+      "height": 106,
+      "shape": "none",
+      "leadLength": 12,
+      "artwork": [
+        {"kind":"line","points":[[0.5,0],[0.5,0.18]]},
+        {"kind":"line","points":[[0.32,0.18],[0.68,0.18]]},
+        {"kind":"line","points":[[0.32,0.18],[0.32,0.4]]},
+        {"kind":"line","points":[[0.68,0.18],[0.68,0.4]]},
+        {"kind":"line","points":[[0.32,0.6],[0.32,0.82]]},
+        {"kind":"line","points":[[0.68,0.6],[0.68,0.82]]},
+        {"kind":"line","points":[[0.32,0.82],[0.68,0.82]]},
+        {"kind":"line","points":[[0.5,0.82],[0.5,1]]},
+        {"kind":"ellipse","points":[[0.491,0.168],[0.509,0.192]],"width":2.8},
+        {"kind":"ellipse","points":[[0.491,0.808],[0.509,0.832]],"width":2.8},
+
+        {"kind":"polygon","points":[[0.23,0.4],[0.41,0.4],[0.32,0.6]],"stroke":"#369e53","fill":"#216f3a","channel":"G","width":2.2},
+        {"kind":"line","points":[[0.23,0.6],[0.41,0.6]],"width":2.4},
+        {"kind":"polyline","points":[[0.215,0.455],[0.137,0.342],[0.142,0.388]],"stroke":"#369e53","channel":"G"},
+        {"kind":"line","points":[[0.137,0.342],[0.17,0.348]],"stroke":"#369e53","channel":"G"},
+        {"kind":"polyline","points":[[0.187,0.566],[0.109,0.453],[0.114,0.499]],"stroke":"#369e53","channel":"G"},
+        {"kind":"line","points":[[0.109,0.453],[0.142,0.459]],"stroke":"#369e53","channel":"G"},
+
+        {"kind":"polygon","points":[[0.59,0.6],[0.77,0.6],[0.68,0.4]],"stroke":"#dd3e4f","fill":"#a21d30","channel":"R","width":2.2},
+        {"kind":"line","points":[[0.59,0.4],[0.77,0.4]],"width":2.4},
+        {"kind":"polyline","points":[[0.785,0.455],[0.863,0.342],[0.858,0.388]],"stroke":"#dd3e4f","channel":"R"},
+        {"kind":"line","points":[[0.863,0.342],[0.83,0.348]],"stroke":"#dd3e4f","channel":"R"},
+        {"kind":"polyline","points":[[0.813,0.566],[0.891,0.453],[0.886,0.499]],"stroke":"#dd3e4f","channel":"R"},
+        {"kind":"line","points":[[0.891,0.453],[0.858,0.459]],"stroke":"#dd3e4f","channel":"R"}
+      ]
+    }
+  },
+  "led-bicolor-common-cathode": {
+    "name": "Bi-colour LED (3-pin, common cathode)",
+    "shortName": "RG LED (CC)",
+    "category": "LEDs",
+    "designatorPrefix": "L",
+    "kicadReference": "D",
+    "description": "Independent red and green anodes share cathode K. Connect K to the circuit return and use a separate series current-limiting resistor for each anode.",
+    "pins": [
+      {"id":"G","label":"G","electricalType":"passive","side":"top","edgePosition":32},
+      {"id":"R","label":"R","electricalType":"passive","side":"top","edgePosition":68},
+      {"id":"K","label":"K","electricalType":"passive","side":"bottom"}
+    ],
+    "ledJunctions": {"R":["R","K"],"G":["G","K"]},
+    "defaultProperties": {
+      "redForwardVoltageV": 1.8,
+      "greenForwardVoltageV": 2.2,
+      "forwardResistanceOhms": 10,
+      "minimumVisibleCurrentMa": 0.1
+    },
+    "symbol": {
+      "width": 156,
+      "height": 106,
+      "shape": "none",
+      "leadLength": 12,
+      "artwork": [
+        {"kind":"line","points":[[0.32,0],[0.32,0.4]]},
+        {"kind":"line","points":[[0.68,0],[0.68,0.4]]},
+        {"kind":"line","points":[[0.32,0.6],[0.32,0.82]]},
+        {"kind":"line","points":[[0.68,0.6],[0.68,0.82]]},
+        {"kind":"line","points":[[0.32,0.82],[0.68,0.82]]},
+        {"kind":"line","points":[[0.5,0.82],[0.5,1]]},
+        {"kind":"ellipse","points":[[0.491,0.808],[0.509,0.832]],"width":2.8},
+
+        {"kind":"polygon","points":[[0.23,0.4],[0.41,0.4],[0.32,0.6]],"stroke":"#369e53","fill":"#216f3a","channel":"G","width":2.2},
+        {"kind":"line","points":[[0.23,0.6],[0.41,0.6]],"width":2.4},
+        {"kind":"polyline","points":[[0.215,0.455],[0.137,0.342],[0.142,0.388]],"stroke":"#369e53","channel":"G"},
+        {"kind":"line","points":[[0.137,0.342],[0.17,0.348]],"stroke":"#369e53","channel":"G"},
+        {"kind":"polyline","points":[[0.187,0.566],[0.109,0.453],[0.114,0.499]],"stroke":"#369e53","channel":"G"},
+        {"kind":"line","points":[[0.109,0.453],[0.142,0.459]],"stroke":"#369e53","channel":"G"},
+
+        {"kind":"polygon","points":[[0.59,0.4],[0.77,0.4],[0.68,0.6]],"stroke":"#dd3e4f","fill":"#a21d30","channel":"R","width":2.2},
+        {"kind":"line","points":[[0.59,0.6],[0.77,0.6]],"width":2.4},
+        {"kind":"polyline","points":[[0.785,0.455],[0.863,0.342],[0.858,0.388]],"stroke":"#dd3e4f","channel":"R"},
+        {"kind":"line","points":[[0.863,0.342],[0.83,0.348]],"stroke":"#dd3e4f","channel":"R"},
+        {"kind":"polyline","points":[[0.813,0.566],[0.891,0.453],[0.886,0.499]],"stroke":"#dd3e4f","channel":"R"},
+        {"kind":"line","points":[[0.891,0.453],[0.858,0.459]],"stroke":"#dd3e4f","channel":"R"}
+      ]
+    }
+  },
+  "led-bicolor-common-anode": {
+    "name": "Bi-colour LED (3-pin, common anode)",
+    "shortName": "RG LED (CA)",
+    "category": "LEDs",
+    "designatorPrefix": "L",
+    "kicadReference": "D",
+    "description": "Red and green cathodes share anode A. Connect A to the positive supply and use a separate series current-limiting resistor for each cathode.",
+    "pins": [
+      {"id":"A","label":"A","electricalType":"passive","side":"top"},
+      {"id":"G","label":"G","electricalType":"passive","side":"bottom","edgePosition":32},
+      {"id":"R","label":"R","electricalType":"passive","side":"bottom","edgePosition":68}
+    ],
+    "ledJunctions": {"R":["A","R"],"G":["A","G"]},
+    "defaultProperties": {
+      "redForwardVoltageV": 1.8,
+      "greenForwardVoltageV": 2.2,
+      "forwardResistanceOhms": 10,
+      "minimumVisibleCurrentMa": 0.1
+    },
+    "symbol": {
+      "width": 156,
+      "height": 106,
+      "shape": "none",
+      "leadLength": 12,
+      "artwork": [
+        {"kind":"line","points":[[0.5,0],[0.5,0.18]]},
+        {"kind":"line","points":[[0.32,0.18],[0.68,0.18]]},
+        {"kind":"line","points":[[0.32,0.18],[0.32,0.4]]},
+        {"kind":"line","points":[[0.68,0.18],[0.68,0.4]]},
+        {"kind":"line","points":[[0.32,0.6],[0.32,1]]},
+        {"kind":"line","points":[[0.68,0.6],[0.68,1]]},
+        {"kind":"ellipse","points":[[0.491,0.168],[0.509,0.192]],"width":2.8},
+
+        {"kind":"polygon","points":[[0.23,0.4],[0.41,0.4],[0.32,0.6]],"stroke":"#369e53","fill":"#216f3a","channel":"G","width":2.2},
+        {"kind":"line","points":[[0.23,0.6],[0.41,0.6]],"width":2.4},
+        {"kind":"polyline","points":[[0.215,0.455],[0.137,0.342],[0.142,0.388]],"stroke":"#369e53","channel":"G"},
+        {"kind":"line","points":[[0.137,0.342],[0.17,0.348]],"stroke":"#369e53","channel":"G"},
+        {"kind":"polyline","points":[[0.187,0.566],[0.109,0.453],[0.114,0.499]],"stroke":"#369e53","channel":"G"},
+        {"kind":"line","points":[[0.109,0.453],[0.142,0.459]],"stroke":"#369e53","channel":"G"},
+
+        {"kind":"polygon","points":[[0.59,0.4],[0.77,0.4],[0.68,0.6]],"stroke":"#dd3e4f","fill":"#a21d30","channel":"R","width":2.2},
+        {"kind":"line","points":[[0.59,0.6],[0.77,0.6]],"width":2.4},
+        {"kind":"polyline","points":[[0.785,0.455],[0.863,0.342],[0.858,0.388]],"stroke":"#dd3e4f","channel":"R"},
+        {"kind":"line","points":[[0.863,0.342],[0.83,0.348]],"stroke":"#dd3e4f","channel":"R"},
+        {"kind":"polyline","points":[[0.813,0.566],[0.891,0.453],[0.886,0.499]],"stroke":"#dd3e4f","channel":"R"},
+        {"kind":"line","points":[[0.891,0.453],[0.858,0.459]],"stroke":"#dd3e4f","channel":"R"}
+      ]
+    }
+  },
+  "lcd1602": {
+    "name": "16×2 character LCD",
+    "category": "Displays",
+    "description": "HD44780-compatible parallel LCD with 4-bit and 8-bit modes.",
+    "pins": [
+      {"id":"VSS","label":"VSS","electricalType":"ground-input"},
+      {"id":"VDD","label":"VDD","electricalType":"power-input"},
+      {"id":"VO","label":"VO","electricalType":"input"},
+      {"id":"RS","label":"RS","electricalType":"input"},
+      {"id":"RW","label":"RW","electricalType":"input"},
+      {"id":"E","label":"E","electricalType":"input"},
+      {"id":"D0","label":"D0","electricalType":"bidirectional"},
+      {"id":"D1","label":"D1","electricalType":"bidirectional"},
+      {"id":"D2","label":"D2","electricalType":"bidirectional"},
+      {"id":"D3","label":"D3","electricalType":"bidirectional"},
+      {"id":"D4","label":"D4","electricalType":"bidirectional"},
+      {"id":"D5","label":"D5","electricalType":"bidirectional"},
+      {"id":"D6","label":"D6","electricalType":"bidirectional"},
+      {"id":"D7","label":"D7","electricalType":"bidirectional"},
+      {"id":"A","label":"A","electricalType":"passive"},
+      {"id":"K","label":"K","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "lcd1604": {
+    "name": "16×4 character LCD",
+    "category": "Displays",
+    "description": "HD44780-compatible parallel LCD with 4-bit and 8-bit modes.",
+    "pins": [
+      {"id":"VSS","label":"VSS","electricalType":"ground-input"},
+      {"id":"VDD","label":"VDD","electricalType":"power-input"},
+      {"id":"VO","label":"VO","electricalType":"input"},
+      {"id":"RS","label":"RS","electricalType":"input"},
+      {"id":"RW","label":"RW","electricalType":"input"},
+      {"id":"E","label":"E","electricalType":"input"},
+      {"id":"D0","label":"D0","electricalType":"bidirectional"},
+      {"id":"D1","label":"D1","electricalType":"bidirectional"},
+      {"id":"D2","label":"D2","electricalType":"bidirectional"},
+      {"id":"D3","label":"D3","electricalType":"bidirectional"},
+      {"id":"D4","label":"D4","electricalType":"bidirectional"},
+      {"id":"D5","label":"D5","electricalType":"bidirectional"},
+      {"id":"D6","label":"D6","electricalType":"bidirectional"},
+      {"id":"D7","label":"D7","electricalType":"bidirectional"},
+      {"id":"A","label":"A","electricalType":"passive"},
+      {"id":"K","label":"K","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "fnd-common-anode": {
+    "name": "FND common anode",
+    "category": "Displays",
+    "description": "Single digit with independently driven segments and decimal point.",
+    "pins": [
+      {"id":"A","label":"A","electricalType":"passive"},
+      {"id":"B","label":"B","electricalType":"passive"},
+      {"id":"C","label":"C","electricalType":"passive"},
+      {"id":"D","label":"D","electricalType":"passive"},
+      {"id":"E","label":"E","electricalType":"passive"},
+      {"id":"F","label":"F","electricalType":"passive"},
+      {"id":"G","label":"G","electricalType":"passive"},
+      {"id":"DP","label":"DP","electricalType":"passive"},
+      {"id":"COM","label":"COM","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "fnd-common-cathode": {
+    "name": "FND common cathode",
+    "category": "Displays",
+    "description": "Single digit with independently driven segments and decimal point.",
+    "pins": [
+      {"id":"A","label":"A","electricalType":"passive"},
+      {"id":"B","label":"B","electricalType":"passive"},
+      {"id":"C","label":"C","electricalType":"passive"},
+      {"id":"D","label":"D","electricalType":"passive"},
+      {"id":"E","label":"E","electricalType":"passive"},
+      {"id":"F","label":"F","electricalType":"passive"},
+      {"id":"G","label":"G","electricalType":"passive"},
+      {"id":"DP","label":"DP","electricalType":"passive"},
+      {"id":"COM","label":"COM","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "ds1307": {
+    "name": "DS1307 RTC",
+    "category": "Sensors",
+    "description": "I²C calendar and 56 bytes of battery-backed RAM. The model supplies an ideal crystal oscillator.",
+    "pins": [
+      {"id":"X1","label":"X1","electricalType":"passive"},
+      {"id":"X2","label":"X2","electricalType":"passive"},
+      {"id":"VBAT","label":"VBAT","electricalType":"passive"},
+      {"id":"GND","label":"GND","electricalType":"ground-input"},
+      {"id":"SDA","label":"SDA","electricalType":"bidirectional"},
+      {"id":"SCL","label":"SCL","electricalType":"input"},
+      {"id":"SQW","label":"SQW","electricalType":"output"},
+      {"id":"VCC","label":"VCC","electricalType":"power-input"}
+    ],
+    "defaultProperties": {"epoch":"2026-01-01T00:00:00Z"}
+  },
+  "pcf8574t": {
+    "name": "PCF8574T I²C expander",
+    "category": "Interface",
+    "description": "Quasi-bidirectional I/O with approximate weak pull-ups. Tie A0–A2 to defined levels.",
+    "pins": [
+      {"id":"A0","label":"A0","electricalType":"input"},
+      {"id":"A1","label":"A1","electricalType":"input"},
+      {"id":"A2","label":"A2","electricalType":"input"},
+      {"id":"P0","label":"P0","electricalType":"bidirectional"},
+      {"id":"P1","label":"P1","electricalType":"bidirectional"},
+      {"id":"P2","label":"P2","electricalType":"bidirectional"},
+      {"id":"P3","label":"P3","electricalType":"bidirectional"},
+      {"id":"P4","label":"P4","electricalType":"bidirectional"},
+      {"id":"P5","label":"P5","electricalType":"bidirectional"},
+      {"id":"P6","label":"P6","electricalType":"bidirectional"},
+      {"id":"P7","label":"P7","electricalType":"bidirectional"},
+      {"id":"GND","label":"GND","electricalType":"ground-input"},
+      {"id":"INT","label":"INT","electricalType":"output"},
+      {"id":"SCL","label":"SCL","electricalType":"input"},
+      {"id":"SDA","label":"SDA","electricalType":"bidirectional"},
+      {"id":"VCC","label":"VCC","electricalType":"power-input"}
+    ],
+    "defaultProperties": {}
+  },
+  "keypad-4x4": {
+    "name": "4×4 matrix keypad",
+    "category": "Switches",
+    "description": "Use Keys in Properties or the context menu to close contacts.",
+    "pins": [
+      {"id":"R1","label":"R1","electricalType":"passive"},
+      {"id":"R2","label":"R2","electricalType":"passive"},
+      {"id":"R3","label":"R3","electricalType":"passive"},
+      {"id":"R4","label":"R4","electricalType":"passive"},
+      {"id":"C1","label":"C1","electricalType":"passive"},
+      {"id":"C2","label":"C2","electricalType":"passive"},
+      {"id":"C3","label":"C3","electricalType":"passive"},
+      {"id":"C4","label":"C4","electricalType":"passive"}
+    ],
+    "defaultProperties": {"keys":""}
+  },
+  "max98357a": {
+    "name": "MAX98357A I²S amplifier",
+    "category": "Audio",
+    "description": "I²S receiver with a modeled differential audio output.",
+    "pins": [
+      {"id":"VIN","label":"VIN","electricalType":"power-input"},
+      {"id":"GND","label":"GND","electricalType":"ground-input"},
+      {"id":"BCLK","label":"BCLK","electricalType":"input"},
+      {"id":"LRCLK","label":"LRCLK","electricalType":"input"},
+      {"id":"DIN","label":"DIN","electricalType":"input"},
+      {"id":"SD","label":"SD","electricalType":"input"},
+      {"id":"GAIN","label":"GAIN","electricalType":"input"},
+      {"id":"SPK_POS","label":"SPK_POS","electricalType":"output"},
+      {"id":"SPK_NEG","label":"SPK_NEG","electricalType":"output"}
+    ],
+    "defaultProperties": {}
+  },
+  "i2s-speaker": {
+    "name": "I²S speaker module",
+    "category": "Audio",
+    "description": "Powered I²S speaker based on a MAX98357A-compatible input.",
+    "pins": [
+      {"id":"VIN","label":"VIN","electricalType":"power-input"},
+      {"id":"GND","label":"GND","electricalType":"ground-input"},
+      {"id":"BCLK","label":"BCLK","electricalType":"input"},
+      {"id":"LRCLK","label":"LRCLK","electricalType":"input"},
+      {"id":"DIN","label":"DIN","electricalType":"input"},
+      {"id":"SD","label":"SD","electricalType":"input"},
+      {"id":"GAIN","label":"GAIN","electricalType":"input"},
+      {"id":"SPK_POS","label":"SPK_POS","electricalType":"output"},
+      {"id":"SPK_NEG","label":"SPK_NEG","electricalType":"output"}
+    ],
+    "defaultProperties": {}
+  },
+  "i2s-microphone": {
+    "name": "I²S microphone (reference)",
+    "category": "Audio",
+    "description": "I²S transmitter driven by a configurable simulated tone.",
+    "pins": [
+      {"id":"VDD","label":"VDD","electricalType":"power-input"},
+      {"id":"GND","label":"GND","electricalType":"ground-input"},
+      {"id":"BCLK","label":"BCLK","electricalType":"input"},
+      {"id":"LRCLK","label":"LRCLK","electricalType":"input"},
+      {"id":"DOUT","label":"DOUT","electricalType":"output"},
+      {"id":"SEL","label":"SEL","electricalType":"input"}
+    ],
+    "defaultProperties": {"toneHz":440,"amplitude":0.5}
+  },
+  "speaker": {
+    "name": "Speaker",
+    "category": "Audio",
+    "description": "Reports terminal voltage and signal frequency. Load modeling uses a linear resistance.",
+    "pins": [
+      {"id":"POS","label":"POS","electricalType":"passive"},
+      {"id":"NEG","label":"NEG","electricalType":"passive"}
+    ],
+    "defaultProperties": {"impedanceOhms":8}
+  },
+  "buzzer": {
+    "name": "Active buzzer",
+    "category": "Audio",
+    "description": "Reports activity and configured tone for a forward supply in range.",
+    "pins": [
+      {"id":"POS","label":"POS","electricalType":"passive"},
+      {"id":"NEG","label":"NEG","electricalType":"passive"}
+    ],
+    "defaultProperties": {"toneHz":2300}
+  },
+  "microsd-module": {
+    "name": "microSD SPI module",
+    "category": "Storage",
+    "description": "Modeled SDHC SPI module with preformatted volatile FAT16 storage.",
+    "pins": [
+      {"id":"VCC","label":"VCC","electricalType":"power-input"},
+      {"id":"GND","label":"GND","electricalType":"ground-input"},
+      {"id":"CS","label":"CS","electricalType":"input"},
+      {"id":"SCK","label":"SCK","electricalType":"input"},
+      {"id":"MOSI","label":"MOSI","electricalType":"input"},
+      {"id":"MISO","label":"MISO","electricalType":"output"}
+    ],
+    "defaultProperties": {}
+  },
+  "lm35": {
+    "name": "LM35 temperature sensor",
+    "category": "Sensors",
+    "description": "Ground-referenced 10 mV/°C output, basic single-supply circuit.",
+    "pins": [
+      {"id":"VCC","label":"VCC","electricalType":"power-input"},
+      {"id":"OUT","label":"OUT","electricalType":"output"},
+      {"id":"GND","label":"GND","electricalType":"ground-input"}
+    ],
+    "defaultProperties": {"temperatureC":25}
+  },
+  "p15-panel": {
+    "name": "P1.5 RGB matrix (HUB75E)",
+    "category": "Displays",
+    "description": "Reference 64×64 panel, 1/32 scan. Power is separate from the data header.",
+    "pins": [
+      {"id":"R1","label":"R1","electricalType":"input"},
+      {"id":"G1","label":"G1","electricalType":"input"},
+      {"id":"B1","label":"B1","electricalType":"input"},
+      {"id":"R2","label":"R2","electricalType":"input"},
+      {"id":"G2","label":"G2","electricalType":"input"},
+      {"id":"B2","label":"B2","electricalType":"input"},
+      {"id":"A","label":"A","electricalType":"input"},
+      {"id":"B","label":"B","electricalType":"input"},
+      {"id":"C","label":"C","electricalType":"input"},
+      {"id":"D","label":"D","electricalType":"input"},
+      {"id":"E","label":"E","electricalType":"input"},
+      {"id":"CLK","label":"CLK","electricalType":"input"},
+      {"id":"LAT","label":"LAT","electricalType":"input"},
+      {"id":"OE","label":"OE","electricalType":"input"},
+      {"id":"GND","label":"GND","electricalType":"ground-input"},
+      {"id":"VCC","label":"VCC","electricalType":"power-input"}
+    ],
+    "defaultProperties": {}
+  },
+  "p10-panel": {
+    "name": "P10 monochrome matrix (HUB12)",
+    "category": "Displays",
+    "description": "Freetronics-style 32×16 monochrome HUB12 panel with 1/4 scan; compare other module pinouts and timing.",
+    "pins": [
+      {"id":"A","label":"A","electricalType":"input"},
+      {"id":"B","label":"B","electricalType":"input"},
+      {"id":"CLK","label":"CLK","electricalType":"input"},
+      {"id":"LAT","label":"LAT","electricalType":"input"},
+      {"id":"OE","label":"OE","electricalType":"input"},
+      {"id":"DATA","label":"DATA","electricalType":"input"},
+      {"id":"GND","label":"GND","electricalType":"ground-input"},
+      {"id":"VCC","label":"VCC","electricalType":"power-input"}
+    ],
+    "defaultProperties": {}
+  },
+  "cd4094": {
+    "name": "CD4094 shift register",
+    "category": "Logic",
+    "description": "8-bit shift register with storage latch, output enable and two cascade outputs.",
+    "pins": [
+      {"id":"STR","label":"STR","electricalType":"input"},
+      {"id":"DATA","label":"DATA","electricalType":"input"},
+      {"id":"CLK","label":"CLK","electricalType":"input"},
+      {"id":"Q1","label":"Q1","electricalType":"output"},
+      {"id":"Q2","label":"Q2","electricalType":"output"},
+      {"id":"Q3","label":"Q3","electricalType":"output"},
+      {"id":"Q4","label":"Q4","electricalType":"output"},
+      {"id":"Q5","label":"Q5","electricalType":"output"},
+      {"id":"Q6","label":"Q6","electricalType":"output"},
+      {"id":"Q7","label":"Q7","electricalType":"output"},
+      {"id":"Q8","label":"Q8","electricalType":"output"},
+      {"id":"QS","label":"QS","electricalType":"output"},
+      {"id":"QS_PRIME","label":"QS_PRIME","electricalType":"output"},
+      {"id":"OE","label":"OE","electricalType":"input"},
+      {"id":"VCC","label":"VCC","electricalType":"power-input"},
+      {"id":"GND","label":"GND","electricalType":"ground-input"}
+    ],
+    "defaultProperties": {}
+  },
+  "rs485-module": {
+    "name": "RS-485 module (MAX485)",
+    "category": "Interface",
+    "description": "Half-duplex transceiver with manual direction control and modeled differential levels.",
+    "pins": [
+      {"id":"VCC","label":"VCC","electricalType":"power-input"},
+      {"id":"GND","label":"GND","electricalType":"ground-input"},
+      {"id":"RO","label":"RO","electricalType":"output"},
+      {"id":"RE","label":"RE","electricalType":"input"},
+      {"id":"DE","label":"DE","electricalType":"input"},
+      {"id":"DI","label":"DI","electricalType":"input"},
+      {"id":"A","label":"A","electricalType":"bidirectional"},
+      {"id":"B","label":"B","electricalType":"bidirectional"}
+    ],
+    "defaultProperties": {}
+  },
+  "max485": {
+    "name": "MAX485 transceiver",
+    "category": "Interface",
+    "description": "5 V half-duplex RS-485 transceiver with manual DE and active-low RE.",
+    "pins": [
+      {"id":"VCC","label":"VCC","electricalType":"power-input"},
+      {"id":"GND","label":"GND","electricalType":"ground-input"},
+      {"id":"RO","label":"RO","electricalType":"output"},
+      {"id":"RE","label":"RE","electricalType":"input"},
+      {"id":"DE","label":"DE","electricalType":"input"},
+      {"id":"DI","label":"DI","electricalType":"input"},
+      {"id":"A","label":"A","electricalType":"bidirectional"},
+      {"id":"B","label":"B","electricalType":"bidirectional"}
+    ],
+    "defaultProperties": {}
+  },
+  "bc548": {
+    "name": "BC548 NPN transistor",
+    "category": "Transistors",
+    "description": "Ideal switch driven by the base-emitter voltage. Current gain is outside this model.",
+    "pins": [
+      {"id":"C","label":"C","electricalType":"passive"},
+      {"id":"B","label":"B","electricalType":"passive"},
+      {"id":"E","label":"E","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "bc557": {
+    "name": "BC557 PNP transistor",
+    "category": "Transistors",
+    "description": "Ideal switch driven by the base-emitter voltage. Current gain is outside this model.",
+    "pins": [
+      {"id":"C","label":"C","electricalType":"passive"},
+      {"id":"B","label":"B","electricalType":"passive"},
+      {"id":"E","label":"E","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "terminal-2": {
+    "name": "Terminal block 2-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "terminal-3": {
+    "name": "Terminal block 3-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "terminal-4": {
+    "name": "Terminal block 4-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "terminal-5": {
+    "name": "Terminal block 5-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "terminal-6": {
+    "name": "Terminal block 6-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"},
+      {"id":"6","label":"6","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "terminal-7": {
+    "name": "Terminal block 7-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"},
+      {"id":"6","label":"6","electricalType":"passive"},
+      {"id":"7","label":"7","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "terminal-8": {
+    "name": "Terminal block 8-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"},
+      {"id":"6","label":"6","electricalType":"passive"},
+      {"id":"7","label":"7","electricalType":"passive"},
+      {"id":"8","label":"8","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "terminal-9": {
+    "name": "Terminal block 9-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"},
+      {"id":"6","label":"6","electricalType":"passive"},
+      {"id":"7","label":"7","electricalType":"passive"},
+      {"id":"8","label":"8","electricalType":"passive"},
+      {"id":"9","label":"9","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "terminal-10": {
+    "name": "Terminal block 10-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"},
+      {"id":"6","label":"6","electricalType":"passive"},
+      {"id":"7","label":"7","electricalType":"passive"},
+      {"id":"8","label":"8","electricalType":"passive"},
+      {"id":"9","label":"9","electricalType":"passive"},
+      {"id":"10","label":"10","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "relimate-2": {
+    "name": "Relimate-style connector 2-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "relimate-3": {
+    "name": "Relimate-style connector 3-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "relimate-4": {
+    "name": "Relimate-style connector 4-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "relimate-5": {
+    "name": "Relimate-style connector 5-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "relimate-6": {
+    "name": "Relimate-style connector 6-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"},
+      {"id":"6","label":"6","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "relimate-7": {
+    "name": "Relimate-style connector 7-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"},
+      {"id":"6","label":"6","electricalType":"passive"},
+      {"id":"7","label":"7","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "relimate-8": {
+    "name": "Relimate-style connector 8-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"},
+      {"id":"6","label":"6","electricalType":"passive"},
+      {"id":"7","label":"7","electricalType":"passive"},
+      {"id":"8","label":"8","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "relimate-9": {
+    "name": "Relimate-style connector 9-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"},
+      {"id":"6","label":"6","electricalType":"passive"},
+      {"id":"7","label":"7","electricalType":"passive"},
+      {"id":"8","label":"8","electricalType":"passive"},
+      {"id":"9","label":"9","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "relimate-10": {
+    "name": "Relimate-style connector 10-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"},
+      {"id":"6","label":"6","electricalType":"passive"},
+      {"id":"7","label":"7","electricalType":"passive"},
+      {"id":"8","label":"8","electricalType":"passive"},
+      {"id":"9","label":"9","electricalType":"passive"},
+      {"id":"10","label":"10","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "relimate-11": {
+    "name": "Relimate-style connector 11-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"},
+      {"id":"6","label":"6","electricalType":"passive"},
+      {"id":"7","label":"7","electricalType":"passive"},
+      {"id":"8","label":"8","electricalType":"passive"},
+      {"id":"9","label":"9","electricalType":"passive"},
+      {"id":"10","label":"10","electricalType":"passive"},
+      {"id":"11","label":"11","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "relimate-12": {
+    "name": "Relimate-style connector 12-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"},
+      {"id":"6","label":"6","electricalType":"passive"},
+      {"id":"7","label":"7","electricalType":"passive"},
+      {"id":"8","label":"8","electricalType":"passive"},
+      {"id":"9","label":"9","electricalType":"passive"},
+      {"id":"10","label":"10","electricalType":"passive"},
+      {"id":"11","label":"11","electricalType":"passive"},
+      {"id":"12","label":"12","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "relimate-13": {
+    "name": "Relimate-style connector 13-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"},
+      {"id":"6","label":"6","electricalType":"passive"},
+      {"id":"7","label":"7","electricalType":"passive"},
+      {"id":"8","label":"8","electricalType":"passive"},
+      {"id":"9","label":"9","electricalType":"passive"},
+      {"id":"10","label":"10","electricalType":"passive"},
+      {"id":"11","label":"11","electricalType":"passive"},
+      {"id":"12","label":"12","electricalType":"passive"},
+      {"id":"13","label":"13","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "relimate-14": {
+    "name": "Relimate-style connector 14-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"},
+      {"id":"6","label":"6","electricalType":"passive"},
+      {"id":"7","label":"7","electricalType":"passive"},
+      {"id":"8","label":"8","electricalType":"passive"},
+      {"id":"9","label":"9","electricalType":"passive"},
+      {"id":"10","label":"10","electricalType":"passive"},
+      {"id":"11","label":"11","electricalType":"passive"},
+      {"id":"12","label":"12","electricalType":"passive"},
+      {"id":"13","label":"13","electricalType":"passive"},
+      {"id":"14","label":"14","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "relimate-15": {
+    "name": "Relimate-style connector 15-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"},
+      {"id":"6","label":"6","electricalType":"passive"},
+      {"id":"7","label":"7","electricalType":"passive"},
+      {"id":"8","label":"8","electricalType":"passive"},
+      {"id":"9","label":"9","electricalType":"passive"},
+      {"id":"10","label":"10","electricalType":"passive"},
+      {"id":"11","label":"11","electricalType":"passive"},
+      {"id":"12","label":"12","electricalType":"passive"},
+      {"id":"13","label":"13","electricalType":"passive"},
+      {"id":"14","label":"14","electricalType":"passive"},
+      {"id":"15","label":"15","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "relimate-16": {
+    "name": "Relimate-style connector 16-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"},
+      {"id":"6","label":"6","electricalType":"passive"},
+      {"id":"7","label":"7","electricalType":"passive"},
+      {"id":"8","label":"8","electricalType":"passive"},
+      {"id":"9","label":"9","electricalType":"passive"},
+      {"id":"10","label":"10","electricalType":"passive"},
+      {"id":"11","label":"11","electricalType":"passive"},
+      {"id":"12","label":"12","electricalType":"passive"},
+      {"id":"13","label":"13","electricalType":"passive"},
+      {"id":"14","label":"14","electricalType":"passive"},
+      {"id":"15","label":"15","electricalType":"passive"},
+      {"id":"16","label":"16","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "relimate-17": {
+    "name": "Relimate-style connector 17-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"},
+      {"id":"6","label":"6","electricalType":"passive"},
+      {"id":"7","label":"7","electricalType":"passive"},
+      {"id":"8","label":"8","electricalType":"passive"},
+      {"id":"9","label":"9","electricalType":"passive"},
+      {"id":"10","label":"10","electricalType":"passive"},
+      {"id":"11","label":"11","electricalType":"passive"},
+      {"id":"12","label":"12","electricalType":"passive"},
+      {"id":"13","label":"13","electricalType":"passive"},
+      {"id":"14","label":"14","electricalType":"passive"},
+      {"id":"15","label":"15","electricalType":"passive"},
+      {"id":"16","label":"16","electricalType":"passive"},
+      {"id":"17","label":"17","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "relimate-18": {
+    "name": "Relimate-style connector 18-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"},
+      {"id":"6","label":"6","electricalType":"passive"},
+      {"id":"7","label":"7","electricalType":"passive"},
+      {"id":"8","label":"8","electricalType":"passive"},
+      {"id":"9","label":"9","electricalType":"passive"},
+      {"id":"10","label":"10","electricalType":"passive"},
+      {"id":"11","label":"11","electricalType":"passive"},
+      {"id":"12","label":"12","electricalType":"passive"},
+      {"id":"13","label":"13","electricalType":"passive"},
+      {"id":"14","label":"14","electricalType":"passive"},
+      {"id":"15","label":"15","electricalType":"passive"},
+      {"id":"16","label":"16","electricalType":"passive"},
+      {"id":"17","label":"17","electricalType":"passive"},
+      {"id":"18","label":"18","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "relimate-19": {
+    "name": "Relimate-style connector 19-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"},
+      {"id":"6","label":"6","electricalType":"passive"},
+      {"id":"7","label":"7","electricalType":"passive"},
+      {"id":"8","label":"8","electricalType":"passive"},
+      {"id":"9","label":"9","electricalType":"passive"},
+      {"id":"10","label":"10","electricalType":"passive"},
+      {"id":"11","label":"11","electricalType":"passive"},
+      {"id":"12","label":"12","electricalType":"passive"},
+      {"id":"13","label":"13","electricalType":"passive"},
+      {"id":"14","label":"14","electricalType":"passive"},
+      {"id":"15","label":"15","electricalType":"passive"},
+      {"id":"16","label":"16","electricalType":"passive"},
+      {"id":"17","label":"17","electricalType":"passive"},
+      {"id":"18","label":"18","electricalType":"passive"},
+      {"id":"19","label":"19","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "relimate-20": {
+    "name": "Relimate-style connector 20-pin",
+    "category": "Connectors",
+    "description": "Passive wire-to-board connector with independent terminals.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"},
+      {"id":"3","label":"3","electricalType":"passive"},
+      {"id":"4","label":"4","electricalType":"passive"},
+      {"id":"5","label":"5","electricalType":"passive"},
+      {"id":"6","label":"6","electricalType":"passive"},
+      {"id":"7","label":"7","electricalType":"passive"},
+      {"id":"8","label":"8","electricalType":"passive"},
+      {"id":"9","label":"9","electricalType":"passive"},
+      {"id":"10","label":"10","electricalType":"passive"},
+      {"id":"11","label":"11","electricalType":"passive"},
+      {"id":"12","label":"12","electricalType":"passive"},
+      {"id":"13","label":"13","electricalType":"passive"},
+      {"id":"14","label":"14","electricalType":"passive"},
+      {"id":"15","label":"15","electricalType":"passive"},
+      {"id":"16","label":"16","electricalType":"passive"},
+      {"id":"17","label":"17","electricalType":"passive"},
+      {"id":"18","label":"18","electricalType":"passive"},
+      {"id":"19","label":"19","electricalType":"passive"},
+      {"id":"20","label":"20","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "test-pin": {
+    "name": "Test pin",
+    "category": "Connectors",
+    "description": "Single passive contact for a test point.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"}
+    ],
+    "defaultProperties": {}
+  },
+  "pcb-hole-4mm": {
+    "name": "Mounting hole Ø4 mm",
+    "category": "Mechanical",
+    "description": "Non-plated mechanical drill without electrical terminals.",
+    "pins": [],
+    "defaultProperties": {}
+  },
+  "pcb-hole-40mm": {
+    "name": "Mounting hole Ø40 mm",
+    "category": "Mechanical",
+    "description": "Non-plated mechanical drill without electrical terminals.",
+    "pins": [],
+    "defaultProperties": {}
+  },
+  "resistor-220": {
+    "name": "Resistor 220 Ω",
+    "category": "Resistors",
+    "description": "Preset axial resistor with editable resistance.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"}
+    ],
+    "defaultProperties": {"resistanceOhms":220}
+  },
+  "resistor-470": {
+    "name": "Resistor 470 Ω",
+    "category": "Resistors",
+    "description": "Preset axial resistor with editable resistance.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"}
+    ],
+    "defaultProperties": {"resistanceOhms":470}
+  },
+  "resistor-1000": {
+    "name": "Resistor 1 kΩ",
+    "category": "Resistors",
+    "description": "Preset axial resistor with editable resistance.",
+    "pins": [
+      {"id":"1","label":"1","electricalType":"passive"},
+      {"id":"2","label":"2","electricalType":"passive"}
+    ],
+    "defaultProperties": {"resistanceOhms":1000}
+  }
+}

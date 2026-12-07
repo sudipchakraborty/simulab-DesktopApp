@@ -1,6 +1,6 @@
 /** @file Private compiler host. Configuration/token arrive once on stdin, never in argv/logs. */
 import { createInterface } from 'node:readline';
-import { isAbsolute } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { createCompanion } from './service.mjs';
 import { commandRunner } from './runner.mjs';
 
@@ -25,6 +25,8 @@ input.on('line', (line) => {
     configured = true;
     if (typeof value.token !== 'string' || !/^[a-f0-9]{64}$/.test(value.token)
         || typeof value.root !== 'string' || !isAbsolute(value.root)
+        || (value.espCoreCacheDir !== undefined
+          && (typeof value.espCoreCacheDir !== 'string' || !isAbsolute(value.espCoreCacheDir)))
         || !Number.isInteger(value.timeoutMs) || value.timeoutMs < 1000 || value.timeoutMs > 1800000
         || (value.executable !== null && (typeof value.executable !== 'string' || !isAbsolute(value.executable)))
         || (value.configFile !== null && (typeof value.configFile !== 'string' || !isAbsolute(value.configFile)))) {
@@ -33,13 +35,16 @@ input.on('line', (line) => {
     process.env.SIMULAB_TOOLCHAIN_TIMEOUT_MS = String(value.timeoutMs);
     // Use the real streamed RPC transport regardless of unrelated shell configuration.
     process.env.SIMULAB_COMPILER_TRANSPORT = 'grpc';
-    if (value.executable) runner = commandRunner(value.executable, value.configFile);
+    if (value.executable) runner = commandRunner(value.executable, value.configFile, { cachePath: join(value.root, 'arduino') });
     else {
       const message = 'Arduino CLI was not found. Install Arduino CLI and board cores, then set ARDUINO_CLI and ARDUINO_CONFIG or pass explicit toolchain paths.';
       runner = async () => ({ code: 127, stdout: message, stderr: '' });
       runner.fingerprint = async () => { throw new Error(message); };
     }
-    server = createCompanion({ token: value.token, origins: [], root: value.root, runner });
+    const profileEspCoreCacheDir = join(dirname(value.root), 'esp32-core-cache-v1');
+    const espCoreCacheDir = value.espCoreCacheDir ?? profileEspCoreCacheDir;
+    server = createCompanion({ token: value.token, origins: [], root: value.root, runner,
+      espCoreCacheDir, legacyEspCoreCacheDir: espCoreCacheDir === profileEspCoreCacheDir ? undefined : profileEspCoreCacheDir });
     server.on('error', () => { void stop(); });
     server.listen(0, '127.0.0.1', () => {
       const address = server.address();

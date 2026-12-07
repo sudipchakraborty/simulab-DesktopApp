@@ -1,13 +1,40 @@
 /** @file Parameter-initialized genuine MCU/circuit session, independent of process transport and Python UI. */
 import {
-  AvrRuntime, Esp32S3Runtime, CircuitRuntime, InstrumentSession,
+  Esp32S3Runtime, InstrumentSession,
   InstrumentRequestError, parseProject, simulationTarget, projectSignals,
-  controllerPinStates, buttonInputs, capabilities,
+  controllerPinStates, buttonInputs, capabilities, componentPins,
 } from "../resources/engine.mjs";
+import { DesktopAvrRuntime } from "./avr-analog.mjs";
+import { DesktopDevices } from "./desktop-devices.mjs";
+import { attachAvrSpi } from "./avr-spi.mjs";
+import { checkedNativeProperties } from "./native-parts.mjs";
+import { ScopeSampler } from "./scope-sampler.mjs";
 
 /** @brief A transport-safe failure preserving the engine's explicit error contract. */
 export class SessionError extends Error {
   constructor(code, message) { super(message); this.code = code; }
+}
+
+const MAX_ESP_FLASH_BYTES = 16 * 1024 * 1024;
+const BUS_EVENTS_PER_FRAME = 128;
+
+function newBusFrame(target) {
+  return { supported: target !== "esp32s3", i2c: [], spi: [], dropped: { i2c: 0, spi: 0 } };
+}
+
+/** @brief Decode a bounded merged flash image without a repeated-group regular expression. */
+function decodeEspFlash(encoded) {
+  const failure = () => new SessionError("INVALID_FIRMWARE", "ESP32-S3 requires bounded base64 merged flash bytes.");
+  if (typeof encoded !== "string" || !encoded.length || encoded.length % 4 !== 0 ||
+      encoded.length > 4 * Math.ceil(MAX_ESP_FLASH_BYTES / 3)) {
+    throw failure();
+  }
+  const padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0;
+  if (encoded.length / 4 * 3 - padding > MAX_ESP_FLASH_BYTES ||
+      /[^A-Za-z0-9+/]/.test(encoded.slice(0, encoded.length - padding))) {
+    throw failure();
+  }
+  return Buffer.from(encoded, "base64");
 }
 
 /** @brief Own a loaded MCU, its parameterized devices and drained output until the host transports it.
@@ -21,6 +48,16 @@ export class RuntimeSession {
     this.id = command.session;
     this.target = command.target;
     this.project = parseProject(JSON.stringify(command.project));
+    try {
+      this.desktopDevices = new DesktopDevices(command.project.desktopDevices, this.project);
+    } catch (error) {
+      throw new SessionError("INVALID_DEVICE", error.message);
+    }
+    if (this.desktopDevices.generators.size) {
+      const fastest = Math.max(...[...this.desktopDevices.generators.values()].map(source => source.frequencyHz));
+      const clockRate = this.target === "esp32s3" ? 240e6 : 16e6;
+      this.generatorCycles = Math.max(16, Math.floor(clockRate / (fastest * 32)));
+    }
     if (simulationTarget(this.project) !== this.target)
       throw new SessionError("TARGET_MISMATCH", "Firmware target must match exactly one supported circuit controller.");
     this.inputs = new Map();
@@ -30,21 +67,26 @@ export class RuntimeSession {
       ![wire.from.pinId, wire.to.pinId].some(pin => ["DEBUG", "CONSOLE"].includes(pin)));
     this.serial = "";
     this.transitions = [];
-    this.devices = new CircuitRuntime(this.project, this.target);
+    this.busMonitor = newBusFrame(this.target);
+    this.scope = new ScopeSampler();
+    this.scopeParts = new Map(this.project.components.map(part => [part.id, part]));
+    this.devices = this.desktopDevices.runtime(this.project, this.target);
     this.instruments = new InstrumentSession(this.project);
     this.devices.advance(0, {});
     if (this.target === "esp32s3") {
-      if (typeof command.firmwareBase64 !== "string" || !command.firmwareBase64.length ||
-          command.firmwareBase64.length > 22_369_624 || command.firmwareBase64.length % 4 !== 0 ||
-          !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(command.firmwareBase64))
-        throw new SessionError("INVALID_FIRMWARE", "ESP32-S3 requires bounded base64 merged flash bytes.");
-      this.runtime = new Esp32S3Runtime(espBindings, new Uint8Array(Buffer.from(command.firmwareBase64, "base64")));
+      this.runtime = new Esp32S3Runtime(espBindings, decodeEspFlash(command.firmwareBase64));
     } else {
-      this.runtime = new AvrRuntime(command.hex, {
+      const controller = this.project.components.find(part => part.kind === this.target);
+      this.runtime = new DesktopAvrRuntime(command.hex, {
         mcu: this.target === "mega2560" ? "atmega2560" : "atmega328p",
+        analogInput: (timeUs, gpio) => {
+          this.advanceDevices(timeUs, gpio);
+          return pinId => this.devices.pinVoltage(controller.id, pinId);
+        },
+        onCpuReady: cpu => this.attachSpi(cpu),
         i2c: {
-          write: (address, bytes) => this.devices.i2cWrite(address, bytes),
-          read: (address, count) => this.devices.i2cRead(address, count),
+          write: (address, bytes) => this.observeI2c(address, "write", bytes),
+          read: (address, count) => this.observeI2c(address, "read", count),
         },
         ...(this.immediateDevices ? {
           onGpioTransition: (event, gpio) => this.advanceDevices(event.cycle / 16, gpio, [event]),
@@ -56,11 +98,39 @@ export class RuntimeSession {
     this.ingest(this.runtime.snapshot());
   }
 
+  /** @brief Wire the fresh AVR SPI peripheral to the connected desktop devices. */
+  attachSpi(cpu) {
+    attachAvrSpi(cpu, this.target, byte => this.desktopDevices.native.spiExchange(this.devices, this.target, byte),
+      event => this.recordBusEvent("spi", event));
+  }
+
+  /** @brief Observe the actual AVR TWI callback without changing the logical device dispatch. */
+  observeI2c(address, direction, data) {
+    const response = this.desktopDevices.native.exchange(this.devices, this.target, address, direction, data);
+    const write = direction === "write";
+    // The engine replays the whole pending write on each callback. Only the last byte is new on the bus.
+    const bytes = write ? data.slice(-1) : [response[0] ?? 255];
+    this.recordBusEvent("i2c", { timeUs: this.runtime.cpu.cycles / 16, address,
+      direction: write && !bytes.length ? "address" : direction, bytes, ack: write ? Boolean(response) : response.length > 0 });
+    return response;
+  }
+
+  /** @brief Keep the latest events per protocol until the next transport capture. */
+  recordBusEvent(protocol, event) {
+    const queue = this.busMonitor[protocol];
+    if (queue.length === BUS_EVENTS_PER_FRAME) {
+      queue.shift();
+      this.busMonitor.dropped[protocol]++;
+    }
+    queue.push(event);
+  }
+
   /** @brief Return actual architecture-specific support, including unsupported external S3 buses. */
   getCapabilities() {
     return this.target === "esp32s3" ? this.runtime.getCapabilities() : {
       ...capabilities, mcu: this.target === "mega2560" ? "atmega2560" : "atmega328p",
-      board: this.target, budgetUnit: "cycles", i2c: true, i2cMode: "injected-logical-device-bus",
+      board: this.target, budgetUnit: "cycles", adc: true, i2c: true, i2cMode: "injected-logical-device-bus",
+      spi: true, spiMode: "native-device-master-mode0",
       timers: this.target === "mega2560" ? [0, 1, 2, 3, 4, 5] : [0, 1, 2],
       unverifiedTimers: this.target === "mega2560" ? [2, 3, 4, 5] : [],
       uartInstances: [0], instructionStep: true, sourceDebug: false, physicalHardwareValidated: false,
@@ -71,8 +141,10 @@ export class RuntimeSession {
   advanceDevices(timeUs, gpio, transitions = []) {
     if (!this.immediateDevices) return;
     if (timeUs < this.devices.timeMicros)
-      this.devices = new CircuitRuntime(this.project, this.target);
+      this.devices = this.desktopDevices.runtime(this.project, this.target);
     this.devices.advance(timeUs, gpio, transitions);
+    if (transitions.length)
+      this.scope.sample(timeUs, (id, pin) => this.devices.pinVoltage(id, pin));
     this.applyDeviceInputs(gpio);
   }
 
@@ -108,22 +180,68 @@ export class RuntimeSession {
     } else this.runtime.setPinLevel(pin, level);
   }
 
+  /** @brief Resolve scope probes against present MCU outputs or documented physical terminals. */
+  setScopeProbes(revision, probes) {
+    const accepted = this.scope.configure(revision, probes, probe => {
+      if (typeof probe?.pinId !== "string") return undefined;
+      if (probe.mode === "gpio")
+        return Object.hasOwn(this.latest.gpio, probe.pinId) ? { pinId: probe.pinId } : undefined;
+      if (probe.mode !== "terminal" || typeof probe.componentId !== "string") return undefined;
+      const part = this.scopeParts.get(probe.componentId);
+      const pin = part && componentPins(part.kind).find(entry => entry.id === probe.pinId);
+      if (pin && !pin.electricalType.startsWith("virtual-"))
+        return { componentId: probe.componentId, pinId: probe.pinId };
+      return undefined;
+    });
+    if (!accepted) throw new SessionError("INVALID_SCOPE_PROBE", "Select up to two modeled electrical terminals or MCU GPIO outputs.");
+  }
+
   /** @brief Update validated device parameters; switch changes preserve existing model clock/state.
    * @details Other parameter changes recreate the circuit device host at current MCU time. CPU/firmware state is retained.
    */
   setDevice(componentId, properties) {
     if (!properties || typeof properties !== "object" || Array.isArray(properties))
       throw new SessionError("INVALID_DEVICE", "Device properties must be an object.");
+    try {
+      if (this.desktopDevices.setSwitch(componentId, properties, this.devices) ||
+          this.desktopDevices.setPhotoresistor(componentId, properties, this.devices)) {
+        this.applyButtons();
+        return;
+      }
+    } catch (error) {
+      throw new SessionError("INVALID_DEVICE", error.message);
+    }
     const part = this.project.components.find(component => component.id === componentId);
     if (!part || ["uno", "nano", "mega2560", "yd-esp32-s3", "serial-monitor", "debugger"].includes(part.kind))
       throw new SessionError("INVALID_DEVICE", "Choose a circuit device; controller changes require a new load session.");
+    if (part.kind === "keypad-4x4" && Object.keys(properties).length === 1 && Object.hasOwn(properties, "keys")) {
+      try {
+        this.desktopDevices.native.setKeys(componentId, properties.keys);
+        part.properties.keys = properties.keys;
+      } catch (error) {
+        throw new SessionError("INVALID_DEVICE", error.message);
+      }
+      return;
+    }
     const candidate = structuredClone(this.project);
     candidate.components.find(component => component.id === componentId).properties = { ...part.properties, ...properties };
     const validated = parseProject(JSON.stringify(candidate));
-    part.properties = validated.components.find(component => component.id === componentId).properties;
+    const updated = validated.components.find(component => component.id === componentId);
+    let parameters;
+    try {
+      parameters = checkedNativeProperties(updated);
+    } catch (error) {
+      throw new SessionError("INVALID_DEVICE", error.message);
+    }
+    part.properties = updated.properties;
+    if (part.kind === "speaker") {
+      const load = this.project.components.find(component => component.kind === "resistor" &&
+        component.properties.nativeLoadOwner === part.id);
+      if (load) load.properties.resistanceOhms = parameters.impedanceOhms;
+    }
     if (["switch", "tactile-switch"].includes(part.kind) && Object.keys(properties).every(key => key === "pressed"))
       this.devices.setButton(componentId, part.properties.pressed === true);
-    else this.devices = new CircuitRuntime(this.project, this.target);
+    else this.devices = this.desktopDevices.runtime(this.project, this.target);
     this.applyButtons();
   }
 
@@ -135,9 +253,11 @@ export class RuntimeSession {
     if (this.serial.length > 1_048_576 || this.transitions.length > 65536)
       throw new SessionError("OUTPUT_LIMIT", "Pending desktop output exceeded its bounded buffer; shorten deterministic runs or drain snapshots.");
     if (snapshot.timeMicros < this.devices.timeMicros)
-      this.devices = new CircuitRuntime(this.project, this.target);
-    const components = this.devices.advance(snapshot.timeMicros, snapshot.gpio,
+      this.devices = this.desktopDevices.runtime(this.project, this.target);
+    const devices = this.devices.advance(snapshot.timeMicros, snapshot.gpio,
       this.target === "esp32s3" ? [] : snapshot.transitions);
+    this.scope.sample(snapshot.timeMicros, (id, pin) => this.devices.pinVoltage(id, pin));
+    const components = this.desktopDevices.observations(devices, this.devices);
     const contactWires = this.devices.contactWires();
     const projection = projectSignals({ ...this.project, wires: [...this.project.wires, ...contactWires] }, snapshot.gpio);
     projection.components = components;
@@ -165,7 +285,10 @@ export class RuntimeSession {
     const snapshot = { ...this.latest, serial: this.serial, transitions: this.transitions };
     this.serial = "";
     this.transitions = [];
-    return { snapshot, projection: this.projection, target: this.target, capabilities: this.getCapabilities() };
+    const busMonitor = this.busMonitor;
+    this.busMonitor = newBusFrame(this.target);
+    return { snapshot, projection: { ...this.projection, busMonitor }, target: this.target, capabilities: this.getCapabilities(),
+      oscilloscope: this.scope.drain() };
   }
 
   /** @brief Lifecycle methods operate on the real runtime and refresh device/instrument state on reset. */
@@ -174,7 +297,8 @@ export class RuntimeSession {
     if (operation === "reset" || operation === "start" && this.latest?.state === "stopped") {
       this.serial = "";
       this.transitions = [];
-      this.devices = new CircuitRuntime(this.project, this.target);
+      this.busMonitor = newBusFrame(this.target);
+      this.devices = this.desktopDevices.runtime(this.project, this.target);
       this.instruments.clear();
       this.applyButtons();
     }
@@ -200,7 +324,7 @@ export class RuntimeSession {
       const stepped = this.instruments.perform(componentId, action, text, this.runtime, this.devices.contactWires());
       if (action === "reset") {
         this.serial = ""; this.transitions = [];
-        this.devices = new CircuitRuntime(this.project, this.target);
+        this.devices = this.desktopDevices.runtime(this.project, this.target);
         this.applyButtons();
       }
       if (stepped) this.ingest(stepped);

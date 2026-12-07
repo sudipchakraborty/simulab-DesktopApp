@@ -1,17 +1,17 @@
 # Compiler source provenance
 
-The eight `.mjs` files listed in `provenance.json` are unchanged copies of
+The upstream files tracked in `provenance.json` were copied from
 `simulab-backend/src` at commit `21f28263086e4d08ca30209b28a1277c8a20c9b6`.
-They belong to the existing SimuLab project. The source checkout did not contain a
-LICENSE, COPYING, NOTICE file, or package license declaration. This copy does not
-add a license or grant redistribution rights. Retain project ownership/permission
-requirements when distributing this application.
+For adapted files, the manifest preserves the original SHA-256 separately from
+the current native copy. The source checkout did not contain a LICENSE, COPYING,
+NOTICE file, or package license declaration. Retain project ownership and
+permission requirements when distributing this application.
 
-`host.mjs` is the native desktop adapter. It uses only Node built-ins and the
-copied modules. No accounts, mail transport, npm dependency, `node_modules`, or
-sibling repository is required at runtime.
+`host.mjs` and `esp-core-cache.mjs` are native desktop modules tracked in the
+manifest's local files. The private compiler host uses Node built-ins and the
+bundled modules. It requires no sibling source checkout or npm install.
 
-Arduino CLI and installed AVR/ESP32 platforms are external tools and are not
-copied into this package. They keep their upstream licenses and notices at their
-installation locations. The application discovers existing installations or
-accepts explicitly injected paths; it does not download/install toolchains.
+Arduino CLI and installed AVR/ESP32 platforms are external tools with their
+upstream licenses and notices at the installation locations. The application
+uses existing installations or explicitly injected paths. The shared desktop
+ESP cache contains only the installed toolchain's generated SDK core archives.

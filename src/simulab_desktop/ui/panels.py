@@ -4,14 +4,52 @@ from __future__ import annotations
 
 from copy import deepcopy
 import json
+import re
 
-from PySide6.QtCore import QMimeData, Qt, Signal
+from PySide6.QtCore import QMimeData, QPoint, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QDrag, QFont
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QTabWidget, QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
 
+from ..components import SYMBOL_UNITS_PER_MM
+from ..core.bench import GENERATOR_KIND, GENERATOR_KINDS, GENERATOR_PARAMETERS, PATTERN_KIND, SHAPES
+from .editor_grid import LengthSpinBox, format_length_mm
+from .editor_preferences import editor_preferences
+
+from ..core.ports import MAX_PORT_NAME_LENGTH, PORT_KINDS
+from ..core.physics_parameters import ILLUMINANCE_PROPERTY, LED_DEFAULTS, PHOTORESISTOR_KIND, parameter_bounds, parameter_presentation
+from ..core.schematic_geometry import CAPTION_PROPERTIES, FLIP_PROPERTIES, LEAD_LENGTH_MAX, LEAD_LENGTH_MIN, lead_length
+from ..core.variants import MAGNETIC_SWITCH, MOMENTARY_SWITCH
+from .component_shortcuts import component_categories
+from .grouped_library import LibraryFolderState
+
+
+_BICOLOR_SPELLINGS = re.compile(r"\bbi[- ]?colou?r\b")
+
+
+def _search_text(value):
+    return _BICOLOR_SPELLINGS.sub("bicolor", value.casefold())
+
 
 class ComponentTree(QTreeWidget):
-    """@brief Drag only a component kind; instances are created by the receiving host."""
+    """@brief Emit component kinds for drag placement and previews at a real click."""
+
+    component_clicked = Signal(str, QPoint)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._click_position = None
+        self.itemClicked.connect(self._publish_click)
+
+    def mouseReleaseEvent(self, event):
+        self._click_position = event.globalPosition().toPoint() if event.button() == Qt.MouseButton.LeftButton else None
+        try:
+            super().mouseReleaseEvent(event)
+        finally:
+            self._click_position = None
+
+    def _publish_click(self, item, _column):
+        if self._click_position is not None:
+            self.component_clicked.emit(item.data(0, Qt.ItemDataRole.UserRole) or "", self._click_position)
 
     def startDrag(self, _actions):
         item = self.currentItem()
@@ -28,6 +66,8 @@ class LibraryPanel(QWidget):
     """@brief Search a host-injected registry; double-click or drag to instantiate."""
 
     place_requested = Signal(str)
+    preview_requested = Signal(str, QPoint)
+    preview_cleared = Signal()
 
     def __init__(self, registry, parent=None):
         super().__init__(parent)
@@ -43,9 +83,12 @@ class LibraryPanel(QWidget):
         self.tree.setHeaderHidden(True)
         self.tree.setDragEnabled(True)
         self.tree.setIndentation(14)
+        self._folders = LibraryFolderState(self.tree)
         self.tree.itemDoubleClicked.connect(self._place)
+        self.tree.component_clicked.connect(self.preview_requested.emit)
+        self.tree.currentItemChanged.connect(lambda *_: self.preview_cleared.emit())
         layout.addWidget(self.tree)
-        help_text = QLabel("Double-click or drag onto Hardware.\nClick two named pins to wire.\nDouble-click a switch to toggle it.")
+        help_text = QLabel("Double-click or drag onto Hardware.\nClick a pin, then a pin or wire.\nDouble-click a switch to toggle it.")
         help_text.setWordWrap(True)
         help_text.setObjectName("muted")
         layout.addWidget(help_text)
@@ -53,42 +96,46 @@ class LibraryPanel(QWidget):
         self.refresh()
 
     def refresh(self):
-        self.tree.clear()
+        had_current_item = self.tree.currentItem() is not None
+        with QSignalBlocker(self.tree):
+            self.tree.clear()
+        if had_current_item:
+            self.preview_cleared.emit()
         self._rows.clear()
-        groups = {}
-        order = {name: index for index, name in enumerate(["Microcontroller", "Connection", "Sensor", "Actuator", "Module", "Robotics", "Meter", "Instrument"])}
-        definitions = sorted(self.registry.definitions.items(), key=lambda item: (order.get(item[1].get("category"), 99), item[1]["name"].casefold()))
-        for kind, definition in definitions:
-            category = definition.get("category", "Plugin")
-            if category not in groups:
-                group = QTreeWidgetItem([category.upper()])
-                group.setFlags(Qt.ItemFlag.ItemIsEnabled)
-                self.tree.addTopLevelItem(group)
-                groups[category] = group
-            row = QTreeWidgetItem([definition["name"]])
-            row.setData(0, Qt.ItemDataRole.UserRole, kind)
-            row.setToolTip(0, definition.get("description", kind))
-            groups[category].addChild(row)
-            self._rows[kind] = row
-        self.tree.expandAll()
+        for category, entries in component_categories(self.registry).items():
+            group = QTreeWidgetItem([category.upper()])
+            group.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            self.tree.addTopLevelItem(group)
+            self._folders.identify(group, category)
+            for kind, definition in entries:
+                row = QTreeWidgetItem([definition["name"]])
+                row.setData(0, Qt.ItemDataRole.UserRole, kind)
+                row.setToolTip(0, definition.get("description", kind))
+                group.addChild(row)
+                self._rows[kind] = row
         self.search.setPlaceholderText(f"Search {len(self._rows)} components…")
         self._filter(self.search.text())
 
     def _filter(self, text):
-        terms = text.strip().casefold().split()
+        terms = _search_text(text).split()
         primary = set()
         for kind in self._rows:
             definition = self.registry.get(kind)
-            name = f"{kind} {definition['name']}".casefold()
+            name = _search_text(f"{kind} {definition['name']}")
             if all(term in name for term in terms):
                 primary.add(kind)
         for kind, row in self._rows.items():
             definition = self.registry.get(kind)
-            haystack = f"{kind} {definition['name']} {definition.get('description', '')}".casefold()
+            haystack = _search_text(f"{kind} {definition['name']} {definition.get('description', '')}")
             row.setHidden(kind not in primary if primary else not all(term in haystack for term in terms))
         for index in range(self.tree.topLevelItemCount()):
             group = self.tree.topLevelItem(index)
             group.setHidden(all(group.child(j).isHidden() for j in range(group.childCount())))
+        self._folders.apply(searching=bool(terms))
+
+        current = self.tree.currentItem()
+        if current is not None and current.isHidden():
+            self.preview_cleared.emit()
 
     def visible_kinds(self):
         return [kind for kind, row in self._rows.items() if not row.isHidden()]
@@ -108,7 +155,11 @@ class InspectorPanel(QWidget):
         super().__init__(parent)
         self.registry = registry
         self.component = None
+        self._is_photoresistor = False
         self.fields = {}
+        self._position_label = None
+        self._preferences = editor_preferences()
+        self._preferences.unit_changed.connect(self._display_unit)
         layout = QVBoxLayout(self)
         self.description = QLabel("Select a component to inspect its parameters.")
         self.description.setWordWrap(True)
@@ -133,7 +184,9 @@ class InspectorPanel(QWidget):
 
     def set_component(self, component: dict | None, count=0):
         self.component = deepcopy(component)
+        self._is_photoresistor = False
         self.fields = {}
+        self._position_label = None
         while self.form.rowCount():
             self.form.removeRow(0)
         self.live.clear()
@@ -142,29 +195,84 @@ class InspectorPanel(QWidget):
             self.description.setText(f"{count} components selected. Drag any selected part to move the group." if count else "Select a component to inspect its parameters.")
             return
         definition = self.registry.get(component["kind"])
+        self._is_photoresistor = definition.get("engineKind", component["kind"]) == PHOTORESISTOR_KIND
         self.description.setText(definition.get("description", component["kind"]))
         values = {"label": component["label"], "rotation": component["rotation"], **component.get("properties", {})}
+        values = {key: value for key, value in values.items() if key not in CAPTION_PROPERTIES | FLIP_PROPERTIES}
+        if definition.get("designatorPrefix"):
+            values.setdefault("designator", "")
+        if definition.get("engineKind", component["kind"]) == "led":
+            for key, value in LED_DEFAULTS.items():
+                values.setdefault(key, value)
+        if any(not pin["electricalType"].startswith("virtual-") for pin in definition["pins"]):
+            values.setdefault("leadLength", lead_length(component, definition))
+        if component["kind"] == MOMENTARY_SWITCH:
+            values.pop("pressed", None)
         for key, value in values.items():
+            is_net_name = key == "netName" and component["kind"] in PORT_KINDS
+            label, help_text = parameter_presentation(key)
+            if is_net_name:
+                label = "Net name"
+            elif key == "pressed" and component["kind"] == MAGNETIC_SWITCH:
+                label = "Magnet near switch"
+                help_text = "Sets the initial magnet position. Double-click the switch to move the magnet live."
+            elif key == "designator":
+                label = "Designator"
+                help_text = "Unique schematic and PCB reference, for example L1 or U2."
             if key == "rotation":
                 field = QComboBox()
                 field.addItems(["0", "90", "180", "270"])
                 field.setCurrentText(str(value))
+            elif key == "waveform" and component["kind"] == GENERATOR_KIND:
+                field = QComboBox()
+                field.addItems(SHAPES)
+                field.setCurrentText(value)
+            elif key == "leadLength":
+                label = "Lead length"
+                field = LengthSpinBox(LEAD_LENGTH_MIN / SYMBOL_UNITS_PER_MM, LEAD_LENGTH_MAX / SYMBOL_UNITS_PER_MM,
+                                      step_mm=1 / SYMBOL_UNITS_PER_MM)
+                field.setObjectName("schematic-lead-length")
+                field.set_unit(self._preferences.unit)
+                field.set_value_mm(value / SYMBOL_UNITS_PER_MM)
+                field.setToolTip("Length added to the visible terminal leads on the schematic.")
             elif isinstance(value, bool):
                 field = QCheckBox()
                 field.setChecked(value)
             elif isinstance(value, (int, float)):
                 field = QDoubleSpinBox()
-                field.setRange(-1e12, 1e12)
-                field.setDecimals(5 if isinstance(value, float) else 0)
+                model_bounds = parameter_bounds(key)
+                minimum, maximum = model_bounds or (-1e12, 1e12)
+                if component["kind"] in GENERATOR_KINDS and key in GENERATOR_PARAMETERS:
+                    label, minimum, maximum = GENERATOR_PARAMETERS[key]
+                    if component["kind"] == PATTERN_KIND and key == "frequencyHz":
+                        label = "Byte step rate (Hz)"
+                field.setRange(minimum, maximum)
+                field.setDecimals(5 if isinstance(value, float) or model_bounds is not None else 0)
                 field.setValue(value)
                 field.setKeyboardTracking(False)
             else:
                 field = QLineEdit(str(value))
-                field.setMaxLength(200 if key == "label" else 1000)
+                if is_net_name:
+                    field.setMaxLength(MAX_PORT_NAME_LENGTH)
+                    field.setToolTip("Ports with the same case-sensitive Net name share an electrical connection.")
+                else:
+                    field.setMaxLength(200 if key == "label" else 1000)
+            if help_text:
+                field.setToolTip(help_text)
             self.fields[key] = field
-            self.form.addRow(key, field)
-        position = component["position"]
-        self.form.addRow("Position", QLabel(f"{position['x']:.0f}, {position['y']:.0f}"))
+            self.form.addRow(label, field)
+        self._position_label = QLabel()
+        self.form.addRow("Position", self._position_label)
+        self._display_unit(self._preferences.unit)
+
+    def _display_unit(self, unit):
+        lead = self.fields.get("leadLength")
+        if lead is not None:
+            lead.set_unit(unit)
+        if self._position_label is not None:
+            position = self.component["position"]
+            x, y = (format_length_mm(position[axis] / SYMBOL_UNITS_PER_MM, unit, decimals=3) for axis in ("x", "y"))
+            self._position_label.setText(f"{x}, {y} {unit}")
 
     def apply(self):
         """@brief Emit a complete edited component; host validation remains authoritative."""
@@ -174,22 +282,45 @@ class InspectorPanel(QWidget):
         for key, field in self.fields.items():
             if isinstance(field, QCheckBox):
                 value = field.isChecked()
+            elif isinstance(field, LengthSpinBox):
+                value = round(field.value_mm() * SYMBOL_UNITS_PER_MM, 6)
             elif isinstance(field, QDoubleSpinBox):
                 value = field.value()
             elif isinstance(field, QComboBox):
-                value = int(field.currentText())
+                value = int(field.currentText()) if key == "rotation" else field.currentText()
             else:
                 value = field.text()
             if key in {"label", "rotation"}:
                 component[key] = value
+            elif key == "leadLength":
+                if value != lead_length(component, self.registry.get(component["kind"])) or key in component["properties"]:
+                    component["properties"][key] = value
             else:
                 original = component["properties"].get(key)
-                component["properties"][key] = int(value) if isinstance(original, int) and not isinstance(original, bool) else value
+                if key == "designator" and not value and original is None:
+                    continue
+                if key in LED_DEFAULTS and original is None and value == LED_DEFAULTS[key]:
+                    continue
+                component["properties"][key] = int(value) if parameter_bounds(key) is None and type(original) is int else value
         self.component_edited.emit(component)
 
     def apply_state(self, projection):
         if self.component:
             state = projection.get("components", {}).get(self.component["id"], {})
+            values = state.get("values", {})
+            if self._is_photoresistor and ILLUMINANCE_PROPERTY in values:
+                fields = (("Illuminance", ILLUMINANCE_PROPERTY, "lux"), ("Effective resistance", "resistanceOhms", "Ω"),
+                          ("Voltage (1 to 2)", "voltageV", "V"), ("Current (1 to 2)", "currentA", "A"))
+                lines = []
+                for label, key, unit in fields:
+                    value = values.get(key)
+                    if value is None:
+                        lines.append(f"{label}: —")
+                        continue
+                    text = f"{value:,.3f}".rstrip("0").rstrip(".") if key == "resistanceOhms" else f"{value:,.6g}"
+                    lines.append(f"{label}: {text} {unit}")
+                self.live.setPlainText("\n".join(lines))
+                return
             self.live.setPlainText(json.dumps(state, indent=2) if state else "No behavioral values for this part.")
 
 

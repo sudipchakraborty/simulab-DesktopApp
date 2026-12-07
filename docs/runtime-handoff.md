@@ -5,7 +5,7 @@ Root owns `progress.md`; this scoped handoff records runtime changes and actual 
 
 ## Files and architecture
 
-- `scripts/import_browser.mjs`: development-only reproducible importer. Optional `--frontend PATH` / `--engine PATH` explicitly select source roots; defaults select the two sibling source repositories. Uses their existing esbuild installation without installing or changing anything there.
+- `scripts/import_browser.mjs`: development-only reproducible importer. Optional `--frontend PATH` and `--engine PATH` select source roots. Defaults select the two sibling source repositories. Use `--destination PATH` to verify regenerated resources in a separate folder. The importer uses their existing esbuild installation.
 - `src/simulab_desktop/resources/engine.mjs`: bundled, framework-free AVR8js/SimuLab engine, component models, circuit validation/netlist/projection, board catalogue and instrument routing. Installed applications do not read any sibling repository or `node_modules` folder.
 - `resources/catalog.json`: 33 component kinds, original names/descriptions/defaultProperties, category and physical plus virtual pins. In particular controllers expose DEBUG and S3 also exposes CONSOLE.
 - `resources/starters.json`: kind keys (`uno`, `nano`, `mega2560`, `yd-esp32-s3`) map to `{board,content}`.
@@ -15,6 +15,7 @@ Root owns `progress.md`; this scoped handoff records runtime changes and actual 
 - `resources/licenses/`: AVR8js MIT, official ESP Apache-2.0, MicroPython and existing third-party notices.
 - `resources/provenance.json`: exact frontend/engine source commits and dirty flags, all bundled input hashes, importer tool version, installed-resource byte lengths and SHA-256. The manifest intentionally does not hash itself.
 - `runtime/session.mjs`: injected real MCU/circuit/instrument lifecycle, exact AVR callbacks, pending-output aggregation, input/device handling.
+- `runtime/avr-analog.mjs` attaches AVR8js ADC registers and conversion timing to each fresh CPU. It samples resolved single-ended circuit voltage on Uno A0–A5, Nano A0–A7 and Mega A0–A15, with board AVCC, internal references, or a wired 1–5 V AREF. Open inputs and invalid external references yield a deterministic zero. Differential/auto-trigger modes and ESP32-S3 ADC are outside this adapter.
 - `runtime/bridge.mjs`: standalone JSON-lines process, ownership, scheduling/backpressure and disk WASM initialization.
 - `runtime/pacing.mjs`: pure parameterized host delay calculation; maximum yields immediately, realtime compares actual emulated microseconds to monotonic wall time.
 - `tests/test_runtime.py`: stdlib subprocess integration suite; fixtures and artifacts come from this desktop package only.
