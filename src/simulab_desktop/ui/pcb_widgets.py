@@ -66,7 +66,9 @@ class BoardPreview(BoardCanvasGestures):
         self.setScene(QGraphicsScene(self))
         self._pending_artwork = PendingBoardArtwork(self.scene())
         self.setResizeAnchor(self.ViewportAnchor.AnchorViewCenter)
-        self.setToolTip("Right-drag pans. Left-drag moves footprints or tracks. While holding a footprint, tap Space to rotate clockwise. R rotates, Shift+R reverses, F flips.")
+        self.setToolTip("Right-drag to pan. Left-drag to move footprints or tracks.\n"
+                        "Hold a footprint and tap Space to rotate clockwise.\n"
+                        "R rotates, Shift+R reverses, and F flips.")
         self._renderer = QSvgRenderer(self)
         self._plot_item = self._plot_surface = None
         self._plot_svg = self._drag_svg = None

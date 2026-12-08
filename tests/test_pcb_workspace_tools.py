@@ -1,8 +1,10 @@
 """Verify native PCB commands, scratch boards, sheets, themes, and window lifetime."""
 
-from PySide6.QtCore import Qt
+from collections import Counter
+
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QAction, QPalette
-from PySide6.QtWidgets import QFileDialog, QMenuBar
+from PySide6.QtWidgets import QFileDialog, QMenuBar, QToolTip
 import pytest
 
 from simulab_desktop.core.documents import new_workspace
@@ -11,6 +13,7 @@ from simulab_desktop.pcb.commands import parse_pcb_command
 from simulab_desktop.pcb.kicad import KiCadToolchain
 from simulab_desktop.pcb.title_block import PcbTitleBlock, read_pcb_title
 from simulab_desktop.ui import pcb_workspace
+from simulab_desktop.ui.theme import apply_theme
 
 
 def _workspace(qtbot, directory):
@@ -53,6 +56,51 @@ def test_light_theme_restores_from_pcb_settings(qtbot, tmp_path):
     next(action for action in reopened._theme_actions.actions() if action.data() == "contrast").trigger()
     assert reopened.preview.backgroundBrush().color().name() == "#090909"
     assert reopened.status.palette().color(QPalette.ColorRole.WindowText).lightness() > 230
+
+
+def _popup_text_contrast(pixmap):
+    image = pixmap.toImage()
+    colors = Counter(image.pixelColor(x, y).getRgbF()[:3]
+                     for x in range(image.width()) for y in range(image.height()))
+
+    def luminance(rgb):
+        linear = (channel / 12.92 if channel <= .04045 else ((channel + .055) / 1.055) ** 2.4 for channel in rgb)
+        return sum(weight * channel for weight, channel in zip((.2126, .7152, .0722), linear))
+
+    background = luminance(colors.most_common(1)[0][0])
+    ink_values = (luminance(color) for color, count in colors.items() if count >= 3)
+    return max((max(background, ink) + .05) / (min(background, ink) + .05)
+               for ink in ink_values)
+
+
+@pytest.mark.parametrize("theme", ("dark", "light", "contrast"))
+def test_pcb_tooltip_and_highlighted_menu_text_have_contrast(qtbot, qapp, tmp_path, theme):
+    previous_theme = qapp.property("simulabTheme") or "dark"
+    apply_theme(qapp)
+    window = _workspace(qtbot, tmp_path)
+    window._apply_view_theme(theme, save=False)
+    window.preview_stack.setCurrentWidget(window.preview)
+    bar = window.findChild(QMenuBar, "pcbMenuBar")
+    board = next(action for action in bar.actions() if action.text() == "&Board")
+    menu = board.menu()
+    try:
+        menu.popup(bar.mapToGlobal(bar.actionGeometry(board).bottomLeft()))
+        selected = window.findChild(QAction, "pcbCreateFromScratch")
+        menu.setActiveAction(selected)
+        qapp.processEvents()
+        menu_contrast = _popup_text_contrast(menu.grab(menu.actionGeometry(selected).adjusted(3, 2, -3, -2)))
+        menu.close()
+
+        QToolTip.showText(window.preview.mapToGlobal(QPoint(20, 30)), window.preview.toolTip(), window.preview)
+        qtbot.waitUntil(QToolTip.isVisible)
+        tip = next(widget for widget in qapp.topLevelWidgets() if widget.inherits("QTipLabel") and widget.isVisible())
+        tooltip_contrast = _popup_text_contrast(tip.grab(tip.rect().adjusted(3, 3, -3, -3)))
+        assert min(menu_contrast, tooltip_contrast) >= 4.5, (menu_contrast, tooltip_contrast)
+    finally:
+        QToolTip.hideText()
+        qtbot.waitUntil(lambda: not QToolTip.isVisible())
+        menu.close()
+        apply_theme(qapp, theme=previous_theme)
 
 
 def test_scratch_board_supports_commands_footprints_and_independent_sheets(qtbot, tmp_path, monkeypatch):

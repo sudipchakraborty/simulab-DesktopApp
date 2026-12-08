@@ -66,6 +66,8 @@ def apply_widget_theme(target, theme):
     for role, key in [(QPalette.ColorRole.Window, "panel"), (QPalette.ColorRole.Base, "background"), (QPalette.ColorRole.AlternateBase, "raised"), (QPalette.ColorRole.WindowText, "text"), (QPalette.ColorRole.Text, "text"), (QPalette.ColorRole.Button, "raised"), (QPalette.ColorRole.ButtonText, "text"), (QPalette.ColorRole.Highlight, "accent")]:
         palette.setColor(role, QColor(c[key]))
     palette.setColor(QPalette.ColorRole.HighlightedText, QColor(c["selection_text"]))
+    palette.setColor(QPalette.ColorRole.ToolTipBase, QColor(c["panel"]))
+    palette.setColor(QPalette.ColorRole.ToolTipText, QColor(c["text"]))
     palette.setColor(QPalette.ColorRole.Link, QColor(c.get("link", c["accent"])))
     palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(c["muted"]))
     palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, QColor(c["muted"]))
@@ -74,6 +76,7 @@ def apply_widget_theme(target, theme):
     target.setFont(QFont("Segoe UI", 10))
     stylesheet = f"""
         QMainWindow, QDialog {{ background: {c['background']}; }}
+        QToolTip {{ color: {c['text']}; background-color: {c['panel']}; border: 1px solid {c['line']}; }}
         QDockWidget::title {{ padding: 8px; background: {c['raised']}; font-weight: bold; }}
         QToolBar {{ border: 0; spacing: 8px; padding: 7px; background: {c['panel']}; }}
         QToolButton, QPushButton {{ padding: 6px 10px; border-radius: 5px; border: 1px solid {c['line']}; background: {c['raised']}; }}
@@ -100,11 +103,15 @@ def apply_widget_theme(target, theme):
             QWidget {{ color: {c['text']}; selection-color: {c['selection_text']};
                        selection-background-color: {c['accent']}; }}
             QWidget:disabled {{ color: {c['muted']}; }}
-            QMenuBar, QMenu, QScrollArea, QStackedWidget, QGroupBox, QTabWidget::pane, QToolTip {{
+            QMenuBar, QMenu, QScrollArea, QStackedWidget, QGroupBox, QTabWidget::pane {{
                 background-color: {c['panel']};
             }}
             QScrollArea > QWidget > QWidget {{ background-color: {c['panel']}; }}
-            QMenuBar::item:selected, QMenu::item:selected, QTabBar::tab {{ background-color: {c['raised']}; }}
+            QMenuBar::item:selected, QMenuBar::item:pressed, QMenu::item:selected {{
+                background-color: {c['raised']}; color: {c['text']};
+            }}
+            QMenu::item:selected:disabled {{ color: {c['muted']}; }}
+            QTabBar::tab {{ background-color: {c['raised']}; }}
             QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QAbstractItemView, QPlainTextEdit {{
                 background-color: {c['background']};
             }}
