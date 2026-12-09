@@ -12,15 +12,18 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout,
 
 from ..components import SYMBOL_UNITS_PER_MM
 from ..core.bench import GENERATOR_KIND, GENERATOR_KINDS, GENERATOR_PARAMETERS, PATTERN_KIND, SHAPES
+from ..core.component_captions import caption_defaults
 from .editor_grid import LengthSpinBox, format_length_mm
 from .editor_preferences import editor_preferences
 
 from ..core.ports import MAX_PORT_NAME_LENGTH, PORT_KINDS
 from ..core.physics_parameters import ILLUMINANCE_PROPERTY, LED_DEFAULTS, PHOTORESISTOR_KIND, parameter_bounds, parameter_presentation
 from ..core.schematic_geometry import CAPTION_PROPERTIES, FLIP_PROPERTIES, LEAD_LENGTH_MAX, LEAD_LENGTH_MIN, lead_length
+from ..core.simulation_exclusion import EXCLUDE_FROM_SIMULATION
 from ..core.variants import MAGNETIC_SWITCH, MOMENTARY_SWITCH
 from .component_shortcuts import component_categories
 from .grouped_library import LibraryFolderState
+from .value_entry import bind_enter_commit
 
 
 _BICOLOR_SPELLINGS = re.compile(r"\bbi[- ]?colou?r\b")
@@ -173,6 +176,7 @@ class InspectorPanel(QWidget):
         scroll.setWidget(self.form_host)
         layout.addWidget(scroll, 1)
         self.apply_button = QPushButton("Apply parameters")
+        self.apply_button.setToolTip("Press Enter in a field to apply the edited parameters.")
         self.apply_button.clicked.connect(self.apply)
         layout.addWidget(self.apply_button)
         self.live = QPlainTextEdit()
@@ -197,8 +201,13 @@ class InspectorPanel(QWidget):
         definition = self.registry.get(component["kind"])
         self._is_photoresistor = definition.get("engineKind", component["kind"]) == PHOTORESISTOR_KIND
         self.description.setText(definition.get("description", component["kind"]))
-        values = {"label": component["label"], "rotation": component["rotation"], **component.get("properties", {})}
+        visibility = caption_defaults(component["kind"]) if component["kind"] != "junction" else {}
+        values = {"label": component["label"], "rotation": component["rotation"], EXCLUDE_FROM_SIMULATION: False, **visibility,
+                  **component.get("properties", {})}
         values = {key: value for key, value in values.items() if key not in CAPTION_PROPERTIES | FLIP_PROPERTIES}
+        visibility_labels = {"showReference": "Show symbol name" if component["kind"] in PORT_KINDS else "Show reference",
+                             "showValue": "Show net name" if component["kind"] in PORT_KINDS else "Show value / rating",
+                             "showPinLabels": "Show pin labels"}
         if definition.get("designatorPrefix"):
             values.setdefault("designator", "")
         if definition.get("engineKind", component["kind"]) == "led":
@@ -211,7 +220,13 @@ class InspectorPanel(QWidget):
         for key, value in values.items():
             is_net_name = key == "netName" and component["kind"] in PORT_KINDS
             label, help_text = parameter_presentation(key)
-            if is_net_name:
+            if key in visibility_labels:
+                label = visibility_labels[key]
+                help_text = "Controls this annotation on the simulation canvas."
+            elif key == EXCLUDE_FROM_SIMULATION:
+                label = "Exclude from simulation"
+                help_text = "Skip this component and its connections in the simulator."
+            elif is_net_name:
                 label = "Net name"
             elif key == "pressed" and component["kind"] == MAGNETIC_SWITCH:
                 label = "Magnet near switch"
@@ -238,6 +253,10 @@ class InspectorPanel(QWidget):
             elif isinstance(value, bool):
                 field = QCheckBox()
                 field.setChecked(value)
+                if key == EXCLUDE_FROM_SIMULATION:
+                    field.setText(label)
+                    field.setObjectName("exclude-from-simulation")
+                    field.toggled.connect(self._set_simulation_exclusion)
             elif isinstance(value, (int, float)):
                 field = QDoubleSpinBox()
                 model_bounds = parameter_bounds(key)
@@ -259,11 +278,24 @@ class InspectorPanel(QWidget):
                     field.setMaxLength(200 if key == "label" else 1000)
             if help_text:
                 field.setToolTip(help_text)
+            bind_enter_commit(field, self.apply)
             self.fields[key] = field
-            self.form.addRow(label, field)
+            if key == EXCLUDE_FROM_SIMULATION:
+                self.form.addRow(field)
+            else:
+                self.form.addRow(label, field)
         self._position_label = QLabel()
         self.form.addRow("Position", self._position_label)
         self._display_unit(self._preferences.unit)
+
+    def _set_simulation_exclusion(self, checked: bool) -> None:
+        """@brief Commit the checkbox independently of pending edits in other fields.
+        @param checked Whether the selected component is excluded from simulation.
+        """
+        if self.component is not None:
+            component = deepcopy(self.component)
+            component["properties"][EXCLUDE_FROM_SIMULATION] = checked
+            self.component_edited.emit(component)
 
     def _display_unit(self, unit):
         lead = self.fields.get("leadLength")
@@ -279,6 +311,7 @@ class InspectorPanel(QWidget):
         if not self.component:
             return
         component = deepcopy(self.component)
+        visibility = caption_defaults(component["kind"])
         for key, field in self.fields.items():
             if isinstance(field, QCheckBox):
                 value = field.isChecked()
@@ -297,6 +330,10 @@ class InspectorPanel(QWidget):
                     component["properties"][key] = value
             else:
                 original = component["properties"].get(key)
+                if key in visibility and original is None and value == visibility[key]:
+                    continue
+                if key == EXCLUDE_FROM_SIMULATION and original is None and not value:
+                    continue
                 if key == "designator" and not value and original is None:
                     continue
                 if key in LED_DEFAULTS and original is None and value == LED_DEFAULTS[key]:

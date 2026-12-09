@@ -1,17 +1,19 @@
 """@brief Decorative schematic dimensions and routing, independent of Qt and net topology."""
 from __future__ import annotations
 
-from math import copysign, isfinite
+from math import copysign, dist, hypot, isfinite
 import re
 
+from .no_connect import NO_CONNECT_PINS
 
 LEAD_LENGTH_MIN = 0
 LEAD_LENGTH_MAX = 120
 DEFAULT_LEAD_LENGTH = 0
 CAPTION_OFFSET_LIMIT = 100_000
 CAPTION_PROPERTIES = frozenset({"legendOffsetX", "legendOffsetY", "valueOffsetX", "valueOffsetY"})
+CAPTION_VISIBILITY_PROPERTIES = frozenset({"showReference", "showValue", "showPinLabels"})
 FLIP_PROPERTIES = frozenset({"flipHorizontal", "flipVertical"})
-SCHEMATIC_DISPLAY_PROPERTIES = CAPTION_PROPERTIES | FLIP_PROPERTIES | {"designator", "leadLength"}
+SCHEMATIC_DISPLAY_PROPERTIES = CAPTION_PROPERTIES | CAPTION_VISIBILITY_PROPERTIES | FLIP_PROPERTIES | {"designator", "leadLength"}
 DEFAULT_WIRE_WIDTH = 2.2
 WIRE_WIDTH_MIN = 0.5
 WIRE_WIDTH_MAX = 12.0
@@ -128,6 +130,69 @@ def nearest_wire_point(point: Point, route: tuple[Point, ...]) -> Point:
     return _nearest_wire_segment(point, route)[0]
 
 
+def compact_wire_route(route: tuple[Point, ...]) -> tuple[Point, ...]:
+    """@brief Drop zero-length and redundant collinear segments without removing turns."""
+    compact: list[Point] = []
+    for point in route:
+        if compact and dist(compact[-1], point) < 1e-7:
+            continue
+        if len(compact) >= 2:
+            a, b = compact[-2:]
+            ux, uy = b[0] - a[0], b[1] - a[1]
+            vx, vy = point[0] - b[0], point[1] - b[1]
+            if ux * vx + uy * vy >= 0 and abs(ux * vy - uy * vx) <= 1e-7 * hypot(ux, uy):
+                compact[-1] = point
+                continue
+        compact.append(point)
+    return (*compact[:-1], route[-1]) if len(compact) > 1 else (route[0], route[-1])
+
+
+def move_wire_segment(route: tuple[Point, ...], hit: Point, delta: Point, style: str) -> tuple[Point, ...]:
+    """@brief Slide the segment at the pointer and reconnect it to the fixed route.
+    @param route Displayed polyline between its original electrical terminals.
+    @param hit Point used to pick one segment of the polyline.
+    @param delta Cursor displacement from the start of the gesture.
+    @param style Routing style used to join either end of the shifted segment.
+    @return New polyline with the same terminal positions.
+    """
+    _, segment = _nearest_wire_segment(hit, route)
+    a, b = route[segment:segment + 2]
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = hypot(dx, dy)
+    if not length:
+        return route
+    normal_x, normal_y = -dy / length, dx / length
+    distance = delta[0] * normal_x + delta[1] * normal_y
+    if abs(distance) < 1e-7:
+        return route
+    x, y = distance * normal_x, distance * normal_y
+    before = route[:segment] or (a,)
+    after = route[segment + 2:] or (b,)
+    lead_in = wire_points(before[-1], (a[0] + x, a[1] + y), style)
+    lead_out = wire_points((b[0] + x, b[1] + y), after[0], style)
+    return compact_wire_route((*before[:-1], *lead_in, *lead_out, *after[1:]))
+
+
+def common_wire_offset(first: Point, second: Point) -> Point:
+    """@brief Translate a manual route only when both terminals move together."""
+    return first if dist(first, second) < 1e-7 else (0, 0)
+
+
+def routed_wire_points(start: Point, end: Point, wire: dict, *, offset: Point = (0, 0)) -> tuple[Point, ...]:
+    """@brief Render the stored route, following both terminals when a component moves.
+    @param wire Wire artwork settings, including any absolute intermediate points.
+    @param offset Temporary translation when both ends move together during a drag.
+    @return Polyline from the live start to the live end terminal.
+    """
+    style = wire.get("routing", DEFAULT_WIRE_ROUTING)
+    points = tuple((point["x"] + offset[0], point["y"] + offset[1]) for point in wire.get("routingPoints", ()))
+    if not points:
+        return wire_points(start, end, style, bias=wire.get("routingBias", .5))
+    first = wire_points(start, points[0], style)
+    last = wire_points(points[-1], end, style)
+    return compact_wire_route((*first[:-1], *points, *last[1:]))
+
+
 def _nearest_wire_segment(point: Point, route: tuple[Point, ...]) -> tuple[Point, int]:
     closest, segment = route[0], 0
     best_distance = float("inf")
@@ -174,11 +239,13 @@ def strip_schematic_geometry(project: dict) -> None:
     @param project Circuit copy to prepare for engine, browser or connectivity comparison.
     """
     for component in project["components"]:
+        component.pop(NO_CONNECT_PINS, None)
         for key in SCHEMATIC_DISPLAY_PROPERTIES:
             component["properties"].pop(key, None)
     for wire in project["wires"]:
         wire.pop("routing", None)
         wire.pop("routingBias", None)
+        wire.pop("routingPoints", None)
         wire.pop("strokeWidth", None)
 
 
@@ -190,6 +257,6 @@ def validate_schematic_display(properties: dict) -> None:
         value = properties[key]
         if type(value) not in (int, float) or not isfinite(value) or abs(value) > CAPTION_OFFSET_LIMIT:
             raise ValueError(f"{key} must be a finite offset within ±{CAPTION_OFFSET_LIMIT}.")
-    for key in FLIP_PROPERTIES & properties.keys():
+    for key in (FLIP_PROPERTIES | CAPTION_VISIBILITY_PROPERTIES) & properties.keys():
         if type(properties[key]) is not bool:
             raise ValueError(f"{key} must be boolean.")

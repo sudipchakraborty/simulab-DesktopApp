@@ -79,10 +79,14 @@ def test_physical_grid_nudge_keeps_the_same_step_in_mm_and_mil(editor, qtbot):
     assert (editor.artwork[0].points[0][0] - first.points[0][0]) * width == pytest.approx(8.128, abs=0.0002)
 
 
-def test_numeric_vertex_edit_and_duplicate_use_the_selected_object(editor):
+def test_numeric_vertex_edit_and_duplicate_use_the_selected_object(editor, qtbot):
     editor.shapes.setCurrentRow(0)
     field = editor.findChild(QDoubleSpinBox, "symbolPointX")
-    field.setValue(0.75)
+    field.setFocus()
+    field.selectAll()
+    qtbot.keyClicks(field, "0.75")
+    qtbot.keyClick(field, Qt.Key.Key_Return)
+    assert editor.isVisible()
     assert editor.artwork[0].points[0][0] == pytest.approx(12 / editor.view.symbol_size().width())
     _click(editor, "symbolDuplicate")
     assert len(editor.artwork) == 2

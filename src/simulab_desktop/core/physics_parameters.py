@@ -4,6 +4,7 @@ import json
 from math import isfinite
 
 from ..paths import resource_path
+from .capacitors import CAPACITANCE_BOUNDS_NF, CAPACITANCE_PROPERTY
 
 
 LED_PARAMETERS = json.loads(resource_path("led-behavior.json").read_text(encoding="utf-8"))
@@ -29,6 +30,7 @@ _LABELS = {
     "ratedRpm": "Rated speed (rpm)",
     "resistance": "Winding resistance (Ω)",
     "resistanceOhms": "Resistance (Ω)",
+    CAPACITANCE_PROPERTY: "Capacitance (nF)",
     "inertia": "Rotor inertia (kg·m²)",
     "load": "Load damping",
     "stalled": "Simulate a stalled shaft",
@@ -80,6 +82,7 @@ _LABELS = {
 }
 
 _HELP = {
+    CAPACITANCE_PROPERTY: "Nominal capacitance in nanofarads. The runtime evaluates the component as open at DC steady state.",
     "forwardVoltageV": "Voltage offset of the piecewise-linear LED model. Below this anode-to-cathode voltage, the LED does not conduct.",
     "forwardResistanceOhms": "Internal slope resistance once the LED is conducting. Use an external current-limiting resistor in the circuit as needed.",
     "minimumVisibleCurrentMa": "The symbol lights at this forward current. Changing this threshold does not change the electrical current.",
@@ -140,6 +143,8 @@ def parameter_bounds(key: str) -> tuple[float, float] | None:
     """
     if key == ILLUMINANCE_PROPERTY:
         return ILLUMINANCE_BOUNDS
+    if key == CAPACITANCE_PROPERTY:
+        return CAPACITANCE_BOUNDS_NF
     return led_parameter_bounds(key)
 
 

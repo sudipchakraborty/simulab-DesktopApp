@@ -3,6 +3,7 @@
 from collections import Counter
 import re
 
+from .inline_tools import VOLTAGE_PROBE_KIND
 from .ports import LOGICAL_CONNECTION_KINDS
 
 
@@ -40,7 +41,7 @@ def designator_prefix(definition: dict) -> str | None:
     @return A prefix, or None for a schematic connection without a part reference.
     """
     kind = definition.get("kind", "")
-    if kind in LOGICAL_CONNECTION_KINDS:
+    if kind in LOGICAL_CONNECTION_KINDS or kind == VOLTAGE_PROBE_KIND:
         return None
     prefix = definition.get("designatorPrefix") or definition.get("kicadReference")
     if prefix:

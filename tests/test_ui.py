@@ -267,6 +267,41 @@ def test_native_palette_and_inspector_emit_real_changes(qtbot):
     assert "pressed" not in inspector.fields
 
 
+def test_every_component_can_be_excluded_using_the_properties_checkbox(qtbot):
+    from simulab_desktop.core.registry import create_registry
+    from simulab_desktop.ui.panels import InspectorPanel
+
+    key = "excludeFromSimulation"
+    registry = create_registry()
+    registry.register("schematic-example", {"name": "Schematic only", "pins": [], "schematicOnly": True})
+    inspector = InspectorPanel(registry)
+    qtbot.addWidget(inspector)
+    edits = []
+    inspector.component_edited.connect(edits.append)
+    for kind in ("resistor", "uno", "voltmeter", "power-5v", "junction", "schematic-example"):
+        original = registry.create(kind)
+        inspector.set_component(original)
+        checkbox = inspector.fields[key]
+        assert checkbox.objectName() == "exclude-from-simulation"
+        assert checkbox.text() == "Exclude from simulation"
+        assert not checkbox.isChecked()
+        assert key not in original["properties"]
+
+        inspector.fields["label"].setText("Uncommitted label edit")
+        checkbox.click()
+        assert edits[-1] == {**original, "properties": {**original["properties"], key: True}}
+
+        committed = edits[-1]
+        inspector.set_component(committed)
+        assert inspector.fields[key].isChecked()
+        inspector.fields[key].click()
+        assert edits[-1] == {**original, "properties": {**original["properties"], key: False}}
+
+    assert len(edits) == 12
+    inspector.set_component(None)
+    assert key not in inspector.fields
+
+
 def test_multifile_editor_preserves_source(qtbot):
     from simulab_desktop.ui.editor import CodePanel
     panel = CodePanel()

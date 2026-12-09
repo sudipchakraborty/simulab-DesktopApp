@@ -2,11 +2,14 @@
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import QGraphicsSceneContextMenuEvent, QMenu
 
 from simulab_desktop.core.registry import create_registry
+from simulab_desktop.core.documents import parse_document, serialize_document
 from simulab_desktop.ui import canvas as canvas_module
-from simulab_desktop.ui.canvas import CircuitScene, CircuitView
+from simulab_desktop.ui import component_symbols
+from simulab_desktop.ui.canvas import CircuitScene, CircuitView, ComponentItem
 from simulab_desktop.ui.main_window import MainWindow
 
 
@@ -14,8 +17,9 @@ from simulab_desktop.ui.main_window import MainWindow
 def canvas(qtbot):
     registry = create_registry()
     resistor = registry.create("resistor-rectangle", 240, 160)
-    resistor["properties"].update(designator="R1", resistanceOhms=220)
+    resistor["properties"].update(designator="R1", resistanceOhms=220, showValue=True)
     board = registry.create("uno", 580, 180)
+    board["properties"]["showValue"] = True
     project = {"schemaVersion": "1.4.0", "name": "Caption geometry", "components": [resistor, board], "wires": []}
     scene = CircuitScene(registry)
     scene.set_project(project)
@@ -99,6 +103,8 @@ def test_main_window_commits_and_undoes_an_individual_caption_drag(qtbot, tmp_pa
     window.code_window.hide()
     try:
         window.place_component("resistor-rectangle", 240, 160)
+        window.inspector.fields["showValue"].setChecked(True)
+        window.inspector.apply()
         component = window.project["components"][0]
         identifier = component["id"]
         window.view.fit_circuit()
@@ -122,3 +128,82 @@ def test_main_window_commits_and_undoes_an_individual_caption_drag(qtbot, tmp_pa
     finally:
         window.dirty = False
         window.close()
+
+
+def test_component_visibility_is_opt_in_and_round_trips_without_changing_circuit(qtbot, tmp_path, monkeypatch):
+    window = MainWindow(create_registry(), data_dir=tmp_path, restore=False)
+    qtbot.addWidget(window, before_close_func=lambda app: setattr(app, "dirty", False))
+    window.place_component("led-orange", 210, 160)
+    window.place_component("power-ground", 450, 160)
+    window.place_component("uno", 600, 160)
+    led, ground, board = [window.scene.parts[part["id"]] for part in window.project["components"]]
+    window.scene.caption_moved.emit(led.component["id"], "valueOffset", {"x": 5000, "y": 4000})
+    assert led.captions["legendOffset"].isVisible()
+    assert not led.captions["valueOffset"].isVisible()
+    assert window.scene.sheet_fit_bounds().right() < 5000
+    assert not any(caption.isVisible() for caption in ground.captions.values())
+    assert not any(label.isVisible() for label in board._pin_labels)
+    assert not any(checkbox.isChecked() for checkbox in (window.inspector.fields["showValue"],
+                                                          window.inspector.fields["showPinLabels"]))
+
+    labels = []
+    monkeypatch.setattr(component_symbols, "_legend", lambda _p, _x, _y, _w, text, **_: labels.append(text))
+
+    def painted_labels():
+        labels.clear()
+        image = QImage(200, 120, QImage.Format.Format_RGB32)
+        painter = QPainter(image)
+        try:
+            led.paint(painter, None)
+        finally:
+            painter.end()
+        return labels.copy()
+
+    assert painted_labels() == []
+    baseline = window._circuit_content(window.project)
+    window.scene.select_components([led.component["id"]])
+    for name in ("showValue", "showPinLabels"):
+        window.inspector.fields[name].setChecked(True)
+    window.inspector.apply()
+    assert led.captions["valueOffset"].isVisible()
+    assert window.scene.sheet_fit_bounds().right() > 5000
+    assert painted_labels() == ["A", "K"]
+    assert window._circuit_content(window.project) == baseline
+
+    window.scene.select_components([ground.component["id"]])
+    for name in ("showReference", "showValue"):
+        window.inspector.fields[name].setChecked(True)
+    window.inspector.apply()
+    assert [caption.text() for caption in ground.captions.values() if caption.isVisible()] == ["GND"]
+    reopened = parse_document(serialize_document(window.document, window.registry), window.registry)
+    assert reopened["circuit"]["components"][0]["properties"]["showPinLabels"] is True
+
+
+def test_resistor_model_alias_draws_the_rating_only_as_a_visible_caption(qtbot):
+    class TextRecorder(QPainter):
+        def __init__(self, device):
+            super().__init__(device)
+            self.labels = []
+
+        def drawText(self, rect, flags, text):
+            self.labels.append(text)
+            return super().drawText(rect, flags, text)
+
+    registry = create_registry()
+    definition = {**registry.get("resistor"), "name": "Custom resistor", "engineKind": "resistor"}
+    definition.pop("symbol", None)
+    registry.register("rated-resistor", definition)
+    component = registry.create("rated-resistor")
+    scene = CircuitScene(registry)
+    scene.set_project({**scene.project, "components": [component]})
+    part = scene.parts[component["id"]]
+    preview = ComponentItem(component, definition, None, schematic_presentation=False)
+    image = QImage(200, 160, QImage.Format.Format_RGB32)
+    painter = TextRecorder(image)
+    try:
+        part.paint(painter, None)
+        assert "220 Ω" not in painter.labels
+        preview.paint(painter, None)
+        assert "220 Ω" in painter.labels
+    finally:
+        painter.end()

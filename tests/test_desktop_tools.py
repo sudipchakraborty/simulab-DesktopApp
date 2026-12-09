@@ -4,7 +4,8 @@ import json
 from zipfile import ZipFile
 
 from PySide6.QtCore import QTimer, Qt
-from PySide6.QtWidgets import QFileDialog, QMenu, QToolBar
+from PySide6.QtGui import QColor, QPalette
+from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QToolBar
 
 from simulab_desktop.core.registry import create_registry
 from simulab_desktop.ui.main_window import MainWindow
@@ -17,27 +18,31 @@ def test_theme_wiring_menu_and_wire_routing_restore(qtbot, qapp, tmp_path):
     registry = create_registry()
     window = MainWindow(registry, data_dir=tmp_path, restore=False)
     qtbot.addWidget(window)
-    # Give the top-level Wiring menu room outside Qt's overflow button for the direct click below.
-    window.resize(1200, 700)
     window.show()
     window.code_window.hide()
     try:
         menubar = window.menuBar()
-        wiring = menubar.actions()[-1]
-        assert wiring.text() == "Wiring"
+        workspace_action = next(action for action in menubar.actions() if action.text() == "&Workspace")
+        workspace = workspace_action.menu()
+        wiring = next(action for action in workspace.actions() if action.text() == "Wiring")
         theme = window.findChild(QMenu, "theme-menu")
-        assert [action.text() for action in theme.actions()] == ["Dark", "Light", "High Contrast"]
+        assert [action.text() for action in theme.actions()] == [
+            "Dark", "Dark with White Canvas", "Light", "High Contrast",
+        ]
         pages = set()
         for action in theme.actions():
             action.trigger()
             assert action.isChecked()
             pages.add(canvas_colors()["page"])
-            qtbot.waitUntil(lambda: menubar.rect().contains(menubar.actionGeometry(wiring)))
-        assert len(pages) == 3 and qapp.property("simulabTheme") == "contrast"
+            qtbot.waitUntil(lambda: menubar.rect().contains(menubar.actionGeometry(workspace_action)))
+        assert len(pages) == 4 and qapp.property("simulabTheme") == "contrast"
 
         menu = wiring.menu()
         assert not menu.isVisible()
-        qtbot.mouseClick(menubar, Qt.MouseButton.LeftButton, pos=menubar.actionGeometry(wiring).center())
+        qtbot.mouseClick(menubar, Qt.MouseButton.LeftButton, pos=menubar.actionGeometry(workspace_action).center())
+        qtbot.waitUntil(workspace.isVisible)
+        workspace.setActiveAction(wiring)
+        qtbot.keyClick(workspace, Qt.Key.Key_Right)
         qtbot.waitUntil(menu.isVisible)
         ground = next(action for action in menu.actions() if action.data() == "power-ground")
         qtbot.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(ground).center())
@@ -65,12 +70,49 @@ def test_theme_wiring_menu_and_wire_routing_restore(qtbot, qapp, tmp_path):
         assert restored.theme_actions["contrast"].isChecked()
         assert restored.scene.wire_routing == "diagonal"
         assert restored.findChild(QToolBar, "component-shortcuts") is None
-        assert not restored.menuBar().actions()[-1].menu().isVisible()
+        assert not restored.findChild(QMenu, "connection-tools").isVisible()
         assert restored.centralWidget().geometry().top() == restored.menuBar().geometry().bottom() + 1
         restored.dirty = False
         restored.close()
         saved = json.loads(settings_path.read_text(encoding="utf-8"))
         assert "connectionToolsGeometry" not in saved and "connectionToolsVisible" not in saved
+    finally:
+        window.dirty = False
+        window.close()
+        apply_theme(qapp)
+
+
+def test_dark_white_canvas_refreshes_the_circuit_and_restores(qtbot, qapp, tmp_path):
+    registry = create_registry()
+    window = MainWindow(registry, data_dir=tmp_path, restore=False)
+    qtbot.addWidget(window)
+    window.show()
+    window.code_window.hide()
+    try:
+        window.place_component("resistor", 380, 220)
+        window.place_component("resistor", 740, 220)
+        first, second = window.scene.parts.values()
+        window.scene.connect_pins(first.pins["2"].endpoint, second.pins["1"].endpoint)
+        wire, = window.scene.wires.values()
+        dark_wire = wire.pen().color()
+        dark_controls = qapp.palette()
+
+        window.theme_actions["dark-white-canvas"].trigger()
+
+        assert canvas_colors()["page"] == canvas_colors()["outside"] == "#ffffff"
+        assert qapp.palette() == dark_controls
+        assert window.component_preview.image.backgroundBrush().color() == QColor("#ffffff")
+        assert wire.pen().color().lightness() < dark_wire.lightness()
+        window.dirty = False
+        window.close()
+
+        restored = MainWindow(registry, data_dir=tmp_path, restore=True)
+        qtbot.addWidget(restored)
+        try:
+            assert restored.theme_actions["dark-white-canvas"].isChecked()
+            assert canvas_colors()["page"] == "#ffffff"
+        finally:
+            restored.close()
     finally:
         window.dirty = False
         window.close()
@@ -151,6 +193,9 @@ def test_support_menu_submits_report_and_user_selected_files(qtbot, tmp_path, mo
             qtbot.mouseClick(dialog.add_file, Qt.MouseButton.LeftButton)
             assert dialog.attachments.count() == 1
             dialog.subject.setText("Report from Support menu")
+            dialog.subject.setFocus()
+            qtbot.keyClick(dialog.subject, Qt.Key.Key_Return)
+            assert dialog.focusWidget() is dialog.description
             dialog.description.setPlainText("Steps to reproduce")
             qtbot.mouseClick(dialog.submit, Qt.MouseButton.LeftButton)
             qtbot.waitUntil(lambda: dialog.status.text().startswith("Report saved at") and dialog.submit.isEnabled(),

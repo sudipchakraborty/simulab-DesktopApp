@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import shutil
 
-from PySide6.QtCore import QFileSystemWatcher, QSignalBlocker, QThreadPool, QTimer, Qt, Slot
+from PySide6.QtCore import QFileSystemWatcher, QSignalBlocker, QThreadPool, QTimer, Qt, Signal, Slot
 from PySide6.QtGui import QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
     QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
@@ -31,6 +31,7 @@ from ..pcb.project import (
 )
 from ..pcb.routing import RoutingDefaults, read_routing_defaults, save_routing_defaults
 from ..pcb.sheets import add_pcb_sheet, create_empty_pcb, load_pcb_sheets
+from ..pcb.simulation_links import find_existing_pcb
 from ..pcb.title_block import PcbTitleBlock, read_pcb_title, title_block_request
 from ..services.tasks import BackgroundTask
 from .collapsible_sidebar import CollapsibleSidebar
@@ -76,11 +77,14 @@ class PcbWorkspace(QDialog):
     @param footprint_directory Default directory for browsing SimuLab footprint designs.
     @param default_bindings Optional callback supplying the saved defaults keyed by component kind.
     @param board_service Optional local implementation of board storage, drawing, and editing.
+    @param simulation_source Optional callback returning a stable token for the active schematic.
     @param parent Optional owning desktop window. The workspace is modeless.
     """
 
+    simulation_synced = Signal(object, object)
+
     def __init__(self, registry, *, circuit_provider, directory, footprint_directory, default_bindings=None,
-                 board_service=None, parent=None):
+                 board_service=None, simulation_source=None, parent=None):
         super().__init__(parent)
         self.setWindowFlag(Qt.WindowType.CustomizeWindowHint)
         self.setWindowFlag(Qt.WindowType.WindowTitleHint)
@@ -94,6 +98,7 @@ class PcbWorkspace(QDialog):
         self.resize(min(1180, available.width() - 16), min(730, available.height() - 48))
         self.registry = registry
         self.circuit_provider = circuit_provider
+        self.simulation_source = simulation_source or (lambda: None)
         self.default_bindings = default_bindings or (lambda: {})
         self.directory = Path(directory)
         self._view_settings = self.directory / ".simulab-pcb-view.json"
@@ -1531,11 +1536,12 @@ class PcbWorkspace(QDialog):
         if chosen:
             self.open_board(chosen, confirm=False)
 
-    def open_board(self, path: str | Path, *, confirm: bool = True) -> bool:
+    def open_board(self, path: str | Path, *, confirm: bool = True, preview: bool = True) -> bool:
         """@brief Open a saved layout directly in the native SimuLab editor.
         @param path SimuLab PCB manifest or native board file to open.
         @param confirm Allow the current session to save pending project settings before switching.
-        @return Whether the file was loaded and the board preview was scheduled.
+        @param preview Schedule a fresh preview if an existing board was opened.
+        @return Whether the file was loaded.
         """
         if self._task is not None or self._board_edit_active or (confirm and not self._confirm_leave()):
             return False
@@ -1557,7 +1563,7 @@ class PcbWorkspace(QDialog):
         except (OSError, ValueError) as error:
             self._show_error(str(error))
             return False
-        if self._board is not None:
+        if self._board is not None and preview:
             self._fit_next_plot = True
             self._refresh_preview(inspect=True, success=(
                 "Right-drag to pan. Left-drag a footprint or track to move it.", "",
@@ -1619,9 +1625,62 @@ class PcbWorkspace(QDialog):
     def _update_from_simulation(self) -> None:
         self._sync_simulation(generate=False)
 
-    def _sync_simulation(self, *, generate: bool) -> None:
-        if self._task is not None:
+    def update_or_create_from_simulation(self, target: Path | None = None, *, discover_existing=True) -> None:
+        """@brief Update the schematic's board or place and route a new one.
+        @param target Known PCB manifest for the active schematic, if any.
+        @param discover_existing Find a prior board by its linked component IDs when no target is supplied.
+        """
+        if not self._ready_to_sync():
             return
+        source = self.simulation_source()
+
+        def start(path):
+            if not self._same_simulation(source):
+                return
+            if path is not None:
+                path = path.resolve()
+                switching = path not in (self._manifest, self._board)
+            else:
+                switching = self._manifest is not None or self._board is not None
+            if switching:
+                if not self._confirm_leave() or not self._same_simulation(source):
+                    return
+                if path is None:
+                    self._apply_project(PcbProject("Untitled PCB"))
+                elif not self.open_board(path, confirm=False, preview=False):
+                    return
+                if not self._same_simulation(source):
+                    return
+            self._sync_simulation(generate=self._board is None or not self._board.is_file())
+
+        if target is not None or not discover_existing:
+            start(target)
+            return
+        ids = {part["id"] for part in self.circuit_provider()["components"]}
+        if not ids:
+            start(None)
+            return
+        opened = self._board
+        self._preview_timer.stop()
+        self._run("Finding the PCB for this simulation…",
+                  lambda toolchain: find_existing_pcb(self.directory, ids, toolchain.board_info, opened=opened), start)
+
+    def _ready_to_sync(self) -> bool:
+        if self._task is None and not self._board_edit_active:
+            return True
+        self._notify("Wait for the current PCB operation to finish before updating.")
+        return False
+
+    def _same_simulation(self, source) -> bool:
+        if source == self.simulation_source():
+            return True
+        self._notify("The simulation project changed. Click Update PCB for the active schematic.")
+        return False
+
+    def _sync_simulation(self, *, generate: bool) -> None:
+        if not self._ready_to_sync():
+            return
+        source = self.simulation_source()
         self._preview_timer.stop()
         try:
             project = self.project
@@ -1648,6 +1707,8 @@ class PcbWorkspace(QDialog):
                         return
                     project, expected = confirmed
 
+            if not self._same_simulation(source):
+                return
             circuit = self.circuit_provider()
             defaults = self.default_bindings()
             parts = pcb_parts(circuit, self.registry, default_bindings=defaults)
@@ -1695,6 +1756,7 @@ class PcbWorkspace(QDialog):
             self._manifest_revision = revision
             if not save_error:
                 self._loaded = project
+                self.simulation_synced.emit(source, manifest)
             self._loading = True
             try:
                 self.name.setText(project.name)
@@ -1717,6 +1779,8 @@ class PcbWorkspace(QDialog):
             self._refresh_preview(inspect=True, success=(count, "\n".join(self._sync_warnings)))
 
         def start_sync(info, board_revision=None):
+            if not self._same_simulation(source):
+                return
             current = set(info.get("managed_ids", ()))
             incoming = {part["id"] for part in plan["parts"]}
             removed = current - incoming
@@ -1731,6 +1795,8 @@ class PcbWorkspace(QDialog):
                 )
                 if choice != QMessageBox.StandardButton.Yes:
                     self._notify("PCB update canceled.")
+                    return
+                if not self._same_simulation(source):
                     return
             plan["remove_ids"] = sorted(removed)
             def synchronize(toolchain):

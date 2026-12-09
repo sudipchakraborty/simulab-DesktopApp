@@ -215,7 +215,9 @@ def test_named_5v_and_ground_feed_the_shared_resistor_common_anode_circuit(bridg
 
 
 @pytest.mark.parametrize(("kind", "name", "expect"), [
+    ("power-3v3", "3.3V", 3.3), ("power-3v3", "External 3.3V", None),
     ("power-12v", "12V", 12), ("power-5v", "USB", None), ("power-vcc", "VCC", None),
+    ("power-earth", "PE", None), ("power-analog-ground", "AGND", None),
     ("input-port", "5V", None),
 ])
 def test_only_canonical_voltage_symbols_supply_nominal_voltage(bridge, kind, name, expect):

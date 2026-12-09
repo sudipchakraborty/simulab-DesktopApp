@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Literal
 
+from .inline_tools import inline_terminal_aliases
 from .ports import PORT_KINDS, named_port_groups
 
 Sample = tuple[float, float | None]
@@ -34,7 +35,7 @@ def available_probes(project: dict, expanded: dict, pins) -> list[tuple[str, Pro
     @param pins Injected catalogue reader accepting a part kind.
     """
     parts = {part["id"]: part for part in expanded["components"]}
-    endpoint_aliases = {}
+    endpoint_aliases = inline_terminal_aliases(project["components"])
     for group in named_port_groups(project["components"]).values():
         endpoint_aliases.update(((identity, "P"), (group[0], "J")) for identity in group)
     for part in project["components"]:

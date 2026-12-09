@@ -1,22 +1,23 @@
 """@brief Identify independent controller circuits for isolated MCU runtimes."""
 
 from .ports import named_port_groups
+from .simulation_exclusion import simulation_circuit
 
 
 class ControllerIslands:
-    """@brief Partition a validated schematic without losing implicit wire connectivity.
+    """@brief Partition the included components without losing implicit wire connectivity.
     @param project Circuit with unique component IDs and valid wire endpoints.
     @param targets Mapping from controller instance ID to its supported firmware target.
     """
 
     def __init__(self, project: dict, targets: dict[str, str]):
-        self.project = project
-        self.targets = dict(targets)
-        self._parts = {part["id"]: part for part in project["components"]}
+        self.project = simulation_circuit(project)
+        self._parts = {part["id"]: part for part in self.project["components"]}
+        self.targets = {identity: target for identity, target in targets.items() if identity in self._parts}
         self._neighbors = {identity: set() for identity in self._parts}
-        for wire in project["wires"]:
+        for wire in self.project["wires"]:
             self._join(wire["from"]["componentId"], wire["to"]["componentId"])
-        for group in named_port_groups(project["components"]).values():
+        for group in named_port_groups(self.project["components"]).values():
             for port in group[1:]:
                 self._join(group[0], port)
 

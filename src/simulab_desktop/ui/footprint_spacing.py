@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QComboBox, QGridLayout, QGroupBox, QLabel, QSizePo
 
 from ..footprints.spacing import pad_half_span
 from .editor_grid import LengthSpinBox
+from .value_entry import bind_enter_commit
 
 
 class PadSpacingControls(QGroupBox):
@@ -57,6 +58,7 @@ class PadSpacingControls(QGroupBox):
         control.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         control.setMinimumWidth(75)
         control.setToolTip(tip)
+        bind_enter_commit(control)
         return control
 
     def set_unit(self, unit: str) -> None:

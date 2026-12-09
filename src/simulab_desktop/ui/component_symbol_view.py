@@ -6,18 +6,23 @@ from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QTransform
 from PySide6.QtWidgets import QGraphicsScene, QGraphicsView
 
-from .canvas import ComponentItem
+from .canvas import ComponentItem, paint_schematic_grid, visible_scene_bounds
 from .editor_grid import visible_grid_step
 from .editor_preferences import CanvasCrosshair
 from .theme import canvas_colors
 
 
 class ComponentSymbolView(QGraphicsView):
-    """@brief Display the complete schematic symbol without canvas interactions."""
+    """@brief Display a component using the native renderer without canvas interactions.
+    @param parent Optional Qt owner.
+    @param preview_grid Display grid dots across the preview.
+    @param preferences Optional editor display preferences.
+    @param schematic_presentation Render placed schematic annotations instead of model authoring details.
+    """
 
     zoom_changed = Signal(float)
 
-    def __init__(self, parent=None, *, preview_grid=True, preferences=None):
+    def __init__(self, parent=None, *, preview_grid=True, preferences=None, schematic_presentation=False):
         super().__init__(parent)
         self._auto_fit = True
         self._symbol = None
@@ -28,6 +33,7 @@ class ComponentSymbolView(QGraphicsView):
         self.setToolTip("Ctrl+wheel zooms. Wheel scrolls.")
         self.setScene(QGraphicsScene(self))
         self._preview_grid = preview_grid
+        self._schematic_presentation = schematic_presentation
         self._crosshair = CanvasCrosshair(self.viewport(), preferences)
         self.refresh_theme()
 
@@ -39,9 +45,10 @@ class ComponentSymbolView(QGraphicsView):
         center = self.mapToScene(self.viewport().rect().center())
         scene = self.scene()
         scene.clear()
-        self._symbol = ComponentItem({**component, "position": {"x": 0, "y": 0}}, definition, None)
+        self._symbol = ComponentItem({**component, "position": {"x": 0, "y": 0}}, definition, None,
+                                     schematic_presentation=self._schematic_presentation)
         scene.addItem(self._symbol)
-        scene.setSceneRect(scene.itemsBoundingRect().adjusted(-16, -16, 16, 16))
+        scene.setSceneRect(visible_scene_bounds(scene.items()).adjusted(-16, -16, 16, 16))
         if self._auto_fit:
             self.fit_symbol()
         else:
@@ -94,11 +101,17 @@ class ComponentSymbolView(QGraphicsView):
         painter.restore()
 
     def drawForeground(self, painter, rect):
-        """@brief Continue the preview grid into the surrounding viewport."""
+        """@brief Continue the authoring grid into the surrounding viewport."""
         super().drawForeground(painter, rect)
-        if self._preview_grid and self._symbol is not None:
+        if self._preview_grid and not self._schematic_presentation and self._symbol is not None:
             pitch = max(4, self._symbol.width / 20)
             self.paint_symbol_grid(painter, rect, (pitch, pitch))
+
+    def drawBackground(self, painter, rect):
+        """@brief Use the schematic canvas grid behind a placed-style preview."""
+        super().drawBackground(painter, rect)
+        if self._preview_grid and self._schematic_presentation and self._symbol is not None:
+            paint_schematic_grid(painter, rect, QColor(canvas_colors()["grid"]))
 
     def fit_symbol(self):
         """@brief Show the whole symbol and resume fitting on resize."""

@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMenu
 
 from simulab_desktop.core import editing
 from simulab_desktop.core.registry import create_registry
+from simulab_desktop.core.simulation_exclusion import EXCLUDE_FROM_SIMULATION
 from simulab_desktop.paths import resource_path
 from simulab_desktop.ui.main_window import MainWindow
 
@@ -40,6 +41,28 @@ def test_controller_islands_reject_implicit_shared_nets_and_keep_independent_wir
     next(part for part in project["components"] if part["id"] == right_port["id"])["properties"]["netName"] = "A"
     with pytest.raises(ValueError, match="electrically separate"):
         ControllerIslands(project, targets).project_for(first["id"])
+
+
+def test_controller_islands_ignore_an_excluded_component_between_controllers():
+    from simulab_desktop.core.controller_islands import ControllerIslands
+
+    registry = create_registry()
+    first, second, resistor = (registry.create(kind) for kind in ("uno", "nano", "resistor"))
+    project = {"schemaVersion": "1.4.0", "name": "Controller islands", "wires": [],
+               "components": [first, second, resistor]}
+    project = _connect(project, registry, first, "D2", resistor, "1")
+    project = _connect(project, registry, second, "D2", resistor, "2")
+    targets = {first["id"]: "uno", second["id"]: "nano"}
+    with pytest.raises(ValueError, match="electrically separate"):
+        ControllerIslands(project, targets).project_for(first["id"])
+
+    project["components"][-1]["properties"][EXCLUDE_FROM_SIMULATION] = True
+    islands = ControllerIslands(project, targets)
+    for board in (first, second):
+        result = islands.project_for(board["id"])
+        assert [part["id"] for part in result["components"]] == [board["id"]]
+        assert not result["wires"]
+    assert len(project["wires"]) == 2
 
 
 def test_two_real_controller_images_from_canvas_menu_run_together(qtbot, tmp_path, monkeypatch):

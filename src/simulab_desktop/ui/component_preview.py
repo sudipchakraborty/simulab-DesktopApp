@@ -1,4 +1,4 @@
-"""@brief Modeless detail window for a selected schematic or catalog component."""
+"""@brief Modeless view of the selected library component's schematic appearance."""
 
 from copy import deepcopy
 
@@ -46,7 +46,7 @@ class ComponentPreviewWindow(QDialog):
         self.name.setObjectName("component-preview-name")
         self.name.setTextFormat(Qt.TextFormat.PlainText)
         self.name.setWordWrap(True)
-        self.image = ComponentSymbolView(self)
+        self.image = ComponentSymbolView(self, schematic_presentation=True)
         self.image.setObjectName("component-preview-image")
         self.image.setMinimumSize(210, 165)
         self.image.setFocusPolicy(Qt.FocusPolicy.NoFocus)

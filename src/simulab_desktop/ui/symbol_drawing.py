@@ -20,6 +20,7 @@ from .editor_grid import EditorGridControls, EditorGridSettings, LengthSpinBox
 from .editor_icons import set_editor_icon
 from .symbol_drawing_view import SymbolDrawingView
 from .theme import canvas_colors
+from .value_entry import bind_enter_commit
 
 
 _TOOLS = (
@@ -385,6 +386,7 @@ class SymbolDrawingDialog(QDialog):
         self.text.setObjectName("symbolShapeText")
         self.text.setMaxLength(SYMBOL_TEXT_MAX_LENGTH)
         self.text.editingFinished.connect(self._update_text)
+        bind_enter_commit(self.text, self._update_text)
         form.addRow("Text", self.text)
         self.text_label = form.labelForField(self.text)
 
@@ -421,6 +423,7 @@ class SymbolDrawingDialog(QDialog):
                               step_mm=step / SYMBOL_UNITS_PER_MM)
         field.setObjectName(name)
         field.setKeyboardTracking(False)
+        bind_enter_commit(field)
         return field
 
     def _update_display_units(self, unit):

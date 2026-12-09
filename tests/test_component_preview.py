@@ -1,13 +1,13 @@
 """Exercise preview from real canvas and library selections."""
 
-from PySide6.QtCore import QPoint, QPointF, QRect, QSize, Qt
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QApplication, QDialog, QGraphicsView, QLabel
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtWidgets import QApplication, QDialog, QGraphicsView, QLabel, QWidget
 
 from simulab_desktop.core.registry import create_registry
 from simulab_desktop.core.sheets import project_sheets
-from simulab_desktop.ui.canvas import ComponentItem
-from simulab_desktop.ui.component_preview import preview_position
+from simulab_desktop.ui.canvas import CircuitScene, ComponentItem
+from simulab_desktop.ui.component_preview import ComponentPreviewWindow, preview_position
 from simulab_desktop.ui.main_window import MainWindow
 from simulab_desktop.ui.theme import canvas_colors
 
@@ -32,7 +32,7 @@ def _symbol(dialog):
     return next(item for item in _image(dialog).scene().items() if isinstance(item, ComponentItem))
 
 
-def test_canvas_preview_tracks_edits_and_reopens_on_repeat_click(qtbot, tmp_path):
+def test_canvas_selection_opens_properties_without_a_floating_preview(qtbot, tmp_path):
     window = _show(qtbot, tmp_path)
     for kind, x in [("lcd1602", 180), ("resistor-470", 600)]:
         window.place_component(kind, x, 240)
@@ -50,35 +50,20 @@ def test_canvas_preview_tracks_edits_and_reopens_on_repeat_click(qtbot, tmp_path
     window.activateWindow()
     window.view.setFocus()
     qtbot.waitUntil(lambda: QApplication.activeWindow() is window and window.view.hasFocus())
-    click_position = click_lcd()
+    click_lcd()
     preview = _preview(window)
-    assert preview is not None and preview.isVisible() and not preview.isModal()
-    assert _symbol(preview).component["id"] == lcd
-    _assert_preview_beside(preview, click_position)
+    assert preview is not None and not preview.isVisible()
+    assert window.inspector.component["id"] == lcd
     assert window.view.hasFocus()
 
     edited = {**window.scene.parts[lcd].component, "rotation": 90, "properties": {"leadLength": 35}}
     window._edit_component(edited)
-    assert _symbol(preview).rotation() == 90
-    assert _image(preview).sceneRect().contains(_image(preview).scene().itemsBoundingRect())
-
-    preview.close()
+    assert window.scene.parts[lcd].rotation() == 90
     assert not preview.isVisible() and window.scene.selected_components() == [lcd]
-    click_position = click_lcd()
-    assert preview.isVisible() and _symbol(preview).component["id"] == lcd
-    _assert_preview_beside(preview, click_position)
-
-    try:
-        window._set_theme("light")
-        assert _image(preview).backgroundBrush().color() == QColor(canvas_colors()["page"])
-    finally:
-        window._set_theme("dark")
+    click_lcd()
+    assert not preview.isVisible()
     window.scene.select_components([lcd, resistor])
     assert not preview.isVisible()
-    window.scene.select_components([lcd])
-    assert not preview.isVisible()
-    click_lcd()
-    assert preview.isVisible()
     other_sheet = {**project_sheets(window.project)[0], "id": "sheet-2", "name": "Sheet 2"}
     window.commit_project({**window.project, "sheets": [*project_sheets(window.project), other_sheet]})
     window._show_sheet(other_sheet["id"])
@@ -137,6 +122,11 @@ def test_library_single_click_previews_and_blank_canvas_dismisses(qtbot, tmp_pat
     assert preview.findChild(QLabel, "component-preview-name").text() == row.text(0)
     assert not window.project["components"]
     _assert_preview_beside(preview, tree.viewport().mapToGlobal(position))
+    try:
+        window._set_theme("light")
+        assert _image(preview).backgroundBrush().color() == QColor(canvas_colors()["page"])
+    finally:
+        window._set_theme("dark")
     first_position = preview.pos()
     qtbot.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, pos=position + QPoint(-36, 0))
     assert preview.pos() != first_position
@@ -148,3 +138,67 @@ def test_library_single_click_previews_and_blank_canvas_dismisses(qtbot, tmp_pat
     viewport = window.view.viewport()
     qtbot.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=viewport.rect().center())
     assert not preview.isVisible()
+
+
+def _symbol_bounds(item):
+    bounds = item.sceneBoundingRect()
+    for child in item.childItems():
+        if child.isVisible():
+            bounds = bounds.united(child.sceneBoundingRect())
+    return bounds
+
+
+def _rasterize(scene, bounds):
+    size = bounds.size().toSize().expandedTo(QSize(1, 1))
+    image = QImage(size, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    try:
+        scene.render(painter, QRectF(QPointF(), image.rect().size()), bounds)
+    finally:
+        painter.end()
+    return image
+
+
+def test_library_preview_matches_default_canvas_artwork_for_all_catalog_parts(qtbot):
+    class SymbolsOnlyScene(CircuitScene):
+        def drawBackground(self, painter, rect):
+            pass
+
+    registry = create_registry()
+    canvas = SymbolsOnlyScene(registry)
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    preview = ComponentPreviewWindow(parent)
+    for kind, definition in registry.definitions.items():
+        component = registry.create(kind, 0, 0)
+        canvas.set_project({**canvas.project, "components": [component]})
+        placed = canvas.parts[component["id"]]
+        preview.display(component, definition, origin="library", pointer=QPoint())
+        displayed = _symbol(preview)
+        bounds = _symbol_bounds(placed)
+        assert _symbol_bounds(displayed) == bounds, kind
+        assert displayed.scene().sceneRect() == bounds.adjusted(-16, -16, 16, 16), kind
+        area = bounds.adjusted(-2, -2, 2, 2)
+        assert _rasterize(canvas, area) == _rasterize(displayed.scene(), area), kind
+
+
+def test_esp32_library_preview_matches_next_placed_reference(qtbot, tmp_path):
+    window = _show(qtbot, tmp_path)
+    kind = "yd-esp32-s3"
+    window.place_component(kind, 120, 110)
+    window.library.search.setText("ESP32-S3")
+    tree = window.library.tree
+    row = window.library._rows[kind]
+    qtbot.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, pos=tree.visualItemRect(row).center())
+    preview = _preview(window)
+    assert preview.isVisible()
+    preview_properties = dict(_symbol(preview).component["properties"])
+    window.place_component(kind, 570, 110)
+    instance = window.project["components"][-1]
+    assert preview_properties == instance["properties"]
+    displayed = _symbol(preview)
+    placed = window.scene.parts[instance["id"]]
+    preview_legend = displayed.captions["legendOffset"]
+    assert preview_legend.isVisible() and preview_legend.text() == placed.captions["legendOffset"].text() == "U2"
+    assert _symbol_bounds(displayed) == _symbol_bounds(placed).translated(-placed.pos())

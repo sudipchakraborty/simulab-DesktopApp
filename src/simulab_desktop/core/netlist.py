@@ -1,6 +1,7 @@
 """@brief Explicit named-terminal topology and structural ERC; drawing geometry is irrelevant."""
 from __future__ import annotations
 
+from .no_connect import NO_CONNECT_PINS
 from .ports import LOGICAL_CONNECTION_KINDS, PORT_PIN, named_port_groups
 from .registry import ComponentRegistry
 
@@ -85,7 +86,9 @@ def validate_circuit(project: dict, registry: ComponentRegistry) -> list[dict]:
             endpoint = members[0]
             component = components[endpoint["componentId"]]
             kind = registry.get(component["kind"]).get("engineKind", component["kind"])
-            if kind not in ("uno", "nano", "mega2560", "yd-esp32-s3") and not next(iter(types)).startswith("virtual-"):
+            if (kind not in ("uno", "nano", "mega2560", "yd-esp32-s3")
+                    and not next(iter(types)).startswith("virtual-")
+                    and endpoint["pinId"] not in component.get(NO_CONNECT_PINS, ())):
                 issues.append({"severity": "warning", "message": f"{component['label']}.{endpoint['pinId']} is unconnected."})
         if "power" in types and "ground" in types:
             issues.append({"severity": "error", "message": f"{net['id']}: direct power-to-ground short."})

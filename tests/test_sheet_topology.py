@@ -66,6 +66,24 @@ def test_legacy_workspace_and_sheet_roundtrip(registry):
         serialize_document(workspace, registry)
 
 
+def test_page_setup_and_title_block_roundtrip(registry):
+    workspace = new_workspace(registry)
+    sheet = {
+        "id": "sheet-1", "name": "Control", "width": 4752, "height": 3360,
+        "paperSize": "A4", "orientation": "landscape", "showTitleBlock": False,
+        "titleBlock": {
+            "project": "Pump controls", "title": "Logic", "author": "M. Patel",
+            "date": "2026-12-08", "revision": "A", "number": "SCH-001",
+            "organization": "Controls",
+        },
+    }
+    workspace["circuit"]["sheets"] = [sheet]
+    assert parse_document(serialize_document(workspace, registry), registry) == workspace
+    sheet["showTitleBlock"] = "False"
+    with pytest.raises(ValueError, match="title block visibility"):
+        serialize_document(workspace, registry)
+
+
 def test_cross_sheet_wires_rejected_and_split_stays_on_its_sheet(registry):
     project = new_workspace(registry)["circuit"]
     project["sheets"] = _sheets()

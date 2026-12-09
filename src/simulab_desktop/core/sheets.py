@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
+
 DEFAULT_SHEET_ID = "sheet-1"
 DEFAULT_SHEET_WIDTH = 1200
 DEFAULT_SHEET_HEIGHT = 800
@@ -9,6 +11,18 @@ MIN_SHEET_SIZE = 100
 MAX_SHEET_SIZE = 10_000
 MAX_SHEETS = 64
 MAX_SHEET_NAME_LENGTH = 100
+PAPER_SIZES_MM = {"A5": (148, 210), "A4": (210, 297), "A3": (297, 420), "A2": (420, 594)}
+CUSTOM_PAPER_SIZE = "Custom"
+SHEET_ORIENTATIONS = ("landscape", "portrait")
+TITLE_BLOCK_FIELDS = {
+    "project": ("Project name", 160),
+    "title": ("Drawing title", 160),
+    "number": ("Drawing no.", 32),
+    "author": ("Author", 160),
+    "organization": ("Organization", 160),
+    "date": ("Date", 24),
+    "revision": ("Revision", 32),
+}
 
 
 def project_sheets(project: dict) -> list[dict]:
@@ -19,7 +33,7 @@ def project_sheets(project: dict) -> list[dict]:
     """
     sheets = project.get("sheets")
     if sheets:
-        return [dict(sheet) for sheet in sheets]
+        return deepcopy(sheets)
     return [{"id": DEFAULT_SHEET_ID, "name": "Sheet 1",
              "width": DEFAULT_SHEET_WIDTH, "height": DEFAULT_SHEET_HEIGHT}]
 

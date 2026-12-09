@@ -9,35 +9,41 @@ import json
 from pathlib import Path
 import threading
 
-from PySide6.QtCore import QByteArray, QPointF, Qt, QThreadPool, QTimer
+from PySide6.QtCore import QByteArray, QPoint, QPointF, Qt, QThreadPool, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
-from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QDockWidget, QFileDialog, QFormLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QToolBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QDockWidget, QFileDialog, QFormLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QStackedWidget, QToolBar, QVBoxLayout, QWidget
 
 from .. import __version__
 from ..components import ComponentLibrary
 from ..core import editing
 from ..core.controller_islands import ControllerIslands
+from ..core.differential_pairs import DIFFERENTIAL_PAIR_COMMAND, place_differential_pair
 from ..core.documents import load_document, new_workspace, parse_project, save_document, serialize_document
 from ..core.history import History
+from ..core.local_files import write_atomic_text
 from ..core.netlist import build_nets, validate_circuit
 from ..core.bench import GENERATOR_KIND, PATTERN_KIND, SCOPE_KIND, WATTMETER_KIND, scope_lab
 from ..core.oscilloscope import wired_scope_probes
 from ..core.physics_parameters import ILLUMINANCE_PROPERTY, PHOTORESISTOR_KIND
-from ..core.ports import PORT_KINDS, implicit_rail_voltage
+from ..core.ports import NET_LABEL_KIND, PORT_KINDS, PORT_PIN, implicit_rail_voltage
 from ..core.recent_files import RecentFiles
 from ..core.schematic_geometry import DEFAULT_WIRE_ROUTING, WIRE_ROUTING_STYLES, strip_schematic_geometry
 from ..core.sheets import DEFAULT_SHEET_HEIGHT, DEFAULT_SHEET_WIDTH, MAX_SHEETS, project_sheets
+from ..core.simulation_exclusion import is_excluded_from_simulation, simulation_circuit
 from ..core.variants import MOMENTARY_SWITCH
 from ..paths import data_directory, resource_path
 from ..footprints.catalog import catalog_footprint_for
 from ..pcb.footprint_assignments import ComponentFootprintAssignments
+from ..pcb.simulation_links import SimulationPcbLinks
 from ..services.dc_preview import DcPreview
 from ..services.controller_runtime import ControllerImage, ControllerRuntimeGroup
 from ..services.runtime import RuntimeProcess
 from ..services.tasks import BackgroundTask
 from .canvas import BOARDS, CircuitScene, CircuitView
 from .component_preview import ComponentPreviewWindow
-from .component_shortcuts import ComponentShortcuts
+from .component_shortcuts import component_categories
+from .connection_tools import ConnectionTools, add_sheet_connector_menu
+from .differential_pair_prompt import prompt_differential_pair
 from .dock_edges import DockEdgeControls
 from .editor import CodePanel
 from .editor_menu import EditorMenu
@@ -45,7 +51,9 @@ from .editor_preferences import CanvasCrosshair, editor_preferences
 from .editor_workspace import CodeEditorWindow
 from .oscilloscope import Oscilloscope
 from .panels import InspectorPanel, InstrumentPanel, LibraryPanel, OutputPanel
-from .sheet_controls import SheetSettings, SheetTabs
+from .port_symbols import port_layout
+from .quick_parts import QUICK_PART_GROUPS, WIRING_ACTIONS, QuickPartsPalette
+from .sheet_controls import SheetProperties, SheetSettings, SheetTabs
 from .support_dialog import SupportDialog
 from .theme import THEME_LABELS, apply_theme, saved_theme
 
@@ -75,6 +83,7 @@ class MainWindow(QMainWindow):
         self.registry = registry
         self.data_dir = data_directory(data_dir)
         self.recent_files = RecentFiles(self.data_dir / "recent-files.json")
+        self._pcb_links = SimulationPcbLinks(self.data_dir / "pcb-links")
         self.component_library = ComponentLibrary(self.data_dir / "components", registry)
         self.footprint_assignments = ComponentFootprintAssignments(self.data_dir / "footprint-assignments")
         component_notices = self.component_library.load()
@@ -143,7 +152,10 @@ class MainWindow(QMainWindow):
             recovery = self.data_dir / "recovery.simulab.json"
             if recovery.is_file():
                 try:
-                    self._set_document(load_document(recovery, registry), dirty=True)
+                    recovered = load_document(recovery, registry)
+                    self._set_document(recovered, dirty=True)
+                    revision = hashlib.sha256(serialize_document(recovered, registry).encode("utf-8")).hexdigest()
+                    self._restore_pcb_link(recovery, revision=revision)
                     self._notice("Recovered the last native workspace. Save it to a project file when ready.")
                 except (ValueError, OSError) as error:
                     self.output.append(f"Recovery could not be loaded: {error}")
@@ -161,6 +173,16 @@ class MainWindow(QMainWindow):
         self._canvas_crosshair = CanvasCrosshair(self.view.viewport(), self.editor_preferences)
         self.view.setObjectName("HardwareCanvas")
         self.component_preview = ComponentPreviewWindow(self)
+        available_parts = self.registry.definitions
+        groups = tuple((heading, tuple(entry for entry in entries if entry[0] in available_parts or entry[0] in WIRING_ACTIONS))
+                       for heading, entries in QUICK_PART_GROUPS)
+        quick_artwork = {kind: available_parts[kind].get("symbol", {}).get("artwork", ())
+                         for _, entries in groups for kind, _, _ in entries if kind in available_parts}
+        self.quick_parts = QuickPartsPalette(groups, self, artwork=quick_artwork)
+        self.quick_parts.place_requested.connect(self._begin_component_placement)
+        self.quick_parts.cancel_requested.connect(self.view.cancel_pending_interaction)
+        self._quick_parts_positioned = False
+        self._differential_pair_prefix = None
         self.view.component_picked.connect(self._preview_canvas_pick)
         canvas_panel = QWidget()
         canvas_layout = QVBoxLayout(canvas_panel)
@@ -170,7 +192,9 @@ class MainWindow(QMainWindow):
         self.sheet_controls = SheetTabs(canvas_panel)
         self.sheet_controls.sheet_selected.connect(self._show_sheet)
         self.sheet_controls.add_requested.connect(self._add_sheet)
-        self.sheet_controls.settings_requested.connect(self._edit_sheet)
+        self.sheet_controls.rename_requested.connect(self._rename_sheet)
+        self.sheet_controls.delete_requested.connect(self._delete_sheet)
+        self.sheet_controls.move_requested.connect(self._move_sheet)
         canvas_layout.addWidget(self.sheet_controls)
         self.simulation_toolbar = QToolBar("Simulation controls", canvas_panel)
         self.simulation_toolbar.setObjectName("simulation-toolbar")
@@ -192,12 +216,17 @@ class MainWindow(QMainWindow):
         self.library.preview_cleared.connect(lambda: self.component_preview.clear("library"))
         self.inspector = InspectorPanel(self.registry)
         self.inspector.component_edited.connect(self._edit_component)
+        self.sheet_properties = SheetProperties()
+        self.sheet_properties.sheet_edited.connect(self._apply_sheet_edit)
+        self.properties_stack = QStackedWidget()
+        self.properties_stack.addWidget(self.sheet_properties)
+        self.properties_stack.addWidget(self.inspector)
         self.code_window = CodeEditorWindow(self.code, self)
         self.output = OutputPanel()
         self.instruments = InstrumentPanel(registry=self.registry)
         self.instruments.action_requested.connect(self._instrument_action)
         self.docks = {}
-        for key, title, widget, area in [("library", "Components", self.library, Qt.DockWidgetArea.LeftDockWidgetArea), ("inspector", "Properties", self.inspector, Qt.DockWidgetArea.RightDockWidgetArea), ("output", "Output", self.output, Qt.DockWidgetArea.BottomDockWidgetArea), ("instruments", "Wired instruments", self.instruments, Qt.DockWidgetArea.BottomDockWidgetArea)]:
+        for key, title, widget, area in [("library", "Components", self.library, Qt.DockWidgetArea.LeftDockWidgetArea), ("inspector", "Properties", self.properties_stack, Qt.DockWidgetArea.RightDockWidgetArea), ("output", "Output", self.output, Qt.DockWidgetArea.BottomDockWidgetArea), ("instruments", "Wired instruments", self.instruments, Qt.DockWidgetArea.BottomDockWidgetArea)]:
             dock = QDockWidget(title, self)
             dock.setObjectName("dock-" + key)
             dock.setWidget(widget)
@@ -216,6 +245,7 @@ class MainWindow(QMainWindow):
         self.scene.project_edited.connect(self.commit_project)
         self.scene.selection_changed.connect(self._selection_changed)
         self.scene.request_place.connect(self.place_component)
+        self.scene.matching_ports_requested.connect(self._show_matching_ports)
         self.scene.command_requested.connect(self._canvas_command)
         self.scene.caption_moved.connect(self._move_caption)
         self.scene.keypad_toggled.connect(self._toggle_keypad)
@@ -280,6 +310,11 @@ class MainWindow(QMainWindow):
         workspace_menu = self.menuBar().addMenu("&Workspace")
         workspace_menu.addAction(self._action("New sheet…", self._add_sheet))
         workspace_menu.addAction(self._action("Sheet settings…", self._edit_sheet))
+        add_sheet_connector_menu(workspace_menu, self._begin_component_placement)
+        self.wiring_menu = ConnectionTools(workspace_menu)
+        self.wiring_menu.place_requested.connect(self._begin_component_placement)
+        self._refresh_wiring_menu()
+        workspace_menu.addMenu(self.wiring_menu)
         workspace_menu.addSeparator()
         for title, callback in (
             ("Export circuit JSON…", self.export_circuit),
@@ -322,6 +357,13 @@ class MainWindow(QMainWindow):
         self.code_action.setCheckable(True)
         self.code_window.visibilityChanged.connect(self.code_action.setChecked)
         view_menu.addAction(self.code_action)
+        self.quick_parts_action = self._action("Schematic Tools", self._toggle_quick_parts)
+        self.quick_parts_action.setObjectName("quick-parts-action")
+        self.quick_parts_action.setCheckable(True)
+        self.quick_parts.visibility_changed.connect(self.quick_parts_action.setChecked)
+        view_menu.addAction(self.quick_parts_action)
+        wiring_separator = self.wiring_menu.insertSeparator(self.wiring_menu.actions()[0])
+        self.wiring_menu.insertAction(wiring_separator, self.quick_parts_action)
         for dock in self.docks.values():
             view_menu.addAction(dock.toggleViewAction())
         view_menu.addAction(self._action("Restore panels", self._restore_panels))
@@ -393,14 +435,15 @@ class MainWindow(QMainWindow):
             action.setChecked(mode == self._speed_mode)
             speed_group.addAction(action)
             speed_menu.addAction(action)
+        update_pcb = self._action("Update PCB", self._update_pcb_from_simulation)
+        update_pcb.setObjectName("updatePcbFromSimulation")
+        update_pcb.setStatusTip("Open the PCB and synchronize it with the current schematic.")
+        self.menuBar().addAction(update_pcb)
         support_menu = self.menuBar().addMenu("Su&pport")
         support_menu.addAction(self._action("Submit support report…", self._show_support))
         help_menu = self.menuBar().addMenu("&Help")
         help_menu.addAction(self._action("Controls and model limits", self._show_help))
         help_menu.addAction(self._action("About SimuLab Desktop", lambda: QMessageBox.about(self, "SimuLab Desktop", f"SimuLab Desktop {__version__}\nNative Python/Qt circuit studio.\nReal AVR8js and official Espressif WASM in an isolated Node process.\nAll workspaces are local.")))
-
-        self.component_shortcuts = ComponentShortcuts(self.registry, self.menuBar())
-        self.component_shortcuts.place_requested.connect(self._begin_component_placement)
 
     def _build_simulation_controls(self):
         self.build_action = self._action("Build", lambda: self.build_code(False))
@@ -434,6 +477,20 @@ class MainWindow(QMainWindow):
         except (ValueError, TypeError, AttributeError):
             pass
         self.code_window.setVisible(self._settings.get("codeVisible", True) is not False)
+        quick_geometry = self._settings.get("quickPartsGeometry")
+        if isinstance(quick_geometry, str):
+            self._quick_parts_positioned = self.quick_parts.restoreGeometry(
+                QByteArray.fromBase64(quick_geometry.encode("ascii", errors="ignore")),
+            )
+        if self._settings.get("quickPartsVisible") is True:
+            self._toggle_quick_parts(True)
+
+    def _toggle_quick_parts(self, visible):
+        if visible and not self._quick_parts_positioned:
+            bar_corner = self.menuBar().rect().bottomLeft()
+            self.quick_parts.move(self.menuBar().mapToGlobal(bar_corner + QPoint(12, 12)))
+            self._quick_parts_positioned = True
+        self.quick_parts.setVisible(visible)
 
     def _toggle_code_editor(self, show):
         if show:
@@ -449,8 +506,10 @@ class MainWindow(QMainWindow):
     def _notice(self, message):
         self.statusBar().showMessage(message, 15000)
 
-    def _refresh_sheets(self):
-        self.sheet_controls.set_sheets(project_sheets(self.project), self.scene.sheet_id)
+    def _refresh_sheets(self, *, reset_properties=False):
+        sheets = project_sheets(self.project)
+        self.sheet_controls.set_sheets(sheets, self.scene.sheet_id)
+        self.sheet_properties.set_sheet(self._active_sheet(sheets), self.project["name"], reset=reset_properties)
 
     def _show_sheet(self, sheet_id):
         if self.scene.set_sheet(sheet_id):
@@ -472,7 +531,7 @@ class MainWindow(QMainWindow):
             number += 1
         template = {"id": f"sheet-{number}", "name": f"Sheet {number}",
                     "width": DEFAULT_SHEET_WIDTH, "height": DEFAULT_SHEET_HEIGHT}
-        dialog = SheetSettings(template, self, creating=True)
+        dialog = SheetSettings(template, self, creating=True, project_name=self.project["name"])
         if dialog.exec() == QDialog.DialogCode.Accepted:
             sheet = dialog.metadata()
             project = {**self.project, "sheets": [*sheets, sheet]}
@@ -481,17 +540,52 @@ class MainWindow(QMainWindow):
                 self._show_sheet(sheet["id"])
 
     def _edit_sheet(self):
-        sheets = project_sheets(self.project)
-        current = next(sheet for sheet in sheets if sheet["id"] == self.scene.sheet_id)
-        dialog = SheetSettings(current, self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        updated = dialog.metadata()
-        if updated != current:
-            project = {**self.project, "sheets": [updated if sheet["id"] == updated["id"] else sheet for sheet in sheets]}
-            self.commit_project(project)
+        dialog = SheetSettings(self._active_sheet(), self, project_name=self.project["name"])
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._apply_sheet_edit(dialog.metadata())
 
-    def _set_document(self, document, *, dirty, path=None):
+    def _apply_sheet_edit(self, updated):
+        sheets = project_sheets(self.project)
+        for index, sheet in enumerate(sheets):
+            if sheet["id"] == updated["id"] and updated != sheet:
+                sheets[index] = updated
+                self.commit_project({**self.project, "sheets": sheets})
+                return
+
+    def _rename_sheet(self, sheet_id):
+        sheet = next((entry for entry in project_sheets(self.project) if entry["id"] == sheet_id), None)
+        if sheet is None:
+            return
+        name, accepted = QInputDialog.getText(self, "Rename sheet", "Sheet name", text=sheet["name"])
+        if accepted and (name := name.strip()):
+            self._apply_sheet_edit({**sheet, "name": name})
+
+    def _delete_sheet(self, sheet_id):
+        project = self.project
+        updated = editing.remove_sheet(project, sheet_id)
+        if updated is project:
+            return
+        sheets = project_sheets(project)
+        index = next(i for i, sheet in enumerate(sheets) if sheet["id"] == sheet_id)
+        if len(updated["components"]) < len(project["components"]):
+            message = f"Delete “{sheets[index]['name']}” and its components and wires? You can undo this edit."
+            response = QMessageBox.question(self, "Delete sheet", message,
+                                            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                            QMessageBox.StandardButton.No)
+            if response != QMessageBox.StandardButton.Yes:
+                return
+        active = self.scene.sheet_id
+        self.commit_project(updated)
+        if active == sheet_id:
+            remaining = project_sheets(self.project)
+            self._show_sheet(remaining[min(index, len(remaining) - 1)]["id"])
+
+    def _move_sheet(self, sheet_id, offset):
+        updated = editing.move_sheet(self.project, sheet_id, offset)
+        if updated is not self.project:
+            self.commit_project(updated)
+
+    def _set_document(self, document, *, dirty, path=None, discover_existing_pcb=True):
         self.component_preview.clear()
         self.view.cancel_component_placement()
         self.dc_preview.clear()
@@ -508,6 +602,11 @@ class MainWindow(QMainWindow):
         self._refresh_scope_sources()
         self.history.reset(self.project)
         self.file_path = Path(path) if path else None
+        self._pcb_document_id = object()
+        self._linked_pcb = None
+        self._discover_existing_pcb = discover_existing_pcb
+        if self.file_path is not None and discover_existing_pcb:
+            self._restore_pcb_link(self.file_path)
         self.dirty = dirty
         self._updating = True
         self.code.set_files(self.document["files"], self.document["activeFile"])
@@ -515,8 +614,8 @@ class MainWindow(QMainWindow):
         self._updating = False
         self.scene.set_project(self.project)
         self.scene.set_sheet(project_sheets(self.project)[0]["id"])
-        self._refresh_sheets()
-        self.instruments.set_project(self.project)
+        self._refresh_sheets(reset_properties=True)
+        self.instruments.set_project(simulation_circuit(self.project))
         self.scene.clear_projection()
         self.firmware_label.setText("Source: no firmware")
         self.firmware_label.setToolTip("")
@@ -587,7 +686,7 @@ class MainWindow(QMainWindow):
         self._refresh_scope_sources()
         self._loaded_key = None
         self.scene.clear_projection()
-        self.instruments.set_project(self.project)
+        self.instruments.set_project(simulation_circuit(self.project))
         self.state_label.setText("No firmware loaded")
         self.time_label.setText("0.000 s")
         self.firmware_label.setText("Source: no firmware")
@@ -612,23 +711,58 @@ class MainWindow(QMainWindow):
             self._apply_circuit(project, "Circuit changed — load firmware for the updated circuit.")
 
     def _begin_component_placement(self, kind):
+        if kind == DIFFERENTIAL_PAIR_COMMAND:
+            prefix = prompt_differential_pair(self)
+            if prefix is not None:
+                self._differential_pair_prefix = prefix
+                self.view.begin_component_placement(kind)
+                self._notice(f"Click the canvas to place {prefix}_P and {prefix}_N. Esc cancels.")
+            return
+        self._differential_pair_prefix = None
+        if kind in WIRING_ACTIONS:
+            self.view.begin_wiring_action(kind)
+            return
         self.view.begin_component_placement(kind)
         name = self.registry.get(kind)["name"]
         self._notice(f"Click the canvas to place {name}. Esc cancels.")
 
+    def _show_matching_ports(self, sheet_id, identifiers):
+        self._show_sheet(sheet_id)
+        self.scene.select_components(identifiers)
+
     def place_component(self, kind, x=None, y=None):
         """@brief Instantiate a registered part through parameters, including plugins."""
         try:
+            if kind == DIFFERENTIAL_PAIR_COMMAND:
+                prefix = self._differential_pair_prefix
+                self._differential_pair_prefix = None
+                if prefix is not None:
+                    project, identifiers = place_differential_pair(self.project, self.registry, prefix, x, y,
+                                                                  sheet_id=self.scene.sheet_id)
+                    self.commit_project(project)
+                    self.scene.select_components(identifiers)
+                return
             if x is None or isinstance(x, bool):
                 center = self.view.mapToScene(self.view.viewport().rect().center())
                 offset = len(self.scene.parts) % 6 * 30
                 x, y = center.x() - 100 + offset, center.y() - 110 + offset
-            component = self.registry.create(kind, float(x), float(y))
+                attachment = None
+            else:
+                attachment = self.scene.attachment_at(QPointF(float(x), float(y))) if kind == NET_LABEL_KIND else None
+            if attachment is not None:
+                _, _, pin_x, pin_y = port_layout(kind)
+                anchor = (QPointF(*attachment.position) if isinstance(attachment, editing.WirePoint)
+                          else self.scene.pin_position(attachment))
+                x, y = anchor.x() - pin_x, anchor.y() - pin_y
+            component = self._new_schematic_component(kind, float(x), float(y))
             self._assign_to_active_sheet(component)
-            self._assign_designator(component, self.project)
             effective_kind = self.registry.get(kind).get("engineKind", kind)
             had_board = any(self._effective_kind(c) in BOARDS for c in self.project["components"])
-            self.commit_project(editing.add_component(self.project, component, self.registry))
+            project = editing.add_component(self.project, component, self.registry)
+            if attachment is not None:
+                endpoint = {"componentId": component["id"], "pinId": PORT_PIN}
+                project = editing.connect_wire_points(project, endpoint, attachment, self.registry)
+            self.commit_project(project)
             if effective_kind in BOARDS and not had_board:
                 starters = json.loads(resource_path("starters.json").read_text(encoding="utf-8"))
                 starter = starters.get(effective_kind)
@@ -641,10 +775,18 @@ class MainWindow(QMainWindow):
                 self._sync_sources()
                 self._updating = False
             self.scene.select_components([component["id"]])
+            if self.component_preview.isVisible() and (placed := self.scene.parts.get(component["id"])):
+                self._display_library_symbol(placed.component)
             self.view.setFocus()
             self._notice(f"Placed {component['label']}")
         except (ValueError, OSError) as error:
             self._error(str(error))
+
+    def _new_schematic_component(self, kind, x=0.0, y=0.0):
+        """@brief Create a catalogue instance with its default values and next schematic reference."""
+        component = self.registry.create(kind, x, y)
+        self._assign_designator(component, self.project)
+        return component
 
     def _assign_to_active_sheet(self, component):
         if "sheets" in self.project:
@@ -711,28 +853,21 @@ class MainWindow(QMainWindow):
         self.selection_label.setText(f"{len(parts)} parts · {len(wires)} wires")
         selected = next((c for c in self.project["components"] if c["id"] == parts[0]), None) if len(parts) == 1 else None
         self.inspector.set_component(selected, len(parts))
-        if selected is None:
-            self.component_preview.clear(None if parts or wires else "canvas")
-        else:
-            self._show_component_preview(selected, origin="canvas")
+        self.properties_stack.setCurrentWidget(self.inspector if parts or wires else self.sheet_properties)
 
-    def _preview_canvas_pick(self, identifier, pointer):
-        if not identifier:
-            self.component_preview.clear()
-        elif self.scene.selected_components() == [identifier]:
-            part = self.scene.parts[identifier]
-            self._show_component_preview(part.component, origin="canvas", pointer=pointer)
+    def _preview_canvas_pick(self, _identifier, _pointer):
+        self.component_preview.clear("library")
 
     def _preview_library_component(self, kind, pointer):
         if not kind:
             self.component_preview.clear("library")
             return
-        component = self.registry.create(kind)
-        component["id"] = kind
-        self._show_component_preview(component, origin="library", pointer=pointer)
+        self._display_library_symbol(self._new_schematic_component(kind), pointer)
 
-    def _show_component_preview(self, component, *, origin, pointer=None):
-        self.component_preview.display(component, self.registry.get(component["kind"]), origin=origin, pointer=pointer)
+    def _display_library_symbol(self, component, pointer=None):
+        kind = component["kind"]
+        self.component_preview.display({**component, "id": kind}, self.registry.get(kind),
+                                       origin="library", pointer=pointer)
 
     def undo(self):
         if isinstance(QApplication.focusWidget(), QPlainTextEdit) and QApplication.focusWidget() in self.code.editors.values():
@@ -757,9 +892,16 @@ class MainWindow(QMainWindow):
         prior_sheet = self._active_sheet_size()
         before = self._circuit_content(self.project)
         after = self._circuit_content(project)
+        design_changed = after != before
+        before = simulation_circuit(before)
+        after = simulation_circuit(after)
         circuit_changed = after != before
+        flags_changed = ({part["id"]: part["noConnectPins"] for part in self.project["components"] if part.get("noConnectPins")}
+                         != {part["id"]: part["noConnectPins"] for part in project["components"] if part.get("noConnectPins")})
         live_illuminance = circuit_changed and self._apply_live_illuminance(before, after)
         self.document["circuit"] = project
+        if self._held_buttons:
+            self._held_buttons.intersection_update(part["id"] for part in after["components"])
         if live_illuminance and self.runtime_owner == "code" and self._loaded_key is not None:
             self._loaded_key = self._source_key()
         if circuit_changed and not live_illuminance:
@@ -772,8 +914,9 @@ class MainWindow(QMainWindow):
             self.view.cancel_component_placement()
             self.view.fit_sheet()
         self.dirty = True
-        if circuit_changed and not live_illuminance:
+        if flags_changed or (design_changed and not live_illuminance):
             self.check_circuit(silent=True)
+        if circuit_changed and not live_illuminance:
             self._refresh_dc_preview()
         self._title()
         self.autosave_timer.start()
@@ -799,8 +942,12 @@ class MainWindow(QMainWindow):
         identifier, illuminance = edits[0]
         return self._live_device(identifier, {ILLUMINANCE_PROPERTY: illuminance})
 
+    def _active_sheet(self, sheets=None):
+        sheets = project_sheets(self.project) if sheets is None else sheets
+        return next(entry for entry in sheets if entry["id"] == self.scene.sheet_id)
+
     def _active_sheet_size(self):
-        sheet = next(entry for entry in project_sheets(self.project) if entry["id"] == self.scene.sheet_id)
+        sheet = self._active_sheet()
         return sheet["id"], sheet["width"], sheet["height"]
 
     def _canvas_command(self, command):
@@ -862,7 +1009,7 @@ class MainWindow(QMainWindow):
     def _toggle_keypad(self, identifier, key):
         """@brief Toggle a matrix contact without interrupting an active firmware session."""
         item = self.scene.parts.get(identifier)
-        if not item or item.component["kind"] != "keypad-4x4":
+        if not item or item.component["kind"] != "keypad-4x4" or is_excluded_from_simulation(item.component):
             return
         values = item.state.get("values", {})
         keys = values.get("keys", item.component["properties"].get("keys", ""))
@@ -877,7 +1024,7 @@ class MainWindow(QMainWindow):
 
     def _toggle_device(self, identifier, pressed):
         component = next((c for c in self.project["components"] if c["id"] == identifier), None)
-        if not component:
+        if not component or is_excluded_from_simulation(component):
             return
         loaded = self._live_device(identifier, {"pressed": pressed})
         if not loaded and component["kind"] == MOMENTARY_SWITCH and self._has_standalone_supply():
@@ -907,8 +1054,14 @@ class MainWindow(QMainWindow):
             return True
         return False
 
+    def _simulation_components(self):
+        return [part for part in self.project["components"] if not is_excluded_from_simulation(part)]
+
+    def _simulation_excludes(self, identifier):
+        return any(part["id"] == identifier and is_excluded_from_simulation(part) for part in self.project["components"])
+
     def _has_standalone_supply(self):
-        parts = self.project["components"]
+        parts = self._simulation_components()
         return (any(part["kind"] == "dc-supply" or (implicit_rail_voltage(part) or 0) > 0 for part in parts)
                 and not any(self._effective_kind(part) in BOARDS for part in parts))
 
@@ -945,6 +1098,9 @@ class MainWindow(QMainWindow):
         self._error(message)
 
     def _open_instrument(self, identifier):
+        if self._simulation_excludes(identifier):
+            self._notice("This instrument is excluded from simulation.")
+            return
         self.docks["instruments"].show()
         self.docks["instruments"].raise_()
         self.instruments.select_instrument(identifier)
@@ -964,7 +1120,7 @@ class MainWindow(QMainWindow):
         scope.activateWindow()
 
     def _scope_part(self):
-        scopes = [part for part in self.project["components"] if part["kind"] == SCOPE_KIND]
+        scopes = [part for part in self._simulation_components() if part["kind"] == SCOPE_KIND]
         selected = {item.component["id"] for item in self.scene.selectedItems() if hasattr(item, "component")}
         return next((part for part in scopes if part["id"] in selected), scopes[0] if scopes else None)
 
@@ -989,7 +1145,7 @@ class MainWindow(QMainWindow):
             self.runtime.send("snapshot")
 
     def _has_bench(self):
-        return bool(self.project["components"]) and not self._controller_targets()
+        return bool(self._simulation_components()) and not self._controller_targets()
 
     def _start_bench(self):
         if self.runtime_owner == "bench" and self.runtime_state not in {"error", "unloaded", "loading", "running"}:
@@ -1042,7 +1198,9 @@ class MainWindow(QMainWindow):
             self.runtime.send("scope-probes", revision=revision, probes=probes)
 
     def _instrument_action(self, identifier, action, text):
-        if self.runtime_owner == "controllers":
+        if self._simulation_excludes(identifier):
+            self._notice("This instrument is excluded from simulation.")
+        elif self.runtime_owner == "controllers":
             if not self.controller_runtime.send_to_component("instrument", identifier, action=action, text=text):
                 self._notice("Connect the instrument to a controller with loaded firmware.")
         elif self.runtime_owner:
@@ -1102,7 +1260,7 @@ class MainWindow(QMainWindow):
             self._error(str(error))
             return False
         copy = example or as_copy
-        self._set_document(document, dirty=copy, path=None if copy else path)
+        self._set_document(document, dirty=copy, path=None if copy else path, discover_existing_pcb=not copy)
         if example:
             self._notice("Example circuit opened. Use Save to create your copy.")
         elif as_copy:
@@ -1137,8 +1295,15 @@ class MainWindow(QMainWindow):
     def save_to(self, path):
         """@brief Save a validated portable document atomically and update native ownership."""
         self._sync_sources()
-        save_document(Path(path), self.document, self.registry)
-        self.file_path = Path(path)
+        path = Path(path)
+        save_document(path, self.document, self.registry)
+        if self.file_path is not None and self.file_path.resolve() != path.resolve():
+            self._pcb_document_id = object()
+            self._linked_pcb = None
+            self._discover_existing_pcb = False
+        self.file_path = path
+        if self._linked_pcb is not None or not self._discover_existing_pcb:
+            self._remember_pcb_path(path, self._linked_pcb)
         self.dirty = False
         self._record_recent_file(self.file_path)
         self._title()
@@ -1182,7 +1347,14 @@ class MainWindow(QMainWindow):
             return
         try:
             self._sync_sources()
-            save_document(self.data_dir / "recovery.simulab.json", self.document, self.registry)
+            recovery = self.data_dir / "recovery.simulab.json"
+            data = serialize_document(self.document, self.registry)
+            write_atomic_text(recovery, data)
+            if self._linked_pcb is not None or not self._discover_existing_pcb:
+                revision = hashlib.sha256(data.encode("utf-8")).hexdigest()
+                self._pcb_links.record(recovery, self._linked_pcb, revision=revision)
+            else:
+                self._pcb_links.forget(recovery)
         except (ValueError, OSError) as error:
             self.output.append(f"Autosave: {error}")
 
@@ -1194,7 +1366,7 @@ class MainWindow(QMainWindow):
 
     def _controller_targets(self):
         targets = {}
-        for component in self.project["components"]:
+        for component in self._simulation_components():
             target = TARGETS.get(self._effective_kind(component))
             if target:
                 targets[component["id"]] = target
@@ -1212,7 +1384,8 @@ class MainWindow(QMainWindow):
 
     def _source_key(self):
         self._sync_sources()
-        data = {"board": self.document["board"], "files": self.document["files"], "circuit": self._circuit_content(self.project)}
+        data = {"board": self.document["board"], "files": self.document["files"],
+                "circuit": simulation_circuit(self._circuit_content(self.project))}
         return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
     @staticmethod
@@ -1222,6 +1395,7 @@ class MainWindow(QMainWindow):
         strip_schematic_geometry(content)
         for part in content["components"]:
             part["rotation"] = 0
+            part.pop("sheetId", None)
         # Wire color is portable artwork and does not affect firmware identity.
         for wire in content["wires"]:
             wire.pop("color", None)
@@ -1261,9 +1435,11 @@ class MainWindow(QMainWindow):
         if identifier is None:
             if len(targets) != 1:
                 raise ValueError("Right-click each controller to assign its own firmware." if targets else
-                                 "Place a supported controller before loading firmware.")
+                                 "Include a supported controller in the simulation before loading firmware.")
             identifier = next(iter(targets))
         if identifier not in targets:
+            if self._simulation_excludes(identifier):
+                raise ValueError("This controller is excluded from simulation.")
             raise ValueError("Select a supported controller on the canvas.")
         return identifier, targets
 
@@ -1282,7 +1458,7 @@ class MainWindow(QMainWindow):
         if self.runtime_owner != "controllers":
             self.runtime.invalidate()
             self.scene.clear_projection()
-            self.instruments.set_project(self.project)
+            self.instruments.set_project(simulation_circuit(self.project))
         self.runtime_owner = "controllers"
         self._loaded_key = None
         self.controller_runtime.remember(identifier, image)
@@ -1581,8 +1757,9 @@ class MainWindow(QMainWindow):
         self._task(compile_current, self._compiled, progress=self._build_progress, error=lambda message: self._build_failed(message, generation))
 
     def run_code(self):
-        if not self.project["components"]:
-            self._notice("Place components on the canvas before running a circuit.")
+        if not self._simulation_components():
+            self._notice("Include at least one component in the simulation before running the circuit."
+                         if self.project["components"] else "Place components on the canvas before running a circuit.")
             return
         if self._has_bench():
             self._start_bench()
@@ -1727,10 +1904,13 @@ class MainWindow(QMainWindow):
             try:
                 self.registry.load_plugins([path])
                 self.library.refresh()
-                self.component_shortcuts.refresh()
+                self._refresh_wiring_menu()
                 self._notice(f"Component plugin loaded: {Path(path).name}")
             except (ValueError, OSError) as error:
                 self._error(str(error))
+
+    def _refresh_wiring_menu(self):
+        self.wiring_menu.set_components(component_categories(self.registry).get("Connection", ()))
 
     def _selected_component_kind(self) -> str | None:
         selected = self.scene.selected_components()
@@ -1746,8 +1926,10 @@ class MainWindow(QMainWindow):
             workspace = PcbWorkspace(
                 self.registry, circuit_provider=lambda: self.project,
                 directory=self.data_dir / "pcb", footprint_directory=self.data_dir / "footprints",
-                default_bindings=self.footprint_assignments.bindings, parent=self,
+                default_bindings=self.footprint_assignments.bindings,
+                simulation_source=lambda: (self._pcb_document_id, self.file_path), parent=self,
             )
+            workspace.simulation_synced.connect(self._record_pcb_sync)
             workspace.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
             workspace.destroyed.connect(self._clear_pcb_workspace)
             self._pcb_workspace = workspace
@@ -1764,6 +1946,41 @@ class MainWindow(QMainWindow):
         """@brief Open PCB Design and use the one-click local generation command."""
         self._open_pcb_workspace()
         self._pcb_workspace.create_from_simulation()
+
+    def _update_pcb_from_simulation(self) -> None:
+        """@brief Open the active schematic's PCB and synchronize the current schematic snapshot."""
+        self._open_pcb_workspace()
+        if self._linked_pcb is None and self.file_path is not None and self._discover_existing_pcb:
+            self._restore_pcb_link(self.file_path)
+        self._pcb_workspace.update_or_create_from_simulation(self._linked_pcb,
+                                                             discover_existing=self._discover_existing_pcb)
+
+    def _record_pcb_sync(self, source, manifest: Path) -> None:
+        document_id, source_path = source
+        current = document_id is self._pcb_document_id
+        if current:
+            self._linked_pcb = manifest
+            source_path = self.file_path
+        if source_path is not None:
+            self._remember_pcb_path(source_path, manifest)
+        if current:
+            self._autosave()
+
+    def _remember_pcb_path(self, source: Path, manifest: Path | None) -> None:
+        try:
+            self._pcb_links.record(source, manifest)
+        except (OSError, ValueError) as error:
+            self.output.append(f"Could not remember the PCB for {source.name}. {error}")
+
+    def _restore_pcb_link(self, source: Path, *, revision: str | None = None) -> None:
+        try:
+            link = self._pcb_links.get(source, revision=revision)
+        except (OSError, ValueError) as error:
+            self.output.append(f"Could not read the PCB link for {source.name}. {error}")
+            return
+        if link is not None:
+            self._linked_pcb = link.manifest
+            self._discover_existing_pcb = link.manifest is not None
 
     def _open_component_workspace(self) -> None:
         """@brief Open or restore the model development workspace."""
@@ -1791,7 +2008,7 @@ class MainWindow(QMainWindow):
 
     def _on_component_design_saved(self, kind: str) -> None:
         self.library.refresh()
-        self.component_shortcuts.refresh()
+        self._refresh_wiring_menu()
         if self._component_workspace is not None:
             self._component_workspace.footprint_pane.set_components(self._physical_component_definitions())
         if any(component["kind"] == kind for component in self.project["components"]):
@@ -1856,7 +2073,24 @@ class MainWindow(QMainWindow):
         SupportDialog(self.data_dir / "support-reports", __version__, self).exec()
 
     def _show_help(self):
-        QMessageBox.information(self, "Controls and model limits", "Place parts from Components. Click a pin, then another pin or a wire to connect them. Drag from a wire to a pin or wire to branch. Right-click a wire for Add junction here and Start branch here. Double-click a wire to add a junction. Drag a rectangle for group selection. Wheel zooms, and right-button, Space or middle-button drag pans. Right-click opens the canvas menu.\n\nUse the tabs below Hardware to switch sheets. Sheet settings changes the name and dimensions. Input, Output and Bidirectional ports with an identical Net name share an electrical connection across the workspace. Wire each port to a local component pin.\n\nBuild/Run code compiles your current source. Reference and manual images load explicitly from Simulation or the controller context menu. Wire Serial Monitor RX to D1, TX to D0, and GND for AVR. Use virtual CONSOLE on S3. Debugger uses virtual DEBUG.\n\nReal AVR and official S3 instruction engines run in a local Node process. Device models retain browser limits, including bounded DC, no full SPICE, and limited peripheral and debugger support. See README and docs/ARCHITECTURE.md.")
+        QMessageBox.information(
+            self, "Controls and model limits",
+            "Place parts from Components. Click a pin, then another pin or a wire to connect them. "
+            "Drag a wire segment to reshape it. Drop on a pin or another wire to branch. "
+            "Right-click a wire for Add junction here and Start branch "
+            "here. Double-click a wire to add a junction. Drag a rectangle for group selection. Wheel zooms, and "
+            "right-button, Space or middle-button drag pans. Right-click opens the canvas menu.\n\n"
+            "Use the tabs below Hardware to switch sheets. Click empty canvas to edit paper and title block settings in Properties. "
+            "Use Workspace → Add Sheet Connector. Wire each connector to a local pin and enter the same "
+            "case-sensitive Net name in Properties on matching connectors. Right-click a connector and choose "
+            "Go to Matching Sheet to find its counterpart.\n\n"
+            "Build/Run code compiles your current source. Reference and manual images load explicitly from Simulation "
+            "or the controller context menu. Wire Serial Monitor RX to D1, TX to D0, and GND for AVR. Use virtual "
+            "CONSOLE on S3. Debugger uses virtual DEBUG.\n\n"
+            "Real AVR and official S3 instruction engines run in a local Node process. Device models retain browser "
+            "limits, including bounded DC, no full SPICE, and limited peripheral and debugger support. "
+            "See README and docs/ARCHITECTURE.md.",
+        )
 
     def _error(self, message):
         if not self._closing:
@@ -1907,8 +2141,12 @@ class MainWindow(QMainWindow):
             state=bytes(self.saveState().toBase64()).decode("ascii"),
             codeGeometry=bytes(self.code_window.saveGeometry().toBase64()).decode("ascii"),
             codeVisible=not self.code_window.isHidden(),
+            quickPartsVisible=not self.quick_parts.isHidden(),
         )
+        if self._quick_parts_positioned:
+            self._settings["quickPartsGeometry"] = bytes(self.quick_parts.saveGeometry().toBase64()).decode("ascii")
         self.code_window.hide()
+        self.quick_parts.hide()
         try:
             destination = self.data_dir / "settings.json"
             temporary = destination.with_suffix(".tmp")

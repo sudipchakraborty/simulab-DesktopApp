@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 
 from ..core.support_reports import save_support_report
 from ..services.tasks import BackgroundTask
+from .value_entry import bind_enter_commit
 
 
 class SupportDialog(QDialog):
@@ -33,6 +34,7 @@ class SupportDialog(QDialog):
         self.description = QPlainTextEdit()
         self.description.setObjectName("support-description")
         self.description.setPlaceholderText("Describe the issue and how to reproduce it.")
+        bind_enter_commit(self.subject, self.description.setFocus)
         fields.addRow("Subject", self.subject)
         fields.addRow("Details", self.description)
         layout.addLayout(fields, 2)

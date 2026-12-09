@@ -9,8 +9,10 @@ from uuid import uuid4
 
 from .registry import ComponentRegistry
 from .netlist import endpoint_key, has_endpoint
-from .schematic_geometry import DEFAULT_WIRE_ROUTING, Point, split_wire_route, validate_wire_routing, wire_route_bias
-from .sheets import component_sheet_id
+from .no_connect import NO_CONNECT_PINS, supports_no_connect
+from .schematic_geometry import (DEFAULT_WIRE_ROUTING, Point, common_wire_offset, compact_wire_route, split_wire_route,
+                                 validate_wire_routing, wire_route_bias)
+from .sheets import component_sheet_id, project_sheets
 
 
 def _coordinate(value):
@@ -24,6 +26,13 @@ def _validate(project, registry):
         return project
     from .documents import parse_project
     return parse_project(json.dumps(project, allow_nan=False), registry)
+
+
+def _translate_wire_points(wire: dict, offset: Point) -> None:
+    if offset != (0, 0):
+        for point in wire.get("routingPoints", ()):
+            point["x"] += offset[0]
+            point["y"] += offset[1]
 
 
 def add_component(project: dict, component: dict, registry: ComponentRegistry | None = None) -> dict:
@@ -45,12 +54,81 @@ def delete_components(project: dict, component_ids) -> dict:
     return result
 
 
+def move_sheet(project: dict, sheet_id: str, offset: int) -> dict:
+    """@brief Reorder a sheet without changing component membership.
+    @param project Validated circuit before the change.
+    @param sheet_id Stable ID of the sheet to move.
+    @param offset Signed number of positions to move within the tab order.
+    @return Edited circuit, or the input when the sheet or destination is unavailable.
+    """
+    sheets = project_sheets(project)
+    index = next((i for i, sheet in enumerate(sheets) if sheet["id"] == sheet_id), -1)
+    target = index + offset
+    if index < 0 or not 0 <= target < len(sheets) or not offset:
+        return project
+    old_first = sheets[0]["id"]
+    sheets.insert(target, sheets.pop(index))
+    result = deepcopy(project)
+    result["sheets"] = sheets
+    if sheets[0]["id"] != old_first:
+        for component in result["components"]:
+            component.setdefault("sheetId", old_first)
+    return result
+
+
+def remove_sheet(project: dict, sheet_id: str) -> dict:
+    """@brief Delete one sheet and the components and wires placed on it.
+    @param project Validated circuit before the deletion.
+    @param sheet_id Stable ID of the sheet to remove.
+    @return Edited circuit, or the input when the sheet is absent or is the last sheet.
+    """
+    sheets = project_sheets(project)
+    remaining = [sheet for sheet in sheets if sheet["id"] != sheet_id]
+    if not remaining or len(remaining) == len(sheets):
+        return project
+    components = {part["id"] for part in project["components"] if component_sheet_id(part, project) == sheet_id}
+    result = delete_components(project, components)
+    result["sheets"] = remaining
+    return result
+
+
 def delete_wires(project: dict, wire_ids) -> dict:
     """@brief Remove selected wire IDs without modifying component terminals."""
     identities = {wire_ids} if isinstance(wire_ids, str) else set(wire_ids)
     result = deepcopy(project)
     result["wires"] = [w for w in result["wires"] if w["id"] not in identities]
     return result
+
+
+def _set_no_connect_pins(component: dict, pins) -> None:
+    pins = sorted(pins)
+    if pins:
+        component[NO_CONNECT_PINS] = pins
+    else:
+        component.pop(NO_CONNECT_PINS, None)
+
+
+def toggle_no_connect(project: dict, endpoint: dict, registry: ComponentRegistry) -> dict:
+    """@brief Add or remove a No Connect marker on a physical unwired pin.
+    @param project Current circuit, which is left unchanged.
+    @param endpoint Explicit component and terminal identifiers.
+    @param registry Component definitions used to check terminal eligibility.
+    @return Validated circuit with the updated annotation.
+    """
+    if not isinstance(endpoint, dict):
+        raise ValueError("Choose a physical component pin for No Connect.")
+    identity, pin_id = endpoint.get("componentId"), endpoint.get("pinId")
+    index = next((index for index, part in enumerate(project["components"]) if part["id"] == identity), None)
+    component = project["components"][index] if index is not None else None
+    pin = next((pin for pin in registry.pins(component["kind"]) if pin["id"] == pin_id), None) if component else None
+    if pin is None or not supports_no_connect(component["kind"], pin):
+        raise ValueError("Choose a physical component pin for No Connect.")
+    if any((identity, pin_id) == endpoint_key(wire[side]) for wire in project["wires"] for side in ("from", "to")):
+        raise ValueError("A wired pin cannot have a No Connect marker.")
+    result = deepcopy(project)
+    current = set(component.get(NO_CONNECT_PINS, ()))
+    _set_no_connect_pins(result["components"][index], current ^ {pin_id})
+    return _validate(result, registry)
 
 
 def connect(project: dict, from_endpoint: dict, to_endpoint: dict, registry: ComponentRegistry,
@@ -71,6 +149,11 @@ def connect(project: dict, from_endpoint: dict, to_endpoint: dict, registry: Com
     if routing is not None:
         wire["routing"] = validate_wire_routing(routing)
     result["wires"].append(wire)
+    connected_parts = {a[0], b[0]}
+    for component in result["components"]:
+        if NO_CONNECT_PINS in component and component["id"] in connected_parts:
+            _set_no_connect_pins(component, (pin for pin in component[NO_CONNECT_PINS]
+                                             if (component["id"], pin) not in (a, b)))
     return _validate(result, registry)
 
 
@@ -94,6 +177,7 @@ def clone_components(project: dict, component_ids, dx: float = 30, dy: float = 3
             cloned["id"] = str(uuid4())
             for side in ("from", "to"):
                 cloned[side]["componentId"] = mapping[cloned[side]["componentId"]]
+            _translate_wire_points(cloned, (dx, dy))
             result["wires"].append(cloned)
     if len(result["components"]) > 1000 or len(result["wires"]) > 5000:
         raise ValueError("Cloned selection exceeds component/wire limits")
@@ -101,12 +185,21 @@ def clone_components(project: dict, component_ids, dx: float = 30, dy: float = 3
 
 
 def move_components(project: dict, positions: dict[str, dict]) -> dict:
-    """@brief Set absolute positions for named components; all wire endpoint identities remain unchanged."""
+    """@brief Move named components and translate manual routes whose two terminals move together."""
     result = deepcopy(project)
+    offsets = {}
     for component in result["components"]:
         if component["id"] in positions:
             point = positions[component["id"]]
-            component["position"] = {"x": _coordinate(point["x"]), "y": _coordinate(point["y"])}
+            x, y = _coordinate(point["x"]), _coordinate(point["y"])
+            previous = component["position"]
+            offsets[component["id"]] = (x - previous["x"], y - previous["y"])
+            component["position"] = {"x": x, "y": y}
+    for wire in result["wires"]:
+        if "routingPoints" in wire:
+            first = offsets.get(wire["from"]["componentId"], (0, 0))
+            second = offsets.get(wire["to"]["componentId"], (0, 0))
+            _translate_wire_points(wire, common_wire_offset(first, second))
     return result
 
 
@@ -117,6 +210,28 @@ class WirePoint:
     wire_id: str
     position: Point
     route: tuple[Point, ...] = ()
+
+
+def _store_wire_route(wire: dict, route: tuple[Point, ...]) -> None:
+    wire.pop("routingBias", None)
+    points = compact_wire_route(route)[1:-1]
+    if points:
+        wire["routingPoints"] = [{"x": x, "y": y} for x, y in points]
+    else:
+        wire.pop("routingPoints", None)
+
+
+def set_wire_route(project: dict, wire_id: str, route: tuple[Point, ...], registry: ComponentRegistry) -> dict:
+    """@brief Save one wire's displayed bends without changing either explicit terminal.
+    @param route Ordered polyline from the live start terminal to the live end terminal.
+    @return Validated detached circuit with the new artwork.
+    """
+    result = deepcopy(project)
+    wire = next((wire for wire in result["wires"] if wire["id"] == wire_id), None)
+    if wire is None:
+        raise ValueError("The selected wire no longer exists")
+    _store_wire_route(wire, route)
+    return _validate(result, registry)
 
 
 def _wire_endpoint_side(point: WirePoint) -> str | None:
@@ -154,11 +269,17 @@ def _attach_to_wire(project, point: WirePoint, registry, shared_endpoint=None) -
     if point.route:
         style = original.get("routing", DEFAULT_WIRE_ROUTING)
         for wire, section in ((first, first_route), (second, second_route)):
+            if "routingPoints" in original:
+                _store_wire_route(wire, section)
+                continue
             bias = wire_route_bias(section, style)
             if math.isclose(bias, .5):
                 wire.pop("routingBias", None)
             else:
                 wire["routingBias"] = bias
+    else:
+        first.pop("routingPoints", None)
+        second.pop("routingPoints", None)
     index = project["wires"].index(original)
     project["wires"][index:index + 1] = [first, second]
     return endpoint

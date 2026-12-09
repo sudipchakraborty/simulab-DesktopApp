@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from copy import deepcopy
 import math
 
@@ -13,18 +14,22 @@ from PySide6.QtWidgets import QApplication, QDialog, QGraphicsEllipseItem, QGrap
 
 from ..components.artwork import DEFAULT_SYMBOL_BODY_BOUNDS, normalize_symbol_body
 from ..core import editing
-from ..core.component_captions import component_captions
+from ..core.component_captions import caption_defaults, component_captions
+from ..core.inline_tools import VOLTAGE_PROBE_KIND, format_probe_voltage
 from ..core.native_parts import KEYPAD_KEYS, RESISTOR_PRESETS
-from ..core.ports import PORT_KINDS, port_net_name
-from ..core.schematic_geometry import (DEFAULT_WIRE_ROUTING, DEFAULT_WIRE_WIDTH, lead_length, nearest_wire_point,
-                                       symbol_body_height, symbol_pin_origin, validate_wire_color, validate_wire_routing,
-                                       validate_wire_width, wire_points)
+from ..core.no_connect import NO_CONNECT_PINS
+from ..core.ports import LABELED_PORT_KINDS, PORT_KINDS, port_net_name, port_sheet_links
+from ..core.schematic_geometry import (DEFAULT_WIRE_ROUTING, DEFAULT_WIRE_WIDTH, common_wire_offset, lead_length,
+                                       move_wire_segment, nearest_wire_point, routed_wire_points, symbol_body_height,
+                                       symbol_pin_origin, validate_wire_color, validate_wire_routing, validate_wire_width,
+                                       wire_points)
 from ..core.sheets import component_sheet_id, project_sheets
 from .component_symbols import LATCHING_SWITCHES, paint_schematic, schematic_layout, switch_closed
 from .native_part_symbols import keypad_key_at, paint_native_symbol
 from .led_symbol_artwork import (LED_HALO_SCALE, LED_LENS_DEFAULT, LED_LENS_RADIUS, LED_LENS_WIDTH,
                                  LED_OFF_FILL, LED_OFF_STROKE, paint_addressable_pixels)
 from .port_symbols import paint_port, port_layout
+from .sheet_title_block import paint_sheet_title_block
 from .symbol_artwork import paint_symbol_artwork
 from .theme import COLORS, canvas_colors, canvas_stroke
 from .wire_appearance import WireAppearanceDialog
@@ -35,6 +40,35 @@ _PIN_SIDES = ("left", "right", "top", "bottom")
 
 def _pin_caption(definition: dict) -> str:
     return definition.get("displayLabel", definition.get("label", definition["id"]))
+
+
+def visible_scene_bounds(items: Iterable[QGraphicsItem]) -> QRectF:
+    """@brief Bound the visible scene artwork, excluding hidden annotation items.
+    @param items Graphics items that may contribute their transformed bounds.
+    @return Combined scene rectangle, or an empty rectangle when nothing is visible.
+    """
+    bounds = QRectF()
+    for item in items:
+        if item.isVisible():
+            bounds = bounds.united(item.sceneBoundingRect())
+    return bounds
+
+
+def paint_schematic_grid(painter: QPainter, area: QRectF, color: QColor) -> None:
+    """@brief Paint the standard schematic grid behind the symbol artwork.
+    @param painter Painter in schematic scene coordinates.
+    @param area Exposed page area that needs grid dots.
+    @param color Grid color supplied by the host theme.
+    """
+    if painter.transform().m11() < .22:
+        return
+    painter.save()
+    painter.setPen(QPen(color, 1))
+    left, top = math.ceil(area.left() / 20) * 20, math.ceil(area.top() / 20) * 20
+    for x in range(left, math.ceil(area.right()), 20):
+        for y in range(top, math.ceil(area.bottom()), 20):
+            painter.drawPoint(QPointF(x, y))
+    painter.restore()
 
 
 def _route_path(route) -> QPainterPath:
@@ -75,12 +109,17 @@ def _style_width(style: dict, key: str, default: float) -> float:
 class PinItem(QGraphicsEllipseItem):
     """@brief Identified clickable terminal; labels and live level remain separate."""
 
-    def __init__(self, component: dict, definition: dict, parent: QGraphicsItem, *, wireable: bool):
-        super().__init__(-5, -5, 10, 10, parent)
+    def __init__(self, component: dict, definition: dict, parent: QGraphicsItem, *,
+                 wireable: bool, glyph_terminal: bool = False):
+        radius = 7 if glyph_terminal else 5
+        super().__init__(-radius, -radius, radius * 2, radius * 2, parent)
         self.endpoint = {"componentId": component["id"], "pinId": definition["id"]}
         self.definition = definition
+        self._glyph_terminal = glyph_terminal
+        self._no_connect = False
         self.setPen(QPen(QColor("#8ca4b6"), 1.4))
-        self.setBrush(QColor("#14202b"))
+        if not glyph_terminal:
+            self.setBrush(QColor("#14202b"))
         self.setZValue(6)
         if wireable:
             self.setCursor(Qt.CursorShape.CrossCursor)
@@ -90,7 +129,31 @@ class PinItem(QGraphicsEllipseItem):
         number = ", ".join(definition.get("padNumbers", (definition["id"],)))
         if "displayLabel" in definition and caption != number:
             caption = f"{caption} ({number})"
-        self.setToolTip(f"{component['label']} · {caption}\n{definition.get('electricalType', 'passive')}\nClick or drag to another pin or wire. Escape cancels.")
+        self._tooltip = f"{component['label']} · {caption}\n{definition.get('electricalType', 'passive')}\nClick or drag to another pin or wire. Escape cancels."
+        self.setToolTip(self._tooltip)
+        self.set_no_connect(definition["id"] in component.get(NO_CONNECT_PINS, ()))
+
+    def paint(self, painter, option, widget=None):
+        if self._no_connect:
+            painter.save()
+            painter.setPen(QPen(QColor(canvas_colors()["accent"]), 1.8, Qt.PenStyle.SolidLine,
+                                Qt.PenCapStyle.RoundCap))
+            painter.drawLine(QLineF(-4, -4, 4, 4))
+            painter.drawLine(QLineF(-4, 4, 4, -4))
+            painter.restore()
+        elif not self._glyph_terminal:
+            super().paint(painter, option, widget)
+        elif self.scale() > 1:
+            painter.fillRect(QRectF(-2, -2, 4, 4), QColor(canvas_colors()["accent"]))
+
+    def set_no_connect(self, marked: bool) -> None:
+        """@brief Display the persisted annotation without changing the pin's wiring hit target."""
+        if self._no_connect == marked:
+            return
+        self._no_connect = marked
+        suffix = "\nNo Connect. Drawing a wire clears this marker." if marked else ""
+        self.setToolTip(self._tooltip + suffix)
+        self.update()
 
     def mousePressEvent(self, event):
         connect_pin = getattr(self.scene(), "pin_clicked", None)
@@ -112,6 +175,8 @@ class PinItem(QGraphicsEllipseItem):
         if level == self._last_level:
             return
         self._last_level = level
+        if self._glyph_terminal:
+            return
         if level in (1, "high", "HIGH"):
             color = "#44d7b6"
         elif level in (0, "low", "LOW"):
@@ -166,8 +231,11 @@ class _ComponentCaption(QGraphicsSimpleTextItem):
         weight = QFont.Weight.DemiBold if legend else QFont.Weight.Normal
         self.setFont(QFont("Segoe UI", 9, weight))
         self.setZValue(3)
-        self.setAcceptedMouseButtons(Qt.MouseButton.LeftButton)
-        self.setCursor(Qt.CursorShape.SizeAllCursor)
+        if part.host_scene is not None:
+            self.setAcceptedMouseButtons(Qt.MouseButton.LeftButton)
+            self.setCursor(Qt.CursorShape.SizeAllCursor)
+        else:
+            self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
 
     def shape(self):
         path = QPainterPath()
@@ -178,7 +246,10 @@ class _ComponentCaption(QGraphicsSimpleTextItem):
         self.setText(text)
         self.setBrush(color)
         role = "Reference / legend" if self.field == "legendOffset" else "Component value"
-        self.setToolTip(f"{role}: {text}\nDrag to reposition this caption.")
+        tip = f"{role}: {text}"
+        if self._part.host_scene is not None:
+            tip += "\nDrag to reposition this caption."
+        self.setToolTip(tip)
         transform = self._part.sceneTransform()
         inverse, _ = QTransform(transform.m11(), transform.m12(), transform.m21(), transform.m22(), 0, 0).inverted()
         self.setTransform(inverse)
@@ -227,15 +298,23 @@ class _ComponentCaption(QGraphicsSimpleTextItem):
 
 
 class ComponentItem(QGraphicsItem):
-    """@brief Parameterized native part renderer with replaceable catalogue data."""
+    """@brief Parameterized native part renderer with replaceable catalogue data.
+    @param component Instance data with pin IDs, position, properties and rotation.
+    @param definition Catalogue symbol and model data.
+    @param scene Interactive circuit host, or None for a detached view.
+    @param schematic_presentation Honor schematic annotation settings. Authoring views instead
+        show model details and terminal labels independently of those settings.
+    """
 
-    def __init__(self, component: dict, definition: dict, scene: "CircuitScene | None"):
+    def __init__(self, component: dict, definition: dict, scene: "CircuitScene | None", *,
+                 schematic_presentation: bool = True):
         super().__init__()
         self.component = deepcopy(component)
         self.definition = definition
         self.render_kind = definition.get("engineKind", component["kind"])
         self.port_kind = component["kind"] if component["kind"] in PORT_KINDS else None
         self.host_scene = scene
+        self._schematic_presentation = schematic_presentation
         self.state: dict = {}
         self.lit = False
         self.pins: dict[str, PinItem] = {}
@@ -243,6 +322,7 @@ class ComponentItem(QGraphicsItem):
         self._imported_lead_starts: dict[str, QPointF] = {}
         self._leads: dict[str, QGraphicsLineItem] = {}
         self._outside_labels: list[QGraphicsSimpleTextItem] = []
+        self._pin_labels: list[QGraphicsSimpleTextItem] = []
         self.captions: dict[str, _ComponentCaption] = {}
         pins = definition.get("pins", [])
         count = len(pins)
@@ -281,13 +361,15 @@ class ComponentItem(QGraphicsItem):
             self.width, self.height, *_ = port_layout(self.port_kind)
         if self.schematic is not None:
             self.width, self.height = self.schematic.width, self.schematic.height
-            if self.schematic.actuator:
+            if scene is not None and self.schematic.actuator:
                 self.actuator = _MomentaryActuator(QRectF(*self.schematic.actuator), self)
         self._custom_body_bounds = normalize_symbol_body(style.get("bodyBounds")) if not self._bodyless else None
         left, top, right, bottom = self._custom_body_bounds or DEFAULT_SYMBOL_BODY_BOUNDS
         self._body_rect = QRectF(left * self.width, top * self.height,
                                  (right - left) * self.width, (bottom - top) * self.height)
-        self.setFlags(QGraphicsItem.GraphicsItemFlag.ItemIsMovable | QGraphicsItem.GraphicsItemFlag.ItemIsSelectable | QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges)
+        if scene is not None:
+            self.setFlags(QGraphicsItem.GraphicsItemFlag.ItemIsMovable | QGraphicsItem.GraphicsItemFlag.ItemIsSelectable
+                          | QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges)
         self.setCacheMode(QGraphicsItem.CacheMode.DeviceCoordinateCache)
         self.setTransformOriginPoint(self.width / 2, self.height / 2)
         if self.render_kind == "junction":
@@ -302,10 +384,11 @@ class ComponentItem(QGraphicsItem):
         self._move_leads()
         self.setPos(component["position"]["x"], component["position"]["y"])
         self._orient()
-        if scene is not None and self.render_kind != "junction":
+        if self._schematic_presentation and self.render_kind != "junction":
             self.captions = {"legendOffset": _ComponentCaption("legendOffset", self, legend=True),
                              "valueOffset": _ComponentCaption("valueOffset", self, legend=False)}
             self._refresh_captions()
+        self._refresh_pin_labels()
 
     def _orient(self):
         properties = self.component["properties"]
@@ -328,15 +411,28 @@ class ComponentItem(QGraphicsItem):
             bounds = bounds.united(pin.mapRectToParent(pin.boundingRect()))
         frame = self.mapRectToScene(bounds)
         legend, value = component_captions(self.component, self.definition)
+        properties = self.component["properties"]
+        visibility = {**caption_defaults(self.component["kind"]), **properties}
+        show_value = visibility["showValue"]
+        show_reference = visibility["showReference"] and not (self.port_kind and show_value and legend == value)
         colors = canvas_colors()
-        for field, text, above, y, color in (
-            ("legendOffset", legend, True, frame.top() - 2, colors["ink"]),
-            ("valueOffset", value, False, frame.bottom() + 2, colors["muted"]),
+        for field, text, above, y, color, visible in (
+            ("legendOffset", legend, True, frame.top() - 2, colors["ink"], show_reference),
+            ("valueOffset", value, False, frame.bottom() + 2, colors["muted"], show_value),
         ):
-            properties = self.component["properties"]
             offset = QPointF(properties.get(f"{field}X", 0), properties.get(f"{field}Y", 0))
-            self.captions[field].display(text, canvas_stroke(self._text_color) if self._text_color else QColor(color),
-                                         anchor=QPointF(frame.center().x(), y), offset=offset, above=above)
+            caption = self.captions[field]
+            caption.display(text, canvas_stroke(self._text_color) if self._text_color else QColor(color),
+                            anchor=QPointF(frame.center().x(), y), offset=offset, above=above)
+            caption.setVisible(visible and bool(text))
+
+    def _show_pin_labels(self):
+        return not self._schematic_presentation or self.component["properties"].get("showPinLabels", False)
+
+    def _refresh_pin_labels(self):
+        visible = self._show_pin_labels()
+        for label in self._pin_labels:
+            label.setVisible(visible)
 
     def _create_pins(self):
         pins = self.definition.get("pins", [])
@@ -348,7 +444,8 @@ class ComponentItem(QGraphicsItem):
         metrics = QFontMetrics(font)
         freeform = self._bodyless
         for definition, side in zip(pins, sides):
-            pin = PinItem(self.component, definition, self, wireable=self.host_scene is not None)
+            pin = PinItem(self.component, definition, self, wireable=self.host_scene is not None,
+                          glyph_terminal=self.port_kind in LABELED_PORT_KINDS)
             if self._lead_color is not None or self._lead_width != 1.8:
                 pin.setPen(QPen(self._lead_color or pin.pen().color(), self._lead_width))
             self.pins[definition["id"]] = pin
@@ -356,7 +453,15 @@ class ComponentItem(QGraphicsItem):
                 self._pin_origins[definition["id"]] = QPointF(*self.schematic.pins[definition["id"]])
                 continue
             if self.port_kind:
-                self._pin_origins[definition["id"]] = QPointF(*port_layout(self.port_kind)[2:])
+                origin = QPointF(*port_layout(self.port_kind)[2:])
+                self._pin_origins[definition["id"]] = origin
+                label = QGraphicsSimpleTextItem(_pin_caption(definition), self)
+                label.setFont(font)
+                label.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+                label.setBrush(QColor(canvas_colors()["ink"]))
+                label.setPos(origin.x() + 8, origin.y() - label.boundingRect().height())
+                self._pin_labels.append(label)
+                self._outside_labels.append(label)
                 continue
             if self.render_kind == "junction":
                 self._pin_origins[definition["id"]] = QPointF()
@@ -392,6 +497,7 @@ class ComponentItem(QGraphicsItem):
             label = QGraphicsSimpleTextItem(caption, self)
             label.setFont(font)
             label.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+            self._pin_labels.append(label)
             bounds = label.boundingRect()
             if point is not None:
                 self._outside_labels.append(label)
@@ -503,6 +609,11 @@ class ComponentItem(QGraphicsItem):
             self._move_leads()
         self._orient()
         self._refresh_captions()
+        self._refresh_pin_labels()
+        no_connect = set(component.get(NO_CONNECT_PINS, ()))
+        for pin_id, pin in self.pins.items():
+            pin.set_no_connect(pin_id in no_connect)
+        self.update()
 
     def _lead_pen(self) -> QPen:
         return QPen(self._lead_color or QColor(canvas_colors()["ink"]), self._lead_width)
@@ -530,7 +641,7 @@ class ComponentItem(QGraphicsItem):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         if self.schematic is not None:
             paint_schematic(painter, self.schematic, self.component, self.state, lit=self.lit, selected=selected,
-                            show_captions=not self.captions)
+                            show_captions=not self.captions, show_pin_labels=self._show_pin_labels())
             return
         painter.setPen(QPen(QColor(COLORS["accent"]) if selected else self._outline_color,
                             self._outline_width + 1.2 if selected else self._outline_width))
@@ -558,6 +669,11 @@ class ComponentItem(QGraphicsItem):
             outline = self._artwork_outline or QColor(canvas_colors()["ink"])
             paint_symbol_artwork(painter, drawing, self._artwork, outline, values=self.state.get("values"),
                                  led_lit=self._single_led_is_lit())
+        if kind == VOLTAGE_PROBE_KIND:
+            reading = format_probe_voltage(self.state.get("values", {}).get("voltageV"))
+            painter.setFont(QFont("Consolas", 10, QFont.Weight.DemiBold))
+            painter.setPen(QColor(canvas_colors()["ink"]))
+            painter.drawText(QRectF(0, 0, self.width, 22), Qt.AlignmentFlag.AlignCenter, reading)
         if self._bodyless:
             if selected:
                 painter.setPen(Qt.PenStyle.NoPen)
@@ -642,8 +758,10 @@ class ComponentItem(QGraphicsItem):
             for index, dy in enumerate([0, -10, 10, -10, 10, -10, 10, 0]):
                 path.lineTo(x - 35 + index * 10, y + dy)
             painter.drawPath(path)
-            painter.setFont(QFont("Consolas", 9))
-            painter.drawText(QRectF(x - 55, y + 15, 110, 22), Qt.AlignmentFlag.AlignCenter, f"{self.component.get('properties', {}).get('resistanceOhms', 220):g} Ω")
+            if not self.captions:
+                _, value = component_captions(self.component, self.definition)
+                painter.setFont(QFont("Consolas", 9))
+                painter.drawText(QRectF(x - 55, y + 15, 110, 22), Qt.AlignmentFlag.AlignCenter, value)
         elif kind in {"switch", "tactile-switch", "electromagnetic-switch", "relay"}:
             pressed = switch_closed(self.component, self.state) or self.state.get("values", {}).get("energized", False)
             painter.drawEllipse(QPointF(x - 25, y), 4, 4)
@@ -723,15 +841,22 @@ class WireItem(QGraphicsPathItem):
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
         self.setZValue(-1)
         self.refresh_theme()
-        self.setToolTip(f"{wire.get('label') or 'Wire'}\n{wire['from']['componentId']}.{wire['from']['pinId']} → {wire['to']['componentId']}.{wire['to']['pinId']}\nDrag from this wire to branch. Double-click to add a junction.")
+        self.setToolTip(f"{wire.get('label') or 'Wire'}\n{wire['from']['componentId']}.{wire['from']['pinId']} → {wire['to']['componentId']}.{wire['to']['pinId']}\nDrag a segment to move it. Drop on another wire or pin to branch. Double-click to add a junction.")
 
     def update_path(self):
         a, b = self.host_scene.pin_position(self.wire["from"]), self.host_scene.pin_position(self.wire["to"])
         if a is None or b is None:
             return
-        self._route = wire_points(_point(a), _point(b), self.wire.get("routing", DEFAULT_WIRE_ROUTING),
-                                  bias=self.wire.get("routingBias", .5))
+        offset = (0, 0)
+        if "routingPoints" in self.wire:
+            offset = common_wire_offset(self._part_offset("from"), self._part_offset("to"))
+        self._route = routed_wire_points(_point(a), _point(b), self.wire, offset=offset)
         self.setPath(_route_path(self._route))
+
+    def _part_offset(self, side):
+        part = self.host_scene.parts[self.wire[side]["componentId"]]
+        saved = part.component["position"]
+        return part.x() - saved["x"], part.y() - saved["y"]
 
     def refresh_theme(self):
         """@brief Update the stroke contrast and selection highlight."""
@@ -762,6 +887,7 @@ class CircuitScene(QGraphicsScene):
     caption_moved = Signal(str, str, object)
     selection_changed = Signal(list, list)
     request_place = Signal(str, float, float)
+    matching_ports_requested = Signal(str, list)
     command_requested = Signal(str)
     device_toggled = Signal(str, bool)
     keypad_toggled = Signal(str, str)
@@ -775,13 +901,17 @@ class CircuitScene(QGraphicsScene):
         self.registry = registry
         self.project = {"schemaVersion": "1.4.0", "name": "Untitled circuit", "components": [], "wires": []}
         sheet = project_sheets(self.project)[0]
+        self._sheet = sheet
+        self._sheet_order = (1, 1)
         self._sheet_id = sheet["id"]
         self._sheet_bounds = QRectF(0, 0, sheet["width"], sheet["height"])
         self._projection: dict | None = None
+        self._port_links: dict[str, dict[str, list[str]]] = {}
         self.parts: dict[str, ComponentItem] = {}
         self.wires: dict[str, WireItem] = {}
         self._sync = False
         self._wire_source: dict | editing.WirePoint | None = None
+        self._route_preview_wire: WireItem | None = None
         self._wire_routing = DEFAULT_WIRE_ROUTING
         self._draft = QGraphicsPathItem()
         self._draft.setPen(QPen(QColor(canvas_colors()["accent"]), 2, Qt.PenStyle.DashLine))
@@ -820,9 +950,14 @@ class CircuitScene(QGraphicsScene):
     def _show_sheet(self, sheet, refresh_kind=None):
         self._sync = True
         self.cancel_wire()
+        self._sheet = sheet
         self._sheet_id = sheet["id"]
+        sheets = self.project.get("sheets") or [sheet]
+        self._sheet_order = next(index for index, entry in enumerate(sheets, 1) if entry["id"] == self._sheet_id), len(sheets)
         self._sheet_bounds = QRectF(0, 0, sheet["width"], sheet["height"])
         components = [c for c in self.project["components"] if component_sheet_id(c, self.project) == self._sheet_id]
+        self._port_links = port_sheet_links(self.project)
+        sheet_names = {entry["id"]: entry["name"] for entry in project_sheets(self.project)}
         identifiers = {c["id"] for c in components}
         for identifier in set(self.parts) - identifiers:
             self.removeItem(self.parts.pop(identifier))
@@ -851,8 +986,17 @@ class CircuitScene(QGraphicsScene):
                 existing = replacement
             existing.set_component(component)
             if existing.port_kind:
-                name = port_net_name(component) or "Unassigned"
-                existing.setToolTip(f"{existing.definition['name']}\nNet name: {name}")
+                name = port_net_name(component)
+                linked_ids = self._port_links.get(name, {})
+                peers = [label for identity, label in sheet_names.items()
+                         if identity != self._sheet_id and identity in linked_ids]
+                if peers:
+                    details = "Matching sheets: " + ", ".join(peers)
+                elif name:
+                    details = "No matching symbol on another sheet."
+                else:
+                    details = "Set Net name in Properties to link matching connectors."
+                existing.setToolTip(f"{existing.definition['name']}\nNet name: {name or 'Unassigned'}\n{details}")
             existing.setPos(component["position"]["x"], component["position"]["y"])
             existing.update()
         for wire in wires:
@@ -874,7 +1018,7 @@ class CircuitScene(QGraphicsScene):
 
     def sheet_fit_bounds(self) -> QRectF:
         """@return Sheet bounds plus visible items, including legacy parts outside the page."""
-        return self._sheet_bounds.united(self.itemsBoundingRect())
+        return self._sheet_bounds.united(visible_scene_bounds(self.items()))
 
     @Slot()
     def _selection(self):
@@ -952,9 +1096,10 @@ class CircuitScene(QGraphicsScene):
             project = deepcopy(self.project)
             edited = False
             for wire in project["wires"]:
-                if wire["id"] in selected and wire.get("routing", DEFAULT_WIRE_ROUTING) != style:
+                if wire["id"] in selected and (wire.get("routing", DEFAULT_WIRE_ROUTING) != style or "routingPoints" in wire):
                     wire["routing"] = style
                     wire.pop("routingBias", None)
+                    wire.pop("routingPoints", None)
                     edited = True
             if edited:
                 self._commit(project)
@@ -998,7 +1143,7 @@ class CircuitScene(QGraphicsScene):
         """@return Whether a wire draft is waiting for its second attachment."""
         return self._wire_source is not None
 
-    def attachment_at(self, position, radius=0):
+    def attachment_at(self, position, radius=0, *, excluding_wire=None):
         """@brief Pick a visible pin or one wire near the pointer."""
         exact = self.items(position)
         for item in exact:
@@ -1010,11 +1155,12 @@ class CircuitScene(QGraphicsScene):
                 return None
         area = QRectF(position.x() - radius, position.y() - radius, 2 * radius, 2 * radius)
         candidates = exact if radius <= 0 else self.items(area)
-        source_wire = self._wire_source.wire_id if isinstance(self._wire_source, editing.WirePoint) else None
+        if excluding_wire is None and isinstance(self._wire_source, editing.WirePoint):
+            excluding_wire = self._wire_source.wire_id
         wire_hits = [
             (math.dist(_point(position), tap.position), not wire.isSelected(), index, tap)
             for index, wire in enumerate(candidates)
-            if isinstance(wire, WireItem) and wire.wire["id"] != source_wire
+            if isinstance(wire, WireItem) and wire.wire["id"] != excluding_wire
             for tap in (wire.attachment_at(position),)
         ]
         if wire_hits:
@@ -1043,7 +1189,52 @@ class CircuitScene(QGraphicsScene):
 
     def cancel_wire(self):
         self._wire_source = None
+        self._clear_segment_preview()
         self._draft.setPath(QPainterPath())
+
+    def _clear_segment_preview(self):
+        if self._route_preview_wire is not None:
+            self._route_preview_wire.setOpacity(1)
+            self._route_preview_wire = None
+
+    def _dragged_segment_route(self, source: editing.WirePoint, offset: QPointF):
+        wire = self.wires.get(source.wire_id)
+        if wire is None or wire._route != source.route:
+            return None
+        return move_wire_segment(source.route, source.position, _point(offset),
+                                 wire.wire.get("routing", DEFAULT_WIRE_ROUTING))
+
+    def preview_wire_drag(self, source: editing.WirePoint, offset: QPointF, destination):
+        """@brief Show either the moved segment or the branch at a compatible drop target."""
+        route = self._dragged_segment_route(source, offset)
+        if route is not None and destination is None and route != source.route:
+            wire = self.wires[source.wire_id]
+            if self._route_preview_wire is not wire:
+                self._clear_segment_preview()
+                self._route_preview_wire = wire
+                wire.setOpacity(.25)
+            self._draft.setPath(_route_path(route))
+            return
+        self._clear_segment_preview()
+        if route is not None and destination is not None:
+            target = self._attachment_position(destination)
+            self._draft.setPath(_route_path(wire_points(source.position, _point(target), self._wire_routing)))
+        else:
+            self._draft.setPath(QPainterPath())
+
+    def finish_wire_drag(self, source: editing.WirePoint, offset: QPointF, destination):
+        """@brief Commit one drag as either a route change or a branch to another attachment."""
+        route = self._dragged_segment_route(source, offset)
+        self.cancel_wire()
+        if route is None:
+            return
+        if destination is not None:
+            self._connect_attachment(source, destination)
+        elif route != source.route:
+            try:
+                self._commit(editing.set_wire_route(self.project, source.wire_id, route, self.registry))
+            except ValueError as error:
+                self.notice.emit(str(error))
 
     def mouseMoveEvent(self, event):
         self.preview_wire(event.scenePos())
@@ -1067,6 +1258,18 @@ class CircuitScene(QGraphicsScene):
     def insert_junction(self, location: editing.WirePoint):
         """@brief Insert an independent junction along the selected wire's visible route."""
         self.split_wire(location.wire_id, *location.position, route=location.route)
+
+    def toggle_no_connect(self, pin: dict) -> bool:
+        """@brief Commit a terminal annotation as one undoable edit.
+        @param pin Target named terminal on this schematic.
+        @return True when a marker was added or removed.
+        """
+        try:
+            self._commit(editing.toggle_no_connect(self.project, pin, self.registry))
+        except ValueError as error:
+            self.notice.emit(str(error))
+            return False
+        return True
 
     def split_wire(self, identifier, x, y, *, route=()):
         try:
@@ -1118,15 +1321,12 @@ class CircuitScene(QGraphicsScene):
         if page.isEmpty():
             return
         painter.fillRect(page, QColor(colors["page"]))
-        if painter.transform().m11() >= .22:
-            painter.setPen(QPen(QColor(colors["grid"]), 1))
-            left, top = math.ceil(page.left() / 20) * 20, math.ceil(page.top() / 20) * 20
-            for x in range(left, math.ceil(page.right()), 20):
-                for y in range(top, math.ceil(page.bottom()), 20):
-                    painter.drawPoint(QPointF(x, y))
+        paint_schematic_grid(painter, page, QColor(colors["grid"]))
         painter.setPen(QPen(QColor(colors["border"]), 0))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRect(self._sheet_bounds)
+        paint_sheet_title_block(painter, self._sheet_bounds, rect, self._sheet,
+                                project_name=self.project["name"], sheet_order=self._sheet_order, colors=colors)
 
     def contextMenuEvent(self, event):
         target = self.itemAt(event.scenePos(), self.views()[0].transform())
@@ -1150,6 +1350,8 @@ class CircuitScene(QGraphicsScene):
             wire_point = target.attachment_at(event.scenePos())
             menu.addAction("Add junction here", lambda: self.insert_junction(wire_point))
             menu.addAction("Start branch here", lambda: self.start_wire(wire_point))
+        if isinstance(target, ComponentItem) and target.port_kind:
+            self._add_matching_port_actions(menu, target.component)
         if isinstance(target, ComponentItem) and target.render_kind in BOARDS:
             identity = target.component["id"]
             menu.addAction("Load reference firmware…", lambda: self.reference_firmware_requested.emit(identity))
@@ -1166,6 +1368,21 @@ class CircuitScene(QGraphicsScene):
         if isinstance(target, ComponentItem) and target.render_kind in {"serial-monitor", "debugger"}:
             menu.addAction("Open instrument", lambda: self.instrument_requested.emit(target.component["id"]))
         menu.exec(event.screenPos())
+
+    def _add_matching_port_actions(self, menu: QMenu, component: dict):
+        links = self._port_links.get(port_net_name(component), {})
+        destinations = [sheet for sheet in project_sheets(self.project)
+                        if sheet["id"] != self._sheet_id and sheet["id"] in links]
+        if not destinations:
+            return
+        matches = menu.addMenu("Go to Matching Sheet")
+        matches.setObjectName("matching-connector-sheets")
+        for sheet in destinations:
+            sheet_id = sheet["id"]
+            label = sheet["name"].replace("&", "&&")
+            action = matches.addAction(label)
+            action.triggered.connect(lambda _checked=False, destination=sheet_id, ids=links[sheet_id]:
+                                     self.matching_ports_requested.emit(destination, ids))
 
 
 class CircuitView(QGraphicsView):
@@ -1187,19 +1404,19 @@ class CircuitView(QGraphicsView):
         self._pan_button = Qt.MouseButton.NoButton
         self._pan_started = False
         self._placement_kind: str | None = None
+        self._wiring_action: str | None = None
         self._preview_press: QPoint | None = None
         self._wire_press: tuple[dict | editing.WirePoint, QPoint] | None = None
         self._wire_dragging = False
+        self._minimum_zoom = .08
         self.viewport().setMouseTracking(True)
         self.setFrameShape(QGraphicsView.Shape.NoFrame)
         self.centerOn(400, 240)
 
     def fit_circuit(self):
         """@brief Fit the components on the current sheet, or fit the sheet if empty."""
-        rect = QRectF()
-        for item in self.scene().parts.values():
-            bounds = item.boundingRect().united(item.childrenBoundingRect())
-            rect = rect.united(item.mapRectToScene(bounds))
+        rect = visible_scene_bounds(graphic for item in self.scene().parts.values()
+                                    for graphic in (item, *item.childItems()))
         if rect.isNull():
             self.fit_sheet()
         else:
@@ -1211,37 +1428,73 @@ class CircuitView(QGraphicsView):
 
     def _fit_bounds(self, rect):
         self.fitInView(rect.adjusted(-70, -70, 70, 70), Qt.AspectRatioMode.KeepAspectRatio)
-        if self.transform().m11() > 1.5:
-            self.scale(1.5 / self.transform().m11(), 1.5 / self.transform().m11())
+        scale = self.transform().m11()
+        if scale > 1.5:
+            self.scale(1.5 / scale, 1.5 / scale)
+        self._minimum_zoom = min(.08, scale)
 
     def begin_component_placement(self, kind: str):
         """@brief Arm placement of a single component at the next left-click coordinate.
         @param kind Component type, interpreted by the host through request_place.
         """
-        self.scene().cancel_wire()
+        self._wiring_action = None
         self._placement_kind = kind
+        self._arm_placement()
+
+    def begin_wiring_action(self, action: str) -> None:
+        """@brief Arm a single Junction or No Connect operation at a valid canvas target.
+        @param action Junction placement (`junction`) or pin marker toggle (`no-connect`).
+        """
+        if action not in {"junction", "no-connect"}:
+            raise ValueError(f"Unknown wiring tool: {action}")
+        self._placement_kind = None
+        self._wiring_action = action
+        self._arm_placement()
+        message = ("Click a wire or open canvas to place a junction. Escape cancels." if action == "junction"
+                   else "Click an unwired component pin to toggle No Connect. Escape cancels.")
+        self.scene().notice.emit(message)
+
+    def _arm_placement(self):
+        self.scene().cancel_wire()
+        self._preview_press = self._wire_press = None
+        self._wire_dragging = False
         self._restore_interaction_cursor()
         self.setFocus()
 
     def cancel_component_placement(self):
         """@brief Clear any pending placement without changing the document."""
         self._placement_kind = None
+        self._wiring_action = None
         if not self._pan_started:
             self._restore_interaction_cursor()
+
+    def cancel_pending_interaction(self):
+        """@brief Cancel pending captions, wiring, or placement without changing the document."""
+        caption = self.scene().mouseGrabberItem()
+        if isinstance(caption, _ComponentCaption):
+            caption.ungrabMouse()
+        self._wire_press = None
+        self._wire_dragging = False
+        self.scene().cancel_wire()
+        if self._placement_kind or self._wiring_action:
+            self.cancel_component_placement()
+            self.scene().notice.emit("Placement canceled")
 
     def _restore_interaction_cursor(self):
         if self._space:
             cursor = Qt.CursorShape.OpenHandCursor
-        elif self._placement_kind:
+        elif self._placement_kind or self._wiring_action:
             cursor = Qt.CursorShape.CrossCursor
         else:
             cursor = Qt.CursorShape.ArrowCursor
         self.setCursor(cursor)
 
     def wheelEvent(self, event):
-        factor = 1.17 if event.angleDelta().y() > 0 else 1 / 1.17
-        scale = self.transform().m11() * factor
-        if .08 <= scale <= 3.5:
+        delta = event.angleDelta().y()
+        if delta:
+            scale = self.transform().m11()
+            target = scale * (1.17 if delta > 0 else 1 / 1.17)
+            factor = min(3.5, max(self._minimum_zoom, target)) / scale
             self.scale(factor, factor)
         event.accept()
 
@@ -1256,6 +1509,10 @@ class CircuitView(QGraphicsView):
             self._pan_started = button != Qt.MouseButton.RightButton
             if self._pan_started:
                 self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+            return
+        if button == Qt.MouseButton.LeftButton and self._wiring_action:
+            self._apply_wiring_action(event.position().toPoint())
             event.accept()
             return
         if button == Qt.MouseButton.LeftButton and self._placement_kind:
@@ -1284,14 +1541,38 @@ class CircuitView(QGraphicsView):
     def _snap_radius(self):
         return 5 / self.transform().m11()
 
-    def _pick_attachment(self, point):
-        return self.scene().attachment_at(self.mapToScene(point), self._snap_radius())
+    def _apply_wiring_action(self, point: QPoint) -> None:
+        scene = self.scene()
+        target = self._pick_attachment(point)
+        if self._wiring_action == "no-connect":
+            if not isinstance(target, dict):
+                scene.notice.emit("Choose an unwired component pin for No Connect.")
+            elif scene.toggle_no_connect(target):
+                self.cancel_component_placement()
+        elif isinstance(target, editing.WirePoint):
+            self.cancel_component_placement()
+            scene.insert_junction(target)
+        elif target is None and self.itemAt(point) is None:
+            self.cancel_component_placement()
+            position = self.mapToScene(point)
+            scene.request_place.emit("junction", position.x(), position.y())
+        else:
+            scene.notice.emit("Choose a wire segment or open canvas for the junction.")
+
+    def _pick_attachment(self, point, *, excluding_wire=None):
+        return self.scene().attachment_at(self.mapToScene(point), self._snap_radius(), excluding_wire=excluding_wire)
 
     def _start_wire_drag(self, point):
         source, origin = self._wire_press
-        if (point - origin).manhattanLength() >= QApplication.startDragDistance() and not self.scene().wiring:
+        if (not self._wire_dragging and not self.scene().wiring and
+                (point - origin).manhattanLength() >= QApplication.startDragDistance()):
             self._wire_dragging = True
-            self.scene().start_wire(source)
+            if not isinstance(source, editing.WirePoint):
+                self.scene().start_wire(source)
+
+    def _wire_drag_target(self, source, point, origin):
+        offset = self.mapToScene(point) - self.mapToScene(origin)
+        return offset, self._pick_attachment(point, excluding_wire=source.wire_id)
 
     def _move_pan(self, current):
         delta = current - self._pan
@@ -1312,7 +1593,12 @@ class CircuitView(QGraphicsView):
         point = event.position().toPoint()
         if self._wire_press is not None:
             self._start_wire_drag(point)
-            self.scene().preview_wire(self.mapToScene(point), self._snap_radius())
+            source, origin = self._wire_press
+            if self._wire_dragging and isinstance(source, editing.WirePoint):
+                offset, target = self._wire_drag_target(source, point, origin)
+                self.scene().preview_wire_drag(source, offset, target)
+            else:
+                self.scene().preview_wire(self.mapToScene(point), self._snap_radius())
             event.accept()
             return
         if self._preview_press is not None and not self._is_preview_click(point):
@@ -1365,7 +1651,7 @@ class CircuitView(QGraphicsView):
 
     def _finish_wire_gesture(self, point):
         self._start_wire_drag(point)
-        source, _ = self._wire_press
+        source, origin = self._wire_press
         self._wire_press = None
         if self.scene().wiring:
             destination = self._pick_attachment(point)
@@ -1374,10 +1660,14 @@ class CircuitView(QGraphicsView):
             elif self._wire_dragging:
                 self.scene().cancel_wire()
         elif isinstance(source, editing.WirePoint):
-            wire = self.scene().wires.get(source.wire_id)
-            if wire is not None:
-                self.scene().clearSelection()
-                wire.setSelected(True)
+            if self._wire_dragging:
+                offset, target = self._wire_drag_target(source, point, origin)
+                self.scene().finish_wire_drag(source, offset, target)
+            else:
+                wire = self.scene().wires.get(source.wire_id)
+                if wire is not None:
+                    self.scene().clearSelection()
+                    wire.setSelected(True)
         else:
             self.scene().start_wire(source)
         self._wire_dragging = False
@@ -1387,6 +1677,7 @@ class CircuitView(QGraphicsView):
             location = self._pick_attachment(event.position().toPoint())
             if isinstance(location, editing.WirePoint):
                 self._wire_press = self._preview_press = None
+                self._wire_dragging = False
                 self.scene().insert_junction(location)
                 event.accept()
                 return
@@ -1406,15 +1697,7 @@ class CircuitView(QGraphicsView):
                 self._restore_interaction_cursor()
             event.accept()
         elif event.key() == Qt.Key.Key_Escape:
-            caption = self.scene().mouseGrabberItem()
-            if isinstance(caption, _ComponentCaption):
-                caption.ungrabMouse()
-            self._wire_press = None
-            self._wire_dragging = False
-            self.scene().cancel_wire()
-            if self._placement_kind:
-                self.cancel_component_placement()
-                self.scene().notice.emit("Component placement canceled")
+            self.cancel_pending_interaction()
             event.accept()
         elif event.key() in {Qt.Key.Key_Delete, Qt.Key.Key_Backspace}:
             self.scene().command_requested.emit("delete")

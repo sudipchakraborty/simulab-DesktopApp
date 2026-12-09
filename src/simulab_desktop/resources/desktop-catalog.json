@@ -1,4 +1,26 @@
 {
+  "capacitor": {
+    "name": "Capacitor (Parallel Plates)",
+    "category": "Capacitors",
+    "kicadReference": "C",
+    "description": "Evaluates as an ideal open circuit at DC steady state. Charging, discharging and AC response are outside this model.",
+    "pins": [
+      {"id": "1", "label": "1", "electricalType": "passive", "side": "top"},
+      {"id": "2", "label": "2", "electricalType": "passive", "side": "bottom"}
+    ],
+    "defaultProperties": {"capacitanceNf": 100.0, "ratedVoltage": 50.0},
+    "symbol": {
+      "width": 64,
+      "height": 80,
+      "shape": "none",
+      "artwork": [
+        {"kind": "line", "points": [[0.5, 0], [0.5, 0.43]], "width": 2.0},
+        {"kind": "line", "points": [[0.5, 0.57], [0.5, 1]], "width": 2.0},
+        {"kind": "line", "points": [[0.18, 0.43], [0.82, 0.43]], "width": 2.0},
+        {"kind": "line", "points": [[0.18, 0.57], [0.82, 0.57]], "width": 2.0}
+      ]
+    }
+  },
   "ldr": {
     "name": "LDR (Photoresistor)",
     "shortName": "LDR",

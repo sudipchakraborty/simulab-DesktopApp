@@ -68,6 +68,22 @@ def test_kicad_pad_side_handle_shrinks_width_and_preserves_the_drill(qtbot):
     assert not editor.edits
 
 
+def test_kicad_pad_typed_geometry_commits_to_open_draft(qtbot):
+    first, second = _example_pads()
+    editor = KiCadPadEditor((first, second))
+    qtbot.addWidget(editor)
+    editor.show()
+    editor.pad_list.setCurrentRow(0)
+    field = editor.fields["width"]
+    field.setFocus()
+    field.selectAll()
+    qtbot.keyClicks(field, "2.25")
+    assert not editor.edits
+    qtbot.keyClick(field.lineEdit(), Qt.Key.Key_Enter)
+    assert editor.isVisible()
+    assert editor.edits[first.index].width == pytest.approx(2.25)
+
+
 def test_kicad_wheel_zooms_around_the_pointer_without_a_modifier(qtbot):
     editor = KiCadPadEditor(_example_pads())
     qtbot.addWidget(editor)

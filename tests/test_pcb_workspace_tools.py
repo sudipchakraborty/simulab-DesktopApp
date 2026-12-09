@@ -58,6 +58,28 @@ def test_light_theme_restores_from_pcb_settings(qtbot, tmp_path):
     assert reopened.status.palette().color(QPalette.ColorRole.WindowText).lightness() > 230
 
 
+def test_dark_theme_with_white_canvas_updates_and_restores_pcb(qtbot, tmp_path):
+    window = _workspace(qtbot, tmp_path)
+    svg = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+           b'<rect x="20" y="20" width="40" height="40" fill="#f2e991"/></svg>')
+    window.preview.set_plot(svg)
+    action = next((action for action in window._theme_actions.actions()
+                   if action.data() == "dark-white-canvas"), None)
+    assert action is not None and action.text() == "Dark with White Canvas"
+    action.trigger()
+    assert action.isChecked()
+    assert window.preview.backgroundBrush().color().name() == "#ffffff"
+    assert window.preview._plot_surface.brush().color().name() == "#ffffff"
+    assert b'fill="#706016"' in bytes(window.preview._themed_svg(svg))
+
+    window.close()
+    reopened = _workspace(qtbot, tmp_path)
+    assert reopened._theme_actions.checkedAction().data() == "dark-white-canvas"
+    assert reopened.preview.backgroundBrush().color().name() == "#ffffff"
+    assert reopened.status.palette().color(QPalette.ColorRole.WindowText).lightness() > 200
+    assert reopened.command_input.palette().color(QPalette.ColorRole.Base).lightness() < 90
+
+
 def _popup_text_contrast(pixmap):
     image = pixmap.toImage()
     colors = Counter(image.pixelColor(x, y).getRgbF()[:3]
@@ -73,7 +95,7 @@ def _popup_text_contrast(pixmap):
                for ink in ink_values)
 
 
-@pytest.mark.parametrize("theme", ("dark", "light", "contrast"))
+@pytest.mark.parametrize("theme", ("dark", "dark-white-canvas", "light", "contrast"))
 def test_pcb_tooltip_and_highlighted_menu_text_have_contrast(qtbot, qapp, tmp_path, theme):
     previous_theme = qapp.property("simulabTheme") or "dark"
     apply_theme(qapp)

@@ -11,7 +11,7 @@ from simulab_desktop.core.documents import parse_project
 from simulab_desktop.core.editing import connect
 from simulab_desktop.core.netlist import build_nets
 from simulab_desktop.core.registry import create_registry
-from simulab_desktop.core.schematic_geometry import wire_points
+from simulab_desktop.core.schematic_geometry import move_wire_segment, wire_points
 from simulab_desktop.ui.canvas import CircuitScene
 
 
@@ -44,6 +44,15 @@ def test_wire_paths_only_use_requested_segments():
         (20, 10), (20, -30), (0, -50), (0, -90),
     )
     assert wire_points((20, 10), (30, 0), "diagonal") == ((20, 10), (30, 0))
+
+
+def test_diagonal_segment_drag_keeps_exact_terminal_coordinates():
+    start, end = (-206, -263), (-6, -325)
+    original = wire_points(start, end, "diagonal", bias=1)
+    route = move_wire_segment(original, (-37, -294), (-157, -274), "diagonal")
+
+    assert route != original
+    assert route[0] == start and route[-1] == end
 
 
 def test_selected_wire_styles_change_once_and_survive_native_save(qapp):

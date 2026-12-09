@@ -1,4 +1,22 @@
 {
+  "capacitor-104": {
+    "label": "Vishay K104 size 15 · 100 nF, 50 V, 2.50 mm radial pitch",
+    "source": "Capacitor_THT:C_Disc_D3.8mm_W2.6mm_P2.50mm",
+    "mounting": "direct",
+    "pins": {"1": ["1"], "2": ["2"]},
+    "modelProperties": {"capacitanceNf": 100, "ratedVoltage": 50},
+    "note": "The reference K104K15X7RF53L2G has straight nonpolar leads at 2.50 mm pitch. Use this package for a matching leaded body and select another footprint for a different package.",
+    "evidence": ["https://www.vishay.com/docs/45250/kgseries.pdf"]
+  },
+  "capacitor-electrolytic": {
+    "label": "Panasonic ECEA1HKA100 · 10 µF, 50 V radial",
+    "source": "Capacitor_THT:CP_Radial_D5.0mm_P2.00mm",
+    "mounting": "direct",
+    "pins": {"1": ["1"], "2": ["2"]},
+    "modelProperties": {"capacitanceNf": 10000, "ratedVoltage": 50},
+    "note": "The reference body is 5 mm in diameter with a 2.00 mm straight lead pitch. Pad 1 is positive and pad 2 is negative. Match the selected part's footprint and polarity.",
+    "evidence": ["https://industrial.panasonic.com/cdbs/www-data/pdf/RDF0000/ABA0000C1050.pdf"]
+  },
   "ds3231": {
     "label": "DS3231 breakout harness · 1 × 6 header",
     "source": "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical",
@@ -6,6 +24,21 @@
     "pins": {"VCC": ["1"], "GND": ["2"], "SDA": ["3"], "SCL": ["4"], "SQW": ["5"], "32K": ["6"]},
     "note": "The 2.54 mm PCB header uses the SimuLab harness order. Wire by signal name to a breakout exposing SQW and 32K.",
     "evidence": []
+  },
+  "ds3231-module": {
+    "label": "ZS-042 DS3231 module · 1 × 6 mating socket",
+    "source": "Connector_PinSocket_2.54mm:PinSocket_1x06_P2.54mm_Vertical",
+    "mounting": "connector",
+    "pins": {
+      "32K": ["1"], "SQW": ["2"], "SCL": ["3"], "SDA": ["4"], "VCC": ["5"], "GND": ["6"],
+      "SCL2": ["3"], "SDA2": ["4"], "VCC2": ["5"], "GND2": ["6"]
+    },
+    "note": "The vertical 2.54 mm carrier socket mates with the module's fitted right-angle header and holds the module upright. Pin 1 mates with 32K. The four opposite pads duplicate SCL, SDA, VCC and GND on the module. Allow mechanical clearance for the upright PCB and its rear battery holder.",
+    "evidence": [
+      "https://dctrl.fi-b.unam.mx/~salva/Curso_AIDA_TIVA%20enero%202022/Docs_CIBM_SEIC/Info_RTR_DS3231/Diagrama%20y%20foto%20de%20%20Modulo%20ZS-042.pdf#page=2",
+      "https://5.imimg.com/data5/SELLER/Doc/2024/10/456332516/ZO/PB/RA/1225448/ds3231-module.pdf#page=4",
+      "https://www.elektroda.com/qa%2Cds3231-at24c32-rtc-module-footprint.html"
+    ]
   },
   "mux4067": {
     "label": "4067 breakout harness · 2 × 12 header",

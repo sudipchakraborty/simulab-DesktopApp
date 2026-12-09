@@ -2,7 +2,8 @@
 
 from copy import deepcopy
 
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QRect, QRectF, QTimer, Qt
+from PySide6.QtGui import QAction, QImage, QPainter
 from PySide6.QtWidgets import QApplication, QDialogButtonBox, QLineEdit, QPushButton
 
 from simulab_desktop.components import SYMBOL_UNITS_PER_MM
@@ -29,7 +30,10 @@ def _configure_sheet(window, qtbot, button_name, name, width, height):
                 dialog.reject()
 
     QTimer.singleShot(25, fill_dialog)
-    qtbot.mouseClick(window.findChild(QPushButton, button_name), Qt.MouseButton.LeftButton)
+    if button_name is None:
+        next(action for action in window.findChildren(QAction) if action.text() == "Sheet settings…").trigger()
+    else:
+        qtbot.mouseClick(window.findChild(QPushButton, button_name), Qt.MouseButton.LeftButton)
     assert accepted
 
 
@@ -118,11 +122,130 @@ def test_named_ports_link_a_real_avr_circuit_across_saved_sheets(qtbot, tmp_path
         assert "led-1" not in window.scene.parts
         _click_sheet(window, qtbot, 1)
         assert window.scene.parts["led-1"].lit is led_state
-        _configure_sheet(window, qtbot, "sheet-settings", "Outputs", 1800, 1150)
+        _configure_sheet(window, qtbot, None, "Outputs", 1800, 1150)
         assert window.sheet_controls.tabs.tabText(1) == "Outputs"
         sheet = next(sheet for sheet in window.project["sheets"] if sheet["id"] == indicators)
         assert (sheet["width"], sheet["height"]) == (1800, 1150)
         assert window.runtime.session == session and window.runtime_state == "paused"
+        window._move_sheet(indicators, -1)
+        assert window.sheet_controls.tabs.tabText(0) == "Outputs"
+        assert set(window.scene.parts) == {"resistor-1", "led-1", blink_input[0], return_indicator[0]}
+        assert window.runtime.session == session and window.runtime_state == "paused"
     finally:
         window.dirty = False
         window.close()
+
+
+def test_blank_canvas_inspector_applies_standard_sizes_and_title_block(qtbot, tmp_path):
+    from PySide6.QtCore import QPointF
+
+    from simulab_desktop.ui.main_window import MainWindow
+
+    window = MainWindow(create_registry(), data_dir=tmp_path, restore=False)
+    qtbot.addWidget(window)
+    window.show()
+    window.code_window.hide()
+    try:
+        assert not window.sheet_controls.findChild(QPushButton, "sheet-settings")
+        window.place_component("resistor", 260, 200)
+        assert window.inspector.isVisible()
+        window.view.fit_sheet()
+        blank = window.view.mapFromScene(QPointF(80, 60))
+        qtbot.mouseClick(window.view.viewport(), Qt.MouseButton.LeftButton, pos=blank)
+        assert not window.scene.selected_components()
+        panel = window.sheet_properties
+        assert panel.isVisible() and not window.inspector.isVisible()
+        assert all(button.text() != "Apply sheet settings" for button in panel.findChildren(QPushButton))
+        panel.form.paper_size.setCurrentText("A4")
+        panel.form.orientation.setCurrentText("Portrait")
+        assert panel.form.width_field.value_mm() == 210
+        assert panel.form.height_field.value_mm() == 297
+        assert panel.form.width_field.isReadOnly()
+        panel.form.title_fields["project"].setText("Pump control")
+        panel.form.title_fields["author"].setText("A. Gupta")
+        panel.form.show_title_block.setChecked(False)
+        qtbot.keyClick(panel.form.title_fields["author"], Qt.Key.Key_Return)
+
+        sheet, = window.project["sheets"]
+        assert sheet["paperSize"] == "A4" and sheet["orientation"] == "portrait"
+        assert (sheet["width"], sheet["height"]) == (210 * SYMBOL_UNITS_PER_MM, 297 * SYMBOL_UNITS_PER_MM)
+        assert sheet["titleBlock"] == {"project": "Pump control", "author": "A. Gupta"}
+        assert sheet["showTitleBlock"] is False
+        window.undo()
+        assert panel.form.paper_size.currentText() == "Custom"
+        assert panel.form.show_title_block.isChecked()
+        window.redo()
+        assert panel.form.title_fields["author"].text() == "A. Gupta"
+        assert not panel.form.show_title_block.isChecked()
+    finally:
+        window.dirty = False
+        window.close()
+
+
+def test_enter_commits_typed_sheet_dimension_and_component_value(qtbot, tmp_path):
+    from simulab_desktop.ui.main_window import MainWindow
+
+    window = MainWindow(create_registry(), data_dir=tmp_path, restore=False)
+    qtbot.addWidget(window, before_close_func=lambda instance: setattr(instance, "dirty", False))
+    window.show()
+    window.code_window.hide()
+    width = window.sheet_properties.form.width_field
+    width.setFocus()
+    width.selectAll()
+    qtbot.keyClicks(width, "85")
+    assert "sheets" not in window.project
+    qtbot.keyClick(width, Qt.Key.Key_Enter)
+    assert window.project["sheets"][0]["width"] == 85 * SYMBOL_UNITS_PER_MM
+
+    window.place_component("resistor", 320, 200)
+    field = window.inspector.fields["resistanceOhms"]
+    field.setFocus()
+    field.selectAll()
+    qtbot.keyClicks(field, "330")
+    assert window.project["components"][0]["properties"]["resistanceOhms"] != 330
+    qtbot.keyClick(field, Qt.Key.Key_Return)
+    assert window.project["components"][0]["properties"]["resistanceOhms"] == 330
+    window.undo()
+    assert window.project["components"][0]["properties"]["resistanceOhms"] != 330
+
+
+def test_custom_page_orientation_retains_saved_measurements(qtbot):
+    from simulab_desktop.ui.sheet_controls import SheetSettings
+
+    sheet = {"id": "old", "name": "Legacy", "width": 873.25, "height": 1009.75}
+    dialog = SheetSettings(sheet)
+    qtbot.addWidget(dialog)
+    assert dialog.form.paper_size.currentText() == "Custom"
+    assert dialog.form.orientation.currentText() == "Portrait"
+    assert dialog.metadata() == sheet
+    dialog.form.orientation.setCurrentText("Landscape")
+    updated = dialog.metadata()
+    assert (updated["width"], updated["height"]) == (1009.75, 873.25)
+    assert updated["orientation"] == "landscape"
+
+
+def test_title_block_visibility_changes_only_lower_right_sheet(qtbot):
+    from simulab_desktop.core.documents import new_workspace
+    from simulab_desktop.ui.canvas import CircuitScene
+
+    registry = create_registry()
+    scene = CircuitScene(registry)
+    project = new_workspace(registry)["circuit"]
+    sheet = {"id": "sheet-1", "name": "Controller", "width": 1200, "height": 800,
+             "titleBlock": {"project": "Pump Controls", "date": "2026-12-08"}}
+    project["sheets"] = [sheet]
+
+    def render():
+        scene.set_project(project)
+        image = QImage(1200, 800, QImage.Format.Format_ARGB32_Premultiplied)
+        painter = QPainter(image)
+        rectangle = QRectF(0, 0, 1200, 800)
+        scene.render(painter, rectangle, rectangle)
+        painter.end()
+        return image
+
+    shown = render()
+    sheet["showTitleBlock"] = False
+    hidden = render()
+    assert shown.copy(QRect(0, 0, 630, 595)) == hidden.copy(QRect(0, 0, 630, 595))
+    assert shown.copy(QRect(630, 595, 570, 205)) != hidden.copy(QRect(630, 595, 570, 205))

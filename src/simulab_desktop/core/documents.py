@@ -9,14 +9,18 @@ import re
 import tempfile
 
 from .registry import ComponentRegistry, RESOURCES
+from .capacitors import CAPACITANCE_BOUNDS_NF, CAPACITANCE_PROPERTY, CAPACITOR_MODEL
 from .native_parts import DEFINITIONS as NATIVE_DEFINITIONS, validate_native_properties
+from .no_connect import NO_CONNECT_PINS, supports_no_connect
 from .bench import GENERATOR_KINDS, validate_generator
 from .physics_parameters import LED_DEFAULTS, validate_led_parameters
 from .ports import MAX_PORT_NAME_LENGTH, PORT_DEFAULT_NETS, PORT_KINDS
 from .schematic_geometry import (LEAD_LENGTH_MAX, LEAD_LENGTH_MIN, SCHEMATIC_DISPLAY_PROPERTIES, validate_schematic_display,
                                  validate_wire_color, validate_wire_routing, validate_wire_width)
-from .sheets import (MAX_SHEETS, MAX_SHEET_NAME_LENGTH, MAX_SHEET_SIZE, MIN_SHEET_SIZE,
+from .sheets import (CUSTOM_PAPER_SIZE, MAX_SHEETS, MAX_SHEET_NAME_LENGTH, MAX_SHEET_SIZE,
+                     MIN_SHEET_SIZE, PAPER_SIZES_MM, SHEET_ORIENTATIONS, TITLE_BLOCK_FIELDS,
                      component_sheet_id, project_sheets)
+from .simulation_exclusion import EXCLUDE_FROM_SIMULATION
 from .variants import (DC_SUPPLY_BOUNDS, DPDT_COIL_RESISTANCE_MAX, MOMENTARY_SWITCH,
                        NATIVE_VARIANT_KINDS, SWITCH_VARIANTS)
 
@@ -118,6 +122,12 @@ def _validate_properties(kind: str, properties: dict, registry: ComponentRegistr
         if kind == "relay-dpdt":
             _number(properties["resistanceOhms"], 1, DPDT_COIL_RESISTANCE_MAX, "resistanceOhms")
     effective_kind = definition.get("engineKind", kind)
+    if effective_kind == CAPACITOR_MODEL:
+        defaults = {**NATIVE_DEFINITIONS[CAPACITOR_MODEL]["defaultProperties"], **definition["defaultProperties"]}
+        capacitance = properties.setdefault(CAPACITANCE_PROPERTY, defaults[CAPACITANCE_PROPERTY])
+        _number(capacitance, *CAPACITANCE_BOUNDS_NF, field="Capacitance (nF)")
+        voltage = properties.setdefault("ratedVoltage", defaults["ratedVoltage"])
+        _number(voltage, .01, 100_000, field="Rated voltage (V)")
     if effective_kind == "led":
         validate_led_parameters(properties)
     if effective_kind in NATIVE_DEFINITIONS:
@@ -150,9 +160,28 @@ def _parse_sheets(value) -> list[dict]:
         name = _text(sheet.get("name"), MAX_SHEET_NAME_LENGTH, "sheet name").strip()
         if not name:
             raise ValueError("Sheet name must not be empty")
-        sheets.append({"id": identity, "name": name,
-                       "width": _number(sheet.get("width"), MIN_SHEET_SIZE, MAX_SHEET_SIZE, "sheet width"),
-                       "height": _number(sheet.get("height"), MIN_SHEET_SIZE, MAX_SHEET_SIZE, "sheet height")})
+        parsed = {"id": identity, "name": name,
+                  "width": _number(sheet.get("width"), MIN_SHEET_SIZE, MAX_SHEET_SIZE, "sheet width"),
+                  "height": _number(sheet.get("height"), MIN_SHEET_SIZE, MAX_SHEET_SIZE, "sheet height")}
+        for key, choices, label in (
+            ("paperSize", (CUSTOM_PAPER_SIZE, *PAPER_SIZES_MM), "sheet paper size"),
+            ("orientation", SHEET_ORIENTATIONS, "sheet orientation"),
+        ):
+            if key in sheet:
+                if sheet[key] not in choices:
+                    raise ValueError(f"Invalid {label}")
+                parsed[key] = sheet[key]
+        if "showTitleBlock" in sheet:
+            if not isinstance(sheet["showTitleBlock"], bool):
+                raise ValueError("Invalid title block visibility")
+            parsed["showTitleBlock"] = sheet["showTitleBlock"]
+        if "titleBlock" in sheet:
+            block = _object(sheet["titleBlock"], "title block")
+            parsed["titleBlock"] = {
+                key: _text(block[key], limit, f"title block {label.lower()}")
+                for key, (label, limit) in TITLE_BLOCK_FIELDS.items() if key in block
+            }
+        sheets.append(parsed)
     return sheets
 
 
@@ -176,6 +205,7 @@ def parse_project(text: str, registry: ComponentRegistry) -> dict:
         result["sheets"] = _parse_sheets(root["sheets"])
     sheet_ids = {sheet["id"] for sheet in project_sheets(result)}
     endpoints = set()
+    no_connect = set()
     ids = set()
     placements = {}
     for raw in parts:
@@ -192,8 +222,10 @@ def parse_project(text: str, registry: ComponentRegistry) -> dict:
             raise ValueError(f"Component {kind} requires circuit schema {SCHEMAS[minimum]}")
         position = _object(c.get("position"), "position")
         properties = _object(c.get("properties"), "properties")
-        if len(properties.keys() - SCHEMATIC_DISPLAY_PROPERTIES) > 50:
+        if len(properties.keys() - SCHEMATIC_DISPLAY_PROPERTIES - {EXCLUDE_FROM_SIMULATION}) > 50:
             raise ValueError("Too many component properties")
+        if EXCLUDE_FROM_SIMULATION in properties and not isinstance(properties[EXCLUDE_FROM_SIMULATION], bool):
+            raise ValueError("Exclude from simulation must be boolean.")
         props = {}
         for key, value in properties.items():
             if not isinstance(key, str) or len(key) > 100 or key in ("__proto__", "prototype", "constructor"):
@@ -218,6 +250,16 @@ def parse_project(text: str, registry: ComponentRegistry) -> dict:
             if sheet_id not in sheet_ids:
                 raise ValueError(f"Component '{identity}' refers to unknown sheet '{sheet_id}'")
             component["sheetId"] = sheet_id
+        if NO_CONNECT_PINS in c:
+            markers = c[NO_CONNECT_PINS]
+            available = {pin["id"] for pin in definition["pins"] if supports_no_connect(kind, pin)}
+            if (not isinstance(markers, list) or len(markers) > len(available)
+                    or any(not isinstance(pin, str) or pin not in available for pin in markers)
+                    or len(set(markers)) != len(markers)):
+                raise ValueError("No Connect markers must name unique physical component pins.")
+            if markers:
+                component[NO_CONNECT_PINS] = sorted(markers)
+                no_connect.update((identity, pin) for pin in markers)
         components.append(component)
         placements[identity] = component_sheet_id(component, result)
         endpoints.update((identity, p["id"]) for p in definition["pins"])
@@ -234,6 +276,8 @@ def parse_project(text: str, registry: ComponentRegistry) -> dict:
             raise ValueError("Virtual instrument endpoints require schema 1.4.0")
         if a not in endpoints or b not in endpoints:
             raise ValueError("Wire references an unknown pin")
+        if a in no_connect or b in no_connect:
+            raise ValueError("A wired pin cannot have a No Connect marker.")
         if placements[a[0]] != placements[b[0]]:
             raise ValueError("Use named ports to connect pins on different sheets")
         pair = tuple(sorted((a, b)))
@@ -247,6 +291,15 @@ def parse_project(text: str, registry: ComponentRegistry) -> dict:
             parsed_wire["routing"] = validate_wire_routing(wire["routing"])
         if "routingBias" in wire:
             parsed_wire["routingBias"] = _number(wire["routingBias"], 0, 1, "wire bend bias")
+        if "routingPoints" in wire:
+            points = wire["routingPoints"]
+            if not isinstance(points, list) or not 1 <= len(points) <= 256:
+                raise ValueError("Wire routes must have between 1 and 256 intermediate points")
+            parsed_wire["routingPoints"] = [
+                {axis: _number(_object(point, "wire point").get(axis), -200000, 200000, "wire coordinate")
+                 for axis in ("x", "y")}
+                for point in points
+            ]
         if "strokeWidth" in wire:
             parsed_wire["strokeWidth"] = validate_wire_width(wire["strokeWidth"])
         result["wires"].append(parsed_wire)

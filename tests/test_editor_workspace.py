@@ -13,7 +13,9 @@ def test_properties_dock_and_menu_reopen_same_independent_editor(qtbot, tmp_path
     floating = window.code_window
     floating.close()
     try:
-        assert window.docks["inspector"].widget() is window.inspector
+        properties = window.docks["inspector"].widget()
+        assert properties.currentWidget() is window.sheet_properties
+        assert properties.indexOf(window.inspector) >= 0
         assert not floating.isVisible()
         menu_bar = window.menuBar()
         menus = {action.text().replace("&", ""): action.menu() for action in menu_bar.actions()}

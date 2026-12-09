@@ -163,7 +163,7 @@ def _two_pin_switch(painter, layout, kind, pressed):
         painter.drawEllipse(QPointF(handle_x, y + 20), 3, 3)
 
 
-def _coil(painter, layout, voltage, *, show_value):
+def _coil(painter, layout, voltage, *, show_value, show_pin_labels):
     x = 50
     top = layout.pins["COIL_POS"][1]
     bottom = layout.pins["COIL_NEG"][1]
@@ -176,13 +176,14 @@ def _coil(painter, layout, voltage, *, show_value):
     painter.drawPath(coil)
     for rail_x in (71, 76):
         painter.drawLine(QLineF(rail_x, top - 5, rail_x, bottom + 5))
-    _legend(painter, 5, top - 18, 45, "COIL+")
-    _legend(painter, 5, bottom + 1, 45, "COIL−")
+    if show_pin_labels:
+        _legend(painter, 5, top - 18, 45, "COIL+")
+        _legend(painter, 5, bottom + 1, 45, "COIL−")
     if show_value:
         _legend(painter, 52, bottom + 1, 53, f"{voltage:g} V")
 
 
-def _contacts(painter, layout, *, energized, right_common, driver=False):
+def _contacts(painter, layout, *, energized, right_common, show_pin_labels, driver=False):
     common_pins = [name for name in layout.pins if name.startswith("COM")]
     pivot_x = layout.width - 121 if right_common else 63
     throw_x = layout.width - 63
@@ -195,10 +196,12 @@ def _contacts(painter, layout, *, energized, right_common, driver=False):
         com_x, com_y = layout.pins[common]
         if right_common:
             _trace(painter, (pivot_x, y + 4), (pivot_x, com_y), (com_x, com_y))
-            _legend(painter, layout.width - 49, com_y + 1, 42, common)
+            if show_pin_labels:
+                _legend(painter, layout.width - 49, com_y + 1, 42, common)
         else:
             _trace(painter, (com_x, com_y), (pivot_x - 4, y))
-            _legend(painter, 6, y + 1, 46, common)
+            if show_pin_labels:
+                _legend(painter, 6, y + 1, 46, common)
         painter.drawEllipse(QPointF(pivot_x, y), 4, 4)
         for target in (no, nc):
             if target not in layout.pins:
@@ -206,7 +209,8 @@ def _contacts(painter, layout, *, energized, right_common, driver=False):
             tx, ty = layout.pins[target]
             _trace(painter, (throw_x + 4, ty), (tx, ty))
             painter.drawEllipse(QPointF(throw_x, ty), 4, 4)
-            _legend(painter, layout.width - 53, ty - 18, 46, target)
+            if show_pin_labels:
+                _legend(painter, layout.width - 53, ty - 18, 46, target)
         selected = no if energized else nc
         terminal = layout.pins.get(selected)
         _blade(painter, (pivot_x, y), (throw_x, terminal[1] if terminal else y - 1), terminal is not None)
@@ -221,31 +225,33 @@ def _contacts(painter, layout, *, energized, right_common, driver=False):
     painter.restore()
 
 
-def _relay_module(painter, layout, energized):
+def _relay_module(painter, layout, energized, *, show_value, show_pin_labels):
     left = 57
     box = QRectF(left, 33, 63, 71)
     painter.drawRoundedRect(box, 4, 4)
-    painter.drawText(box, Qt.AlignmentFlag.AlignCenter, "5 V\ndriver")
+    painter.drawText(box, Qt.AlignmentFlag.AlignCenter, "5 V\ndriver" if show_value else "Driver")
     for pin in ("VCC", "GND", "IN"):
         x, y = layout.pins[pin]
         painter.drawLine(QLineF(x, y, left, y))
-        _legend(painter, 2, y - 18, 47, pin)
-    _contacts(painter, layout, energized=energized, right_common=True, driver=True)
+        if show_pin_labels:
+            _legend(painter, 2, y - 18, 47, pin)
+    _contacts(painter, layout, energized=energized, right_common=True, show_pin_labels=show_pin_labels, driver=True)
 
 
-def _addressable_led(painter, layout, values):
+def _addressable_led(painter, layout, values, *, show_pin_labels):
     vdd, din = (layout.pins[pin][1] for pin in ("VDD", "DIN"))
     box = QRectF(layout.width / 2 - 27, vdd - 12, 54, din - vdd + 24)
     painter.drawRoundedRect(box, 5, 5)
     for pin, (x, y) in layout.pins.items():
         edge = box.left() if x == 0 else box.right()
         painter.drawLine(QLineF(x, y, edge, y))
-        _legend(painter, min(x, edge), y - 17, abs(x - edge), pin)
+        if show_pin_labels:
+            _legend(painter, min(x, edge), y - 17, abs(x - edge), pin)
     paint_addressable_pixels(painter, box.center(), values)
 
 
 def paint_schematic(painter: QPainter, layout: SchematicLayout, component: dict, state: dict,
-                    *, lit=False, selected=False, show_captions=True):
+                    *, lit=False, selected=False, show_captions=True, show_pin_labels=True):
     """@brief Paint schematic artwork using runtime state without modifying document data.
     @param painter Painter with the component's local coordinate transform.
     @param layout Matched schematic layout with all electrical terminals.
@@ -254,6 +260,7 @@ def paint_schematic(painter: QPainter, layout: SchematicLayout, component: dict,
     @param lit Electrical LED conduction from runtime projection.
     @param selected Draw the canvas selection outline.
     @param show_captions Include built-in reference and value text for detached previews.
+    @param show_pin_labels Include terminal identifiers without affecting the terminals.
     """
     painter.save()
     colors = canvas_colors()
@@ -279,22 +286,27 @@ def paint_schematic(painter: QPainter, layout: SchematicLayout, component: dict,
         geometry = compact_led_artwork(color)
         artwork = encode_symbol_artwork(geometry)
         paint_symbol_artwork(painter, QRectF(0, 0, layout.width, layout.height), artwork, painter.pen().color(), led_lit=lit)
-        _legend(painter, 4, y + 5, 20, "A")
-        _legend(painter, layout.width - 24, y + 5, 20, "K")
+        if show_pin_labels:
+            _legend(painter, 4, y + 5, 20, "A")
+            _legend(painter, layout.width - 24, y + 5, 20, "K")
     elif kind == "ws2812":
-        _addressable_led(painter, layout, values)
+        _addressable_led(painter, layout, values, show_pin_labels=show_pin_labels)
     elif resistor:
         artwork = encode_symbol_artwork(compact_resistor_artwork(kind))
         paint_symbol_artwork(painter, QRectF(0, 0, layout.width, layout.height), artwork, painter.pen().color())
     elif kind in _TWO_PIN_SWITCHES:
         _two_pin_switch(painter, layout, kind, switch_closed(component, state))
     elif kind in LATCHING_SWITCHES:
-        _contacts(painter, layout, energized=switch_closed(component, state), right_common=False)
+        _contacts(painter, layout, energized=switch_closed(component, state), right_common=False,
+                  show_pin_labels=show_pin_labels)
     elif kind.startswith("relay-"):
-        _coil(painter, layout, props.get("ratedVoltage", 12 if kind == "relay-spst-12v" else 5), show_value=show_captions)
-        _contacts(painter, layout, energized=values.get("energized", False), right_common=True)
+        _coil(painter, layout, props.get("ratedVoltage", 12 if kind == "relay-spst-12v" else 5),
+              show_value=show_captions, show_pin_labels=show_pin_labels)
+        _contacts(painter, layout, energized=values.get("energized", False), right_common=True,
+                  show_pin_labels=show_pin_labels)
     elif kind == "relay":
-        _relay_module(painter, layout, values.get("energized", False))
+        _relay_module(painter, layout, values.get("energized", False),
+                      show_value=show_captions, show_pin_labels=show_pin_labels)
     elif kind == "dc-supply":
         painter.drawEllipse(QPointF(center, y), 18, 18)
         painter.drawLine(QLineF(0, y, center - 18, y))
@@ -302,4 +314,7 @@ def paint_schematic(painter: QPainter, layout: SchematicLayout, component: dict,
         painter.drawText(QRectF(center - 17, y - 10, 34, 20), Qt.AlignmentFlag.AlignCenter, "+  −")
         if show_captions:
             _legend(painter, 0, 80, layout.width, f"{props.get('voltage', 12):g} V DC")
+    if show_pin_labels and (resistor or kind in _TWO_PIN_SWITCHES or kind == "dc-supply"):
+        for pin, (x, y) in layout.pins.items():
+            _legend(painter, 4 if x == 0 else layout.width - 24, y + 4, 20, pin)
     painter.restore()

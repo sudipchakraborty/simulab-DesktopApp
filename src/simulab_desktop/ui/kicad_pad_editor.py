@@ -18,6 +18,7 @@ from .editor_grid import EditorGridControls, EditorGridSettings, LengthSpinBox, 
 from .editor_icons import set_editor_icon
 from .footprint_spacing import PadSpacingControls
 from .kicad_pad_canvas import KiCadPadCanvas, kicad_pad_with_bounds
+from .value_entry import bind_enter_commit
 
 
 _TYPES = {
@@ -251,6 +252,7 @@ class KiCadPadEditor(QDialog):
         self.number.setAccessibleName("Pad number")
         self.number.setMaxLength(32)
         self.number.editingFinished.connect(self._renumber)
+        bind_enter_commit(self.number, self._renumber)
         fields.addRow("Number", self.number)
         self.kind = self._combo(_TYPES, "modelKiCadPadType", "Pad type", "kind")
         self.shape = self._combo(_SHAPES, "modelKiCadPadShape", "Shape", "shape")
@@ -271,6 +273,7 @@ class KiCadPadEditor(QDialog):
                 control.valueChanged.connect(lambda _value, name=field: self._remember(name))
             control.setAccessibleName(label)
             control.setObjectName(f"modelKiCadPad_{field}")
+            bind_enter_commit(control)
             control.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             self.fields[field] = control
             self._captions[field] = QLabel(label)

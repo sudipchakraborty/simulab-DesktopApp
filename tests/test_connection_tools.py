@@ -1,13 +1,26 @@
 """Exercise named rail integration and placement from the main menu."""
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QMainWindow
+from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QApplication, QDialog, QMainWindow, QMenu
 
 from simulab_desktop.core.documents import new_workspace
 from simulab_desktop.core.editing import connect, delete_components
 from simulab_desktop.core.ports import port_net_name
 from simulab_desktop.core.registry import create_registry
 from test_runtime import Bridge
+
+
+def test_direction_icons_have_the_reference_stems(qtbot):
+    from simulab_desktop.ui.port_symbols import port_icon
+
+    for kind, expected in (
+        ("input-port", (False, True)),
+        ("output-port", (True, False)),
+        ("bidirectional-port", (True, True)),
+    ):
+        icon = port_icon(kind, QColor("black")).pixmap(28, 18).toImage()
+        assert tuple(icon.pixelColor(x, 9).alpha() > 0 for x in (4, 22)) == expected, kind
 
 
 def test_named_rails_span_sheets_and_use_a_fallback_only_without_the_explicit_source():
@@ -73,8 +86,9 @@ def test_connection_menu_emits_each_placement_request(qtbot):
     owner.show()
     assert menubar.actions()[-1] is tools.menuAction()
     assert not tools.isVisible() and not owner.findChildren(QDialog)
+    assert [action.text().replace("&", "") for action in tools.actions()[:3]] == ["IN(I)", "OUT(O)", "BI(B)"]
 
-    for kind in ("input-port", "output-port", "bidirectional-port", "power-5v",
+    for kind in ("input-port", "output-port", "bidirectional-port", "power-3v3", "power-5v",
                  "power-12v", "power-ground", "power-vcc"):
         qtbot.mouseClick(menubar, Qt.MouseButton.LeftButton,
                          pos=menubar.actionGeometry(tools.menuAction()).center())
@@ -85,3 +99,86 @@ def test_connection_menu_emits_each_placement_request(qtbot):
             qtbot.mouseClick(tools, Qt.MouseButton.LeftButton, pos=tools.actionGeometry(action).center())
         assert request.args == [kind]
         assert not tools.isVisible()
+
+
+def test_sheet_connector_placement_and_navigation_follow_saved_net_names(qtbot, tmp_path):
+    from simulab_desktop.ui.main_window import MainWindow
+
+    window = MainWindow(create_registry(), data_dir=tmp_path, restore=False)
+    qtbot.addWidget(window)
+    window.show()
+    window.code_window.hide()
+    try:
+        window.commit_project({**window.project, "sheets": [
+            {"id": identity, "name": name, "width": 1200, "height": 800}
+            for identity, name in (("sheet-1", "Controller"), ("sheet-2", "Indicators"), ("sheet-3", "Inputs"))
+        ]})
+        connector_menu = window.findChild(QMenu, "add-sheet-connector")
+        assert connector_menu is not None
+
+        def place_connector(sheet_id, kind, name, position):
+            window._show_sheet(sheet_id)
+            next(action for action in connector_menu.actions() if action.data() == kind).trigger()
+            viewport_position = window.view.mapFromScene(position)
+            assert window.view.viewport().rect().contains(viewport_position)
+            qtbot.mouseClick(window.view.viewport(), Qt.MouseButton.LeftButton, pos=viewport_position)
+            identifier, = window.scene.selected_components()
+            window.inspector.fields["netName"].setText(name)
+            qtbot.mouseClick(window.inspector.apply_button, Qt.MouseButton.LeftButton)
+            return identifier
+
+        sender = place_connector("sheet-1", "output-port", "ENABLE", QPointF(400, 200))
+        match = place_connector("sheet-2", "input-port", "ENABLE", QPointF(500, 250))
+        place_connector("sheet-3", "input-port", "enable", QPointF(500, 250))
+        path = tmp_path / "connectors.simulab.json"
+        assert window.save_to(path)
+        assert window.open_path(path, confirm=False)
+        window._show_sheet("sheet-1")
+        item = window.scene.parts[sender]
+        assert "Indicators" in item.toolTip()
+        assert "Inputs" not in item.toolTip()
+        destinations = []
+
+        def follow_match():
+            popup = QApplication.activePopupWidget()
+            if not isinstance(popup, QMenu):
+                return
+            try:
+                match_menu = popup.findChild(QMenu, "matching-connector-sheets")
+                if match_menu is not None:
+                    destinations.extend(action.text() for action in match_menu.actions())
+                    match_menu.actions()[0].trigger()
+            finally:
+                popup.close()
+
+        QTimer.singleShot(100, follow_match)
+        qtbot.mouseClick(window.view.viewport(), Qt.MouseButton.RightButton,
+                         pos=window.view.mapFromScene(item.sceneBoundingRect().center()))
+        assert destinations == ["Indicators"]
+        assert window.scene.sheet_id == "sheet-2"
+        assert window.scene.selected_components() == [match]
+        assert not window.dirty
+    finally:
+        window.dirty = False
+        window.close()
+
+
+def test_3v3_named_rail_has_a_physical_power_entry_when_needed():
+    from simulab_desktop.pcb.project import PcbProject, build_board_plan
+
+    registry = create_registry()
+    project = new_workspace(registry)["circuit"]
+    for identity, kind in (("positive", "power-3v3"), ("return", "power-ground"), ("load", "resistor")):
+        part = registry.create(kind)
+        part["id"] = identity
+        project["components"].append(part)
+    for source, destination in (("positive", "1"), ("return", "2")):
+        project = connect(project, {"componentId": source, "pinId": "P"},
+                          {"componentId": "load", "pinId": destination}, registry)
+
+    plan = build_board_plan(project, registry, PcbProject("3.3 V supply"))
+    parts = {part["id"]: part for part in plan["parts"]}
+    assert set(parts) == {"load", "simulab-power-entry-3.3v"}
+    assert parts["simulab-power-entry-3.3v"]["pads"] == parts["load"]["pads"]
+    assert len(set(parts["load"]["pads"].values())) == 2
+    assert any("Pad 1 is 3.3V and pad 2 is GND" in warning for warning in plan["warnings"])

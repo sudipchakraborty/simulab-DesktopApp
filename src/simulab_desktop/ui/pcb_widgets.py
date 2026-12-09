@@ -20,11 +20,14 @@ from ..pcb.kicad import BoardAirwires
 from ..pcb.project import FootprintBinding, catalog_assignment_candidates
 from .pcb_canvas_editing import BoardCanvasGestures
 from .pcb_edit_preview import LiveRoutePreview, PendingBoardArtwork
+from .theme import DARK_WHITE_CANVAS
 
 
+_LIGHT_PLOT_GUIDES = ("#006890", "#007b69")
 _CANVAS_THEMES = {
     "dark": ("#101821", "#1c2731", "#78d4ef", "#59e8bd"),
-    "light": ("#e4ebef", "#f8fafc", "#006890", "#007b69"),
+    DARK_WHITE_CANVAS: ("#ffffff", "#ffffff", *_LIGHT_PLOT_GUIDES),
+    "light": ("#e4ebef", "#f8fafc", *_LIGHT_PLOT_GUIDES),
     "contrast": ("#090909", "#000000", "#88eeff", "#78ffc5"),
 }
 _SVG_COLOR = re.compile(rb'(?<=")#[0-9a-fA-F]{6}(?=")')
@@ -106,7 +109,7 @@ class BoardPreview(BoardCanvasGestures):
         self.select_footprint(self._selection_bounds)
 
     def _themed_svg(self, svg):
-        palette = _PLOT_PALETTES.get(self._theme)
+        palette = _PLOT_PALETTES.get("light" if self._theme == DARK_WHITE_CANVAS else self._theme)
         if palette:
             svg = _SVG_COLOR.sub(lambda match: palette.get(match[0], match[0]), svg)
         return QByteArray(svg)

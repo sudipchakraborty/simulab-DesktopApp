@@ -1,6 +1,18 @@
 """@brief Resolve independent reference and value text from a schematic component."""
 
-from .ports import PORT_KINDS, port_net_name
+from .capacitors import CAPACITANCE_PROPERTY, CAPACITOR_MODEL, format_capacitance
+from .inline_tools import INLINE_TOOL_KINDS
+from .ports import LABELED_PORT_KINDS, PORT_KINDS, port_net_name
+
+
+def caption_defaults(kind: str) -> dict[str, bool]:
+    """@brief Return canvas annotation defaults for the supplied component kind.
+    @param kind Registered component kind.
+    @return Reference, value or net name, and terminal label visibility defaults.
+    """
+    return {"showReference": kind not in PORT_KINDS | INLINE_TOOL_KINDS,
+            "showValue": kind in LABELED_PORT_KINDS,
+            "showPinLabels": False}
 
 
 _MEASUREMENTS = (
@@ -25,11 +37,14 @@ def component_captions(component: dict, definition: dict) -> tuple[str, str]:
     designator = properties.get("designator", "").strip()
     legend = f"{designator} · {label}" if designator and label not in ("", name, designator) else designator or label or name
     if component["kind"] in PORT_KINDS:
-        return legend, port_net_name(component) or name
+        net_name = port_net_name(component)
+        return legend, net_name if component["kind"] in LABELED_PORT_KINDS else net_name or name
     explicit = properties.get("value")
     if isinstance(explicit, str) and explicit.strip():
         return legend, explicit.strip()
     values = {**definition.get("defaultProperties", {}), **properties}
+    if definition.get("engineKind", component["kind"]) == CAPACITOR_MODEL and CAPACITANCE_PROPERTY in values:
+        return legend, format_capacitance(values[CAPACITANCE_PROPERTY])
     for key, suffix, scale in _MEASUREMENTS:
         number = values.get(key)
         if type(number) in (int, float):

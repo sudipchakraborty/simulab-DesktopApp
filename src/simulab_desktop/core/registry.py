@@ -11,10 +11,13 @@ import sys
 from typing import Iterable
 from uuid import uuid4
 
+from .capacitors import CAPACITOR_MODEL, capacitor_aliases
+from .inline_tools import VOLTAGE_PROBE_KIND, inline_tool_definitions, project_inline_tools
 from .native_parts import DEFINITIONS, NATIVE_KINDS, RESISTOR_PRESETS, add_native_electrical_branches
 from .physics_parameters import LED_DEFAULTS
 from .ports import flatten_named_ports, port_definitions
 from .sheets import flatten_sheet_positions
+from .simulation_exclusion import EXCLUDE_FROM_SIMULATION, simulation_circuit
 from .variants import VARIANT_CATEGORIES, portable_variants, project_runtime_variants, variant_definitions
 
 
@@ -196,6 +199,7 @@ class ComponentRegistry:
         @return Detached circuit with plain junctions and the original custom kinds, if any.
         """
         mapped, _ = self._flattened_project(project, arrange_sheets)
+        project_inline_tools(mapped)
         for part in mapped["components"]:
             definition = self._definitions[part["kind"]]
             if definition.get("schematicOnly") is True or any("enginePinId" in pin for pin in definition["pins"]):
@@ -215,11 +219,16 @@ class ComponentRegistry:
                     properties.pop(key, None)
         return mapped
 
-    def _flattened_project(self, project: dict, arrange_sheets: bool) -> tuple[dict, dict[str, int]]:
+    def _flattened_project(self, project: dict, arrange_sheets: bool, *, for_simulation=False) -> tuple[dict, dict[str, float]]:
         from .documents import parse_project
         from .schematic_geometry import strip_schematic_geometry
 
         mapped = parse_project(json.dumps(project, allow_nan=False), self)
+        if for_simulation:
+            mapped = simulation_circuit(mapped)
+        else:
+            for component in mapped["components"]:
+                component["properties"].pop(EXCLUDE_FROM_SIMULATION, None)
         strip_schematic_geometry(mapped)
         if arrange_sheets:
             flatten_sheet_positions(mapped)
@@ -235,11 +244,16 @@ class ComponentRegistry:
         @param project Validated circuit from the host, including any native layout and port data.
         @return Deep copy using upstream kinds. Missing models or incompatible pins raise ValueError.
         """
-        mapped, rails = self._flattened_project(project, False)
+        mapped, rails = self._flattened_project(project, False, for_simulation=True)
+        probes = project_inline_tools(mapped)
         project_runtime_variants(mapped)
         if rails:
             mapped.setdefault("desktopDevices", []).extend(
                 {"id": identity, "kind": "named-power-rail", "voltage": voltage} for identity, voltage in rails.items()
+            )
+        if probes:
+            mapped.setdefault("desktopDevices", []).extend(
+                {"id": identity, "kind": VOLTAGE_PROBE_KIND} for identity in probes
             )
         pin_aliases = {}
         for component in mapped["components"]:
@@ -282,7 +296,10 @@ class ComponentRegistry:
 
 def create_registry(plugin_paths: Iterable[str | Path] = ()) -> ComponentRegistry:
     """@brief Load installed resources and caller-selected plugins; no project-root assumptions."""
+    from ..components.zs042 import DS3231_MODULE_KIND, ds3231_module_definition
+
     registry = ComponentRegistry(RESOURCES / "catalog.json", additional_definitions=DEFINITIONS)
+    registry.register(DS3231_MODULE_KIND, ds3231_module_definition(registry.get("ds3231")))
     registry._definitions["led"]["defaultProperties"].update(LED_DEFAULTS)
     nano = registry._definitions["nano"]
     nano["description"] = "ATmega328P at 16 MHz with eight ADC inputs. A6 and A7 are analog inputs only."
@@ -293,7 +310,11 @@ def create_registry(plugin_paths: Iterable[str | Path] = ()) -> ComponentRegistr
         registry._definitions[kind]["category"] = category
     for kind, definition in variant_definitions(registry.get).items():
         registry.register(kind, definition)
+    for kind, definition in capacitor_aliases(registry.get(CAPACITOR_MODEL)).items():
+        registry.register(kind, definition)
     for kind, definition in port_definitions().items():
+        registry.register(kind, definition)
+    for kind, definition in inline_tool_definitions().items():
         registry.register(kind, definition)
     registry.load_plugins(plugin_paths)
     return registry

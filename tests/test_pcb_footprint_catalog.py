@@ -75,6 +75,37 @@ def test_connector_footprint_requires_explicit_assignment():
     assert plan["parts"][0]["mapped_pads"] == ["1", "2"]
 
 
+def test_ds3231_module_uses_its_own_six_pin_socket_in_board_plan():
+    from simulab_desktop.core.editing import connect
+    from simulab_desktop.footprints.catalog import footprint_catalog
+    from simulab_desktop.pcb.project import PcbProject, build_board_plan, pcb_parts
+
+    catalog = footprint_catalog()
+    profile = catalog["ds3231-module"]
+    assert profile.mounting == "connector"
+    assert profile.source == "Connector_PinSocket_2.54mm:PinSocket_1x06_P2.54mm_Vertical"
+    assert profile.pins == {"32K": ("1",), "SQW": ("2",), "SCL": ("3",), "SDA": ("4",),
+                            "VCC": ("5",), "GND": ("6",), "SCL2": ("3",), "SDA2": ("4",),
+                            "VCC2": ("5",), "GND2": ("6",)}
+    assert catalog["ds3231"].pins["VCC"] == ("1",)
+
+    registry = create_registry()
+    circuit = new_workspace(registry)["circuit"]
+    module, header = registry.create("ds3231-module"), registry.create("terminal-4")
+    circuit["components"] = [module, header]
+    for pad, pin in enumerate(("SCL2", "SDA2", "VCC2", "GND2"), 1):
+        circuit = connect(circuit, {"componentId": module["id"], "pinId": pin},
+                          {"componentId": header["id"], "pinId": str(pad)}, registry)
+    rows = {row["kind"]: row for row in pcb_parts(circuit, registry)}
+    assert rows["ds3231-module"]["suggested"] is None
+    selected = PcbProject("ZS-042 test", bindings={row["id"]: row["catalog_binding"] for row in rows.values()})
+    parts = {part["kind"]: part for part in build_board_plan(circuit, registry, selected)["parts"]}
+    rtc, carrier = parts["ds3231-module"], parts["terminal-4"]
+    assert rtc["footprint"] == profile.source
+    assert rtc["mapped_pads"] == ["1", "2", "3", "4", "5", "6"]
+    assert rtc["pads"] == {str(pad + 2): carrier["pads"][str(pad)] for pad in range(1, 5)}
+
+
 @pytest.mark.parametrize(("kind", "diameter"), [("pcb-hole-40mm", 40), ("pcb-hole-4mm", 4)])
 def test_mounting_hole_uses_the_requested_drill_with_no_electrical_pads(kind, diameter):
     from simulab_desktop.footprints import load_footprint

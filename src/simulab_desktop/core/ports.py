@@ -2,17 +2,33 @@
 
 from __future__ import annotations
 
+from .inline_tools import SHORT_LINK_KIND
+from .sheets import component_sheet_id
+
+NET_LABEL_KIND = "net-label"
 _PORT_NAMES = {"input-port": "Input port", "output-port": "Output port", "bidirectional-port": "Bidirectional port"}
-PORT_DEFAULT_NETS = {"power-5v": "5V", "power-12v": "12V", "power-ground": "GND", "power-vcc": "VCC"}
-_DEFAULT_RAIL_VOLTAGES = {"power-5v": 5, "power-12v": 12, "power-ground": 0}
-PORT_KINDS = frozenset((*_PORT_NAMES, *PORT_DEFAULT_NETS))
-LOGICAL_CONNECTION_KINDS = PORT_KINDS | {"junction"}
+_NET_MARKER_NAMES = {
+    "net-flag-right": "Net flag (right)",
+    "net-flag-left": "Net flag (left)",
+    "net-flag-bidirectional": "Net flag (bidirectional)",
+    NET_LABEL_KIND: "Net label",
+}
+_PASSIVE_GROUND_NAMES = {"power-earth": "Protective earth (PE)", "power-analog-ground": "Analog ground (AGND)"}
+PORT_DEFAULT_NETS = {"power-3v3": "3.3V", "power-5v": "5V", "power-12v": "12V",
+                     "power-ground": "GND", "power-earth": "PE", "power-analog-ground": "AGND", "power-vcc": "VCC"}
+_DEFAULT_RAIL_VOLTAGES = {"power-3v3": 3.3, "power-5v": 5, "power-12v": 12, "power-ground": 0}
+SIGNAL_PORT_KINDS = frozenset(_PORT_NAMES)
+NET_MARKER_KINDS = frozenset(_NET_MARKER_NAMES)
+LABELED_PORT_KINDS = SIGNAL_PORT_KINDS | NET_MARKER_KINDS
+GROUND_PORT_KINDS = frozenset(("power-ground", *_PASSIVE_GROUND_NAMES))
+PORT_KINDS = LABELED_PORT_KINDS | frozenset(PORT_DEFAULT_NETS)
+LOGICAL_CONNECTION_KINDS = PORT_KINDS | {"junction", SHORT_LINK_KIND}
 PORT_PIN = "P"
 MAX_PORT_NAME_LENGTH = 100
 
 
 def port_definitions() -> dict[str, dict]:
-    """@brief Return detached palette definitions for signal ports and named power symbols."""
+    """@brief Return detached catalog definitions for the named connection symbols."""
     return {
         kind: {
             "name": label,
@@ -21,14 +37,17 @@ def port_definitions() -> dict[str, dict]:
                 "Shares this named rail across sheets. Its default name supplies the nominal voltage in Desktop "
                 "simulation when there is no direct driver on the net."
                 if kind in _DEFAULT_RAIL_VOLTAGES else
+                "Shares a passive named ground across sheets. Wire it to the intended electrical reference."
+                if kind in _PASSIVE_GROUND_NAMES else
                 "Shares the named rail across sheets. Connect a DC supply or a controller rail to set its voltage."
                 if kind in PORT_DEFAULT_NETS else
-                "Wire a local pin to this port. Enter the same case-sensitive Net name on other ports to join them."
+                "Wire a local pin to this sheet connector. Enter the same case-sensitive Net name on other "
+                "connectors to join them across sheets."
             ),
             "pins": [{"id": PORT_PIN, "label": "Net", "electricalType": "passive"}],
             "defaultProperties": {"netName": PORT_DEFAULT_NETS.get(kind, "")},
         }
-        for kind, label in {**_PORT_NAMES, **PORT_DEFAULT_NETS}.items()
+        for kind, label in {**_PORT_NAMES, **_NET_MARKER_NAMES, **PORT_DEFAULT_NETS, **_PASSIVE_GROUND_NAMES}.items()
     }
 
 
@@ -57,7 +76,22 @@ def named_port_groups(components: list[dict]) -> dict[str, list[str]]:
     return groups
 
 
-def implicit_rail_voltage(component: dict) -> int | None:
+def port_sheet_links(project: dict) -> dict[str, dict[str, list[str]]]:
+    """@brief Index named port IDs by net name and sheet for schematic navigation.
+
+    @param project Validated circuit with local named connection symbols.
+    @return Port IDs in document order for each named net on each sheet.
+    """
+    links: dict[str, dict[str, list[str]]] = {}
+    for component in project["components"]:
+        name = port_net_name(component)
+        if name:
+            sheet_id = component_sheet_id(component, project)
+            links.setdefault(name, {}).setdefault(sheet_id, []).append(component["id"])
+    return links
+
+
+def implicit_rail_voltage(component: dict) -> float | None:
     """@brief Return the standard voltage for a power symbol using its original name.
     @param component Validated part whose current net label determines the opt-in default.
     @return Nominal voltage in volts or None for passive aliases and user-defined rail names.
@@ -68,7 +102,7 @@ def implicit_rail_voltage(component: dict) -> int | None:
     return None
 
 
-def flatten_named_ports(project: dict) -> dict[str, int]:
+def flatten_named_ports(project: dict) -> dict[str, float]:
     """@brief Translate port groups into explicit common junction endpoints on the portable circuit.
 
     @param project A detached, validated circuit to rewrite for the existing engine or browser.

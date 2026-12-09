@@ -38,6 +38,36 @@ def test_annotated_schematic_reference_reaches_ki_cad_plan():
     assert plan["parts"][0]["reference"] == "EX7"
 
 
+def test_library_preview_uses_the_reference_of_the_part_dropped_on_canvas(qtbot, tmp_path):
+    from PySide6.QtCore import QMimeData, QPointF, Qt
+    from PySide6.QtGui import QDropEvent
+
+    from simulab_desktop.ui.main_window import MainWindow
+
+    window = MainWindow(create_registry(), data_dir=tmp_path, restore=False)
+    qtbot.addWidget(window, before_close_func=lambda app: setattr(app, "dirty", False))
+    window.show()
+    window.code_window.hide()
+    window.place_component("uno", 170, 130)
+    kind = "yd-esp32-s3"
+    window._preview_library_component(kind, window.library.mapToGlobal(window.library.rect().center()))
+    preview = window.component_preview
+    assert preview.isVisible()
+    assert preview.image._symbol.component["properties"]["designator"] == "U2"
+
+    mime = QMimeData()
+    mime.setData("application/x-simulab-component", kind.encode("utf-8"))
+    for index, reference in enumerate(("U2", "U3"), start=2):
+        drop = QDropEvent(QPointF(window.view.viewport().rect().center()), Qt.DropAction.CopyAction, mime,
+                          Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        window.view.dropEvent(drop)
+        assert drop.isAccepted()
+        placed = window.project["components"][-1]
+        assert len(window.project["components"]) == index
+        assert placed["properties"]["designator"] == reference
+        assert preview.image._symbol.component["properties"] == placed["properties"]
+
+
 def test_component_editor_saves_prefix_and_finds_component_by_library_group(qtbot, tmp_path):
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QLineEdit, QPushButton, QTreeWidget

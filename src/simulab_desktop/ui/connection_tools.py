@@ -1,5 +1,7 @@
 """@brief Main-menu placement commands for schematic connections."""
 
+from collections.abc import Callable
+
 from PySide6.QtCore import QEvent, Signal
 from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QMenu
@@ -7,19 +9,37 @@ from PySide6.QtWidgets import QMenu
 from .port_symbols import port_icon
 
 
+_SHEET_CONNECTOR_TOOLS = (
+    ("input-port", "&Input port (IN)", "Place an input port"),
+    ("output-port", "&Output port (OUT)", "Place an output port"),
+    ("bidirectional-port", "&Bidirectional port (BI)", "Place a bidirectional port"),
+)
+_PORT_MENU_LABELS = {"input-port": "IN(&I)", "output-port": "OUT(&O)", "bidirectional-port": "BI(&B)"}
 _TOOL_GROUPS = (
+    _SHEET_CONNECTOR_TOOLS,
     (
-        ("input-port", "&Input port (IN)", "Place an input port"),
-        ("output-port", "&Output port (OUT)", "Place an output port"),
-        ("bidirectional-port", "&Bidirectional port (BI)", "Place a bidirectional port"),
-    ),
-    (
+        ("power-3v3", "3.3V", "Place a 3.3V named rail"),
         ("power-5v", "5V", "Place a 5V named rail"),
         ("power-12v", "12V", "Place a 12V named rail"),
         ("power-ground", "GND", "Place a ground symbol"),
         ("power-vcc", "VCC", "Place a VCC named rail"),
     ),
 )
+
+
+def add_sheet_connector_menu(workspace_menu: QMenu, place: Callable[[str], None]) -> None:
+    """@brief Expose named sheet connector placement in a host Workspace menu.
+
+    @param workspace_menu Host menu to receive the connector commands.
+    @param place Callable that starts placement for a registered connector kind.
+    """
+    menu = workspace_menu.addMenu("Add Sheet Connector")
+    menu.setObjectName("add-sheet-connector")
+    for kind, label, _ in _SHEET_CONNECTOR_TOOLS:
+        action = menu.addAction(label)
+        action.setData(kind)
+        action.setStatusTip("Place a connector and set its Net name in Properties.")
+        action.triggered.connect(lambda _checked=False, selected=kind: place(selected))
 
 
 class ConnectionTools(QMenu):
@@ -38,7 +58,7 @@ class ConnectionTools(QMenu):
             if self._symbol_actions:
                 self.addSeparator()
             for kind, label, description in group:
-                self._symbol_actions[kind] = self._add_placement(kind, label, description)
+                self._symbol_actions[kind] = self._add_placement(kind, _PORT_MENU_LABELS.get(kind, label), description)
         self._component_separator = self.addSeparator()
         self._component_separator.setVisible(False)
         self._refresh_icons()

@@ -1,6 +1,7 @@
 """@brief Verify explicit branches through the native schematic canvas."""
 
 import json
+from collections import Counter
 
 from PySide6.QtCore import QPointF, QTimer, Qt
 from PySide6.QtWidgets import QApplication, QMenu
@@ -9,7 +10,7 @@ import pytest
 from simulab_desktop.core import editing
 from simulab_desktop.core.documents import new_workspace, parse_project
 from simulab_desktop.core.history import History
-from simulab_desktop.core.netlist import build_nets
+from simulab_desktop.core.netlist import build_nets, validate_circuit
 from simulab_desktop.core.registry import create_registry
 from simulab_desktop.core.schematic_geometry import nearest_wire_point
 from simulab_desktop.ui.canvas import CircuitScene, CircuitView
@@ -65,10 +66,15 @@ def test_pin_click_then_bent_wire_creates_one_edit(qtbot):
     assert not _linked(candidate, registry, _pin("a", "2"), _pin("d", "1"))
 
 
-def test_drag_from_wire_to_wire_creates_two_nodes_in_one_edit(qtbot):
-    registry, scene, view, original = _make_view(qtbot)
+@pytest.mark.parametrize("overlap", [False, True])
+def test_drag_from_wire_to_wire_creates_two_nodes_in_one_edit(qtbot, overlap):
+    registry, scene, view, original = _make_view(qtbot, second_y=160 if overlap else 380)
     first, second = scene.wires.values()
-    start = view.mapFromScene(_midpoint(first, 1))
+    origin = _midpoint(first, 1)
+    if overlap:
+        first.setSelected(True)
+        origin.setY(_midpoint(second, 0).y())
+    start = view.mapFromScene(origin)
     end = view.mapFromScene(_midpoint(second, 0))
     events = []
     scene.project_edited.connect(events.append)
@@ -102,6 +108,144 @@ def test_drag_from_wire_to_device_pin(qtbot):
     assert sum(part["kind"] == "junction" for part in candidate["components"]) == 1
     assert _linked(candidate, registry, _pin("a", "2"), _pin("b", "1"), device_pin)
     assert not _linked(candidate, registry, device_pin, _pin("c", "2"))
+
+
+def test_drag_existing_segment_previews_saves_and_undoes_without_changing_nets(qtbot):
+    registry, scene, view, original = _make_view(qtbot)
+    wire, _ = scene.wires.values()
+    identifier = wire.wire["id"]
+    original_route = wire._route
+    source = _midpoint(wire, 0)
+    target = source + QPointF(0, -55)
+    start, end = view.mapFromScene(source), view.mapFromScene(target)
+    history = History(original)
+    edits = []
+    scene.project_edited.connect(history.commit)
+    scene.project_edited.connect(edits.append)
+
+    qtbot.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=start)
+    qtbot.mouseMove(view.viewport(), end)
+    expected = (target.x(), target.y())
+    draft = scene._draft.path()
+    points = tuple((draft.elementAt(i).x, draft.elementAt(i).y) for i in range(draft.elementCount()))
+    assert nearest_wire_point(expected, points) == pytest.approx(expected)
+    assert points[0] == original_route[0] and points[-1] == original_route[-1]
+    assert scene.project == original and not history.can_undo
+    qtbot.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=end)
+
+    edited_route = scene.wires[identifier]._route
+    assert edits == [scene.project]
+    assert edited_route == points
+    assert scene.project["wires"][1] == original["wires"][1]
+    assert build_nets(scene.project, registry) == build_nets(original, registry)
+    assert history.undo() == original and not history.can_undo
+    scene.set_project(parse_project(json.dumps(history.redo()), registry))
+    assert scene.wires[identifier]._route == edited_route
+    for projected in (registry.browser_project(scene.project), registry.engine_project(scene.project)):
+        assert "routingPoints" not in projected["wires"][0]
+    copied = editing.clone_components(scene.project, ("a", "b"), dx=32, dy=45)
+    scene.set_project(copied)
+    assert scene.wires[copied["wires"][-1]["id"]]._route == tuple((x + 32, y + 45) for x, y in edited_route)
+    moved = editing.move_components(scene.project, {"a": {"x": 25, "y": 115}})
+    scene.set_project(moved)
+    route = scene.wires[identifier]._route
+    new_pin = scene.pin_position(_pin("a", "2"))
+    assert route[0] == (new_pin.x(), new_pin.y())
+    assert nearest_wire_point(expected, route) == pytest.approx(expected)
+
+
+def test_group_drag_translates_manual_wires_and_their_junction(qtbot):
+    registry, scene, view, project = _make_view(qtbot)
+    wire, _ = scene.wires.values()
+    identifier = wire.wire["id"]
+    start, end = wire._route[0], wire._route[-1]
+    bend_y = start[1] + 34
+    route = (start, (start[0], bend_y), (end[0], bend_y), end)
+    scene.set_project(editing.set_wire_route(project, identifier, route, registry))
+    scene.insert_junction(editing.WirePoint(identifier, (start[0] + 80, bend_y), route))
+    junction, = [part for part in scene.project["components"] if part["kind"] == "junction"]
+    scene.select_components(("a", "b", junction["id"]))
+    original = scene.project
+    manual = {key: item._route for key, item in scene.wires.items() if "routingPoints" in item.wire}
+    assert len(manual) == 2
+    events = []
+    scene.project_edited.connect(events.append)
+    part = scene.parts["a"]
+    body = part.mapToScene(QPointF(part.width / 2, part.height / 2))
+    offset = QPointF(90, 115)
+    press, drop = view.mapFromScene(body), view.mapFromScene(body + offset)
+    expected = {key: tuple((x + offset.x(), y + offset.y()) for x, y in points) for key, points in manual.items()}
+
+    qtbot.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=press)
+    qtbot.mouseMove(view.viewport(), drop)
+
+    assert not events and scene.project == original
+    pos = junction["position"]
+    assert scene.parts[junction["id"]].pos() == QPointF(pos["x"], pos["y"]) + offset
+    assert {key: scene.wires[key]._route for key in manual} == expected
+    qtbot.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=drop)
+
+    committed, = events
+    assert build_nets(committed, registry) == build_nets(original, registry)
+    scene.set_project(parse_project(json.dumps(committed), registry))
+    assert {key: scene.wires[key]._route for key in manual} == expected
+
+
+def test_escape_cancels_moving_a_straight_wire_and_branching_retains_saved_bends(qtbot):
+    registry, scene, view, original = _make_view(qtbot)
+    _, wire = scene.wires.values()
+    original_route = wire._route
+    original_id = wire.wire["id"]
+    source = _midpoint(wire, 0)
+    target = source + QPointF(0, 60)
+    start, end = view.mapFromScene(source), view.mapFromScene(target)
+    edits = []
+    scene.project_edited.connect(edits.append)
+
+    qtbot.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=start)
+    qtbot.mouseMove(view.viewport(), end)
+    qtbot.keyClick(view, Qt.Key.Key_Escape)
+    qtbot.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=end)
+    assert not edits and not scene.wiring and scene._draft.path().isEmpty()
+    assert wire._route == original_route and wire.opacity() == 1
+
+    qtbot.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=start)
+    qtbot.mouseMove(view.viewport(), end)
+    qtbot.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=end)
+    assert len(edits) == 1
+    manual_route = scene.wires[original_id]._route
+    assert len(manual_route) == 4
+    qtbot.mouseDClick(view.viewport(), Qt.MouseButton.LeftButton, pos=end)
+    node, = [part for part in scene.project["components"] if part["kind"] == "junction"]
+    assert _linked(scene.project, registry, _pin("c", "2"), _pin(node["id"], "J"), _pin("d", "1"))
+    sections = [item._route for item in scene.wires.values() if _pin(node["id"], "J") in (item.wire["from"], item.wire["to"])]
+    first, second = sections
+    assert first[0] == manual_route[0] and second[-1] == manual_route[-1]
+    assert first[1] == manual_route[1] and second[-2] == manual_route[-2]
+
+
+def test_reverse_wire_can_be_rerouted_beyond_sheet_border(qtbot):
+    _, scene, view, project = _make_view(qtbot, second_y=140)
+    wire = project["wires"][1]
+    wire["from"], wire["to"] = wire["to"], wire["from"]
+    scene.set_project(project)
+    view.centerOn(455, 160)
+    item = scene.wires[wire["id"]]
+    source = _midpoint(item, 0)
+    target = QPointF(source.x(), -40)
+    assert item._route[0][0] > item._route[-1][0]
+    start, end = view.mapFromScene(source), view.mapFromScene(target)
+    assert view.viewport().rect().contains(start) and view.viewport().rect().contains(end)
+
+    qtbot.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=start)
+    qtbot.mouseMove(view.viewport(), end)
+    qtbot.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=end)
+
+    route = scene.wires[wire["id"]]._route
+    assert len(route) == 4 and route[1][1] == route[2][1] == -40
+    assert scene.sheet_fit_bounds().top() < -40
+    updated = scene.project["wires"][1]
+    assert updated["from"] == wire["from"] and updated["to"] == wire["to"]
 
 
 @pytest.mark.parametrize("routing", ["orthogonal", "diagonal"])
@@ -180,3 +324,82 @@ def test_context_branch_explicitly_joins_two_crossing_wires(qtbot):
     assert node["position"] == {"x": cross.x(), "y": cross.y()}
     assert len(candidate["wires"]) == len(original["wires"]) + 2
     assert _linked(candidate, registry, _pin("a", "2"), _pin("b", "1"), _pin("c", "2"), _pin("d", "1"))
+
+
+def test_junction_tool_inserts_on_wire_or_requests_standalone_placement(qtbot):
+    registry, scene, view, original = _make_view(qtbot)
+    first = next(iter(scene.wires.values()))
+    position = _midpoint(first, 1)
+    edits, requests = [], []
+    scene.project_edited.connect(edits.append)
+    scene.request_place.connect(lambda *notice: requests.append(notice))
+
+    view.begin_wiring_action("junction")
+    qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=view.mapFromScene(position))
+    edited, = edits
+    node, = [part for part in edited["components"] if part["kind"] == "junction"]
+    assert node["position"] == {"x": position.x(), "y": position.y()}
+    assert not requests and len(edited["wires"]) == len(original["wires"]) + 1
+    assert _linked(edited, registry, _pin("a", "2"), _pin("b", "1"), _pin(node["id"], "J"))
+
+    view.begin_wiring_action("junction")
+    blank = QPointF(410, 470)
+    qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=view.mapFromScene(blank))
+    assert requests == [("junction", blank.x(), blank.y())]
+
+
+def test_no_connect_tool_marks_real_pins_and_wiring_clears_the_marker(qtbot):
+    registry, scene, view, original = _make_view(qtbot)
+    free = _pin("c", "1")
+    used = _pin("c", "2")
+    pin = scene.parts["c"].pins["1"]
+    history = History(original)
+    scene.project_edited.connect(history.commit)
+
+    def click(endpoint):
+        qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=view.mapFromScene(scene.pin_position(endpoint)))
+
+    view.begin_wiring_action("no-connect")
+    click(used)
+    assert scene.project == original and not history.can_undo
+    click(free)
+    marked = scene.project
+    component = next(part for part in marked["components"] if part["id"] == "c")
+    assert component["noConnectPins"] == ["1"]
+    assert "No Connect" in pin.toolTip()
+    assert build_nets(marked, registry) == build_nets(original, registry)
+    def warnings(circuit):
+        return Counter((issue["severity"], issue["message"]) for issue in validate_circuit(circuit, registry))
+
+    assert warnings(original) - warnings(marked) == {("warning", "Resistor.1 is unconnected."): 1}
+    assert history.undo() == original
+    assert parse_project(json.dumps(history.redo()), registry) == marked
+    assert registry.browser_project(marked) == registry.browser_project(original)
+    assert registry.engine_project(marked) == registry.engine_project(original)
+
+    moved = editing.move_components(marked, {"c": {"x": 170, "y": 420}})
+    next(part for part in moved["components"] if part["id"] == "c")["rotation"] = 90
+    scene.set_project(moved)
+    assert scene.parts["c"].pins["1"] is pin and "No Connect" in pin.toolTip()
+    view.begin_wiring_action("no-connect")
+    click(free)
+    assert "No Connect" not in pin.toolTip()
+    view.begin_wiring_action("no-connect")
+    click(free)
+    click(free)
+    click(_pin("b", "2"))
+    assert _linked(scene.project, registry, free, _pin("b", "2"))
+    assert "No Connect" not in pin.toolTip()
+
+    view.begin_wiring_action("no-connect")
+    qtbot.keyClick(view, Qt.Key.Key_Escape)
+    click(_pin("d", "2"))
+    assert scene.wiring
+
+
+@pytest.mark.parametrize("markers", [["unknown"], ["2"], ["1", "1"], "1"])
+def test_no_connect_parser_rejects_invalid_duplicate_and_already_wired_pins(qtbot, markers):
+    registry, _, _, project = _make_view(qtbot)
+    project["components"][0]["noConnectPins"] = markers
+    with pytest.raises(ValueError, match="No Connect"):
+        parse_project(json.dumps(project), registry)

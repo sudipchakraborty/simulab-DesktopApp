@@ -4,9 +4,19 @@ from PySide6.QtGui import QColor, QPalette, QFont
 from PySide6.QtWidgets import QApplication, QWidget
 
 COLORS = {"background": "#10161f", "panel": "#18212d", "raised": "#202d3b", "line": "#314152", "text": "#dce7ef", "muted": "#9aafc0", "accent": "#44d7b6", "warning": "#f5c36a", "error": "#f77e81"}
-THEME_LABELS = {"dark": "Dark", "light": "Light", "contrast": "High Contrast"}
+DARK_WHITE_CANVAS = "dark-white-canvas"
+THEME_LABELS = {
+    "dark": "Dark",
+    DARK_WHITE_CANVAS: "Dark with White Canvas",
+    "light": "Light",
+    "contrast": "High Contrast",
+}
+_DARK_WIDGETS = {**COLORS, "selection_text": "#10251f"}
+_LIGHT_CANVAS = {"outside": "#dce4ee", "page": "#f8fafc", "grid": "#bbc9d5", "border": "#93a6bb",
+                 "ink": "#234050", "muted": "#43566a", "on": "#076c56", "accent": "#075d8f"}
 _PALETTES = {
-    "dark": {**COLORS, "selection_text": "#10251f"},
+    "dark": _DARK_WIDGETS,
+    DARK_WHITE_CANVAS: _DARK_WIDGETS,
     "light": {**COLORS, "background": "#edf2f7", "panel": "#fcfdff", "raised": "#e2eaf3",
               "line": "#a4b3c5", "text": "#173044", "muted": "#475c70", "accent": "#00685f",
               "selection_text": "#ffffff", "link": "#134d98"},
@@ -17,8 +27,8 @@ _PALETTES = {
 _CANVAS = {
     "dark": {"outside": "#0e161e", "page": "#17232e", "grid": "#304554", "border": "#597180",
              "ink": "#a8cbd3", "muted": "#9cb5c5", "on": "#62dec0", "accent": "#44d7b6"},
-    "light": {"outside": "#dce4ee", "page": "#f8fafc", "grid": "#bbc9d5", "border": "#93a6bb",
-              "ink": "#234050", "muted": "#43566a", "on": "#076c56", "accent": "#075d8f"},
+    "light": _LIGHT_CANVAS,
+    DARK_WHITE_CANVAS: {**_LIGHT_CANVAS, "outside": "#ffffff", "page": "#ffffff"},
     "contrast": {"outside": "#000000", "page": "#071019", "grid": "#38526a", "border": "#7d9eb6",
                  "ink": "#e9f4ff", "muted": "#b9d1e3", "on": "#72f7d7", "accent": "#60ebd8"},
 }
@@ -47,7 +57,7 @@ def canvas_stroke(color):
     """@brief Make a schematic stroke readable over the active page while keeping its hue."""
     ink = QColor(color)
     theme = _current_theme()
-    if theme == "light" and ink.lightnessF() > 0.43:
+    if theme in ("light", DARK_WHITE_CANVAS) and ink.lightnessF() > 0.43:
         ink = ink.darker(185)
     elif theme == "contrast" and ink.lightnessF() < 0.35:
         ink = ink.lighter(230) if ink.lightnessF() > 0.1 else QColor(_CANVAS[theme]["ink"])

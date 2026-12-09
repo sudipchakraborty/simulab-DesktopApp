@@ -9,6 +9,7 @@ import re
 import tempfile
 from types import MappingProxyType
 
+from ..core.capacitors import CAPACITOR_FOOTPRINT_ALIASES
 from ..paths import resource_path
 from .files import export_kicad_footprint, load_footprint
 
@@ -118,6 +119,9 @@ def footprint_catalog(directory: str | Path = _BUILTIN_DIRECTORY) -> Mapping[str
             if kind in profiles:
                 raise ValueError(f"Duplicate footprint catalog entry for {kind}.")
             profiles[kind] = _decode_entry(kind, entry)
+    for alias, reference in CAPACITOR_FOOTPRINT_ALIASES.items():
+        if alias not in profiles and reference in profiles:
+            profiles[alias] = replace(profiles[reference], kind=alias)
     return MappingProxyType(profiles)
 
 

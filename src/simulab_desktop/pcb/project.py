@@ -12,7 +12,10 @@ import re
 import tempfile
 
 from ..core.bench import BENCH_KINDS
+from ..core.capacitors import CAPACITOR_MODEL
+from ..core.component_captions import component_captions
 from ..core.designators import valid_designator
+from ..core.differential_pairs import differential_pair_board_names
 from ..core.documents import parse_project
 from ..core.netlist import build_nets, endpoint_key, validate_circuit
 from ..core.ports import LOGICAL_CONNECTION_KINDS
@@ -294,7 +297,13 @@ def _part_rows(circuit: dict, definitions: dict, physical_wires: list[dict],
         label, note = (entry.label, entry.note) if entry else ("", "")
         actual = {**definition["defaultProperties"], **properties}
         reference_differs = entry and any(actual.get(key) != value for key, value in entry.model_properties.items())
-        configuration_warning = "The modeled coil differs from this reference part. Verify the relay variant before assigning it." if reference_differs else ""
+        configuration_warning = ""
+        if reference_differs:
+            if model == CAPACITOR_MODEL:
+                configuration_warning = "The nominal value or voltage rating differs from this reference. Confirm the package and lead pitch."
+            else:
+                configuration_warning = "The modeled coil differs from this reference part. Verify the relay variant before assigning it."
+        value = component_captions(part, definition)[1] if model == CAPACITOR_MODEL else None
         suggested = binding if entry and entry.mounting != "connector" and kind == entry.kind and not configuration_warning else None
         if saved is not None:
             issue = footprint_binding_error(saved)
@@ -311,6 +320,7 @@ def _part_rows(circuit: dict, definitions: dict, physical_wires: list[dict],
             else:
                 suggested = saved
         rows.append({"id": identity, "kind": kind, "name": definition["name"], "label": part["label"], "pins": pins,
+                     "value": value,
                      "suggested": suggested, "saved_binding": saved, "catalog_binding": binding,
                      "catalog_mounting": entry.mounting if entry else "",
                      "catalog_label": label, "catalog_note": note,
@@ -393,7 +403,8 @@ def _net_name(pads: list[tuple[str, str]]) -> str:
 
 
 def _derive_board_nets(nets: list[dict], parts: dict, mappings: dict, wired: set[tuple[str, str]],
-                       imported_stacks: set[tuple[str, str]], supplemental: dict) -> None:
+                       imported_stacks: set[tuple[str, str]], supplemental: dict, components: dict) -> None:
+    pads_by_net = {}
     for net in nets:
         added_pads = supplemental.get(net["id"], ())
         members = [endpoint_key(endpoint) for endpoint in net["endpoints"]
@@ -405,9 +416,12 @@ def _derive_board_nets(nets: list[dict], parts: dict, mappings: dict, wired: set
         pads = {(part_id, pad) for part_id, pin in members for pad in mappings[part_id].get(pin, ())}
         pads.update(added_pads)
         if len(pads) >= 2:
-            name = _net_name(sorted(pads))
-            for part_id, number in pads:
-                parts[part_id]["pads"][number] = name
+            pads_by_net[net["id"]] = pads
+    named_pairs = differential_pair_board_names(nets, components, pads_by_net)
+    for net_id, pads in pads_by_net.items():
+        name = named_pairs.get(net_id) or _net_name(sorted(pads))
+        for part_id, number in pads:
+            parts[part_id]["pads"][number] = name
 
 
 def build_board_plan(circuit: dict, registry: ComponentRegistry, pcb_project: PcbProject, *,
@@ -477,7 +491,7 @@ def build_board_plan(circuit: dict, registry: ComponentRegistry, pcb_project: Pc
                      or _REFERENCE_PREFIXES.get(row["kind"], _REFERENCE_PREFIXES.get(model, "U")))
         if connector or (profile is not None and profile.kind.startswith(("terminal-", "relimate-"))):
             reference = "J"
-        parts[identity] = {"id": identity, "label": row["label"] or row["name"], "kind": row["kind"],
+        parts[identity] = {"id": identity, "label": row["value"] or row["label"] or row["name"], "kind": row["kind"],
                            "reference_prefix": reference, "footprint": binding.source,
                            "pads": {}, "mapped_pads": sorted(owners)}
         designator = references[identity]
@@ -493,10 +507,9 @@ def build_board_plan(circuit: dict, registry: ComponentRegistry, pcb_project: Pc
     wired = {endpoint_key(wire[end]) for wire in filtered["wires"] for end in ("from", "to")}
     imported_stacks = {(identity, pin["id"]) for identity in parts for pin in definitions[identity]["pins"]
                        if len(pin.get("padNumbers", ())) > 1}
-    supplemental, power_warnings = add_power_entries(
-        nets, {part["id"]: part for part in filtered["components"]}, definitions, parts, mappings,
-    )
-    _derive_board_nets(nets, parts, mappings, wired, imported_stacks, supplemental)
+    retained_components = {part["id"]: part for part in filtered["components"]}
+    supplemental, power_warnings = add_power_entries(nets, retained_components, definitions, parts, mappings)
+    _derive_board_nets(nets, parts, mappings, wired, imported_stacks, supplemental, retained_components)
     warnings.extend(power_warnings)
     if len(physical_wires) != len(circuit["wires"]):
         warnings.append("Virtual simulator wires were left out of the PCB connections.")

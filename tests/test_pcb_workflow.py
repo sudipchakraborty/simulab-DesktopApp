@@ -2,7 +2,7 @@
 
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QLabel, QMenu
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QLabel, QMenu, QMessageBox
 import pytest
 
 from simulab_desktop.core import editing
@@ -66,6 +66,211 @@ def test_create_pcb_from_tools_routes_the_powered_led(qtbot, tmp_path, monkeypat
     finally:
         window.dirty = False
         window.close()
+
+
+def _show_schematic(qtbot, registry, data_dir, *, restore=False):
+    from simulab_desktop.ui.main_window import MainWindow
+
+    window = MainWindow(registry, data_dir=data_dir, restore=restore)
+    qtbot.addWidget(window, before_close_func=lambda app: setattr(app, "dirty", False))
+    window.show()
+    window.code_window.hide()
+    return window
+
+
+def _update_from_menu_bar(qtbot, window, service, footprint_count, errors):
+    from simulab_desktop.ui.pcb_workspace import PcbWorkspace
+
+    action = next((item for item in window.menuBar().actions() if item.text().replace("&", "") == "Update PCB"),
+                  None)
+    assert action is not None and action.menu() is None and action.isEnabled()
+    action.trigger()
+    workspace, = [widget for widget in window.findChildren(PcbWorkspace, "pcbWorkspace") if widget.isVisible()]
+    assert not workspace.isModal()
+
+    def ready():
+        if errors:
+            return True
+        board = workspace.board_path
+        return (board is not None and workspace._task is None and workspace.preview.isVisible()
+                and service.board_info(board)["footprints"] == footprint_count)
+
+    qtbot.waitUntil(ready, timeout=30000)
+    assert not errors, errors
+    return workspace.board_path
+
+
+def test_menu_bar_update_pcb_creates_then_updates_the_same_board(qtbot, tmp_path, monkeypatch):
+    from simulab_desktop.pcb.native_board import NativeBoardService
+    from simulab_desktop.ui.pcb_workspace import PcbWorkspace
+
+    service = NativeBoardService()
+    if service.footprint_root is None:
+        pytest.skip("Optional stock footprint files are unavailable.")
+
+    registry = create_registry()
+    data_dir = tmp_path / "profile"
+    schematic_path = tmp_path / "indicator.simulab.json"
+    errors = []
+    monkeypatch.setattr(PcbWorkspace, "_show_error", lambda _self, message: errors.append(message))
+    monkeypatch.setattr(QFileDialog, "getSaveFileName",
+                        lambda *_args, **_kwargs: pytest.fail("Update PCB opened a file dialog"))
+
+    window = _show_schematic(qtbot, registry, data_dir)
+    window.place_component("resistor", 240, 200)
+    resistor, = window.project["components"]
+    window.save_to(schematic_path)
+    board = _update_from_menu_bar(qtbot, window, service, 1, errors)
+    assert board.is_file()
+    info = service.board_info(board)
+    placed, = info["footprint_locations"]
+    assert placed["id"] == resistor["id"]
+    x, y = info["plot_origin"]
+    x += info["width"] / 2
+    y += info["height"] / 2
+    assert service.edit_footprint(board, placed["uuid"], x=x, y=y, angle=90)["changed"]
+
+    window.place_component("led", 470, 210)
+    _, led = window.project["components"]
+    window.commit_project(editing.connect(window.project, {"componentId": resistor["id"], "pinId": "2"},
+                                          {"componentId": led["id"], "pinId": "A"}, registry))
+    assert _update_from_menu_bar(qtbot, window, service, 2, errors) == board
+    assert len(service.board_airwires(board).connections) == 1
+    updated = next(part for part in service.board_info(board)["footprint_locations"] if part["id"] == resistor["id"])
+    assert (updated["uuid"], updated["x"], updated["y"], updated["angle"]) == (placed["uuid"], x, y, 90)
+    window.save_to(schematic_path)
+    assert window.close()
+
+    reopened = _show_schematic(qtbot, registry, data_dir)
+    assert reopened.open_path(schematic_path, confirm=False)
+    reopened.place_component("resistor", 350, 350)
+    assert _update_from_menu_bar(qtbot, reopened, service, 3, errors) == board
+    assert {part["id"] for part in service.board_info(board)["footprint_locations"]} == {
+        part["id"] for part in reopened.project["components"]
+    }
+    assert list(board.parent.glob("*.kicad_pcb")) == [board]
+
+    first_board_contents = board.read_bytes()
+    reopened.save_to(schematic_path)
+    reopened.new_project()
+    reopened.place_component("led", 290, 140)
+    reopened.save_to(tmp_path / "other.simulab.json")
+    other_board = _update_from_menu_bar(qtbot, reopened, service, 1, errors)
+    assert other_board != board
+    assert board.read_bytes() == first_board_contents
+    other_placement, = service.board_info(other_board)["footprint_locations"]
+    assert other_placement["id"] == reopened.project["components"][0]["id"]
+
+
+def test_menu_bar_update_pcb_finds_a_legacy_board_by_its_simulation_links(qtbot, tmp_path, monkeypatch):
+    from simulab_desktop.pcb.native_board import NativeBoardService
+    from simulab_desktop.pcb.project import PcbProject, board_path_for, build_board_plan, save_pcb_project
+    from simulab_desktop.ui.pcb_workspace import PcbWorkspace
+
+    service = NativeBoardService()
+    if service.footprint_root is None:
+        pytest.skip("Optional stock footprint files are unavailable.")
+
+    registry = create_registry()
+    data_dir = tmp_path / "profile"
+    window = _show_schematic(qtbot, registry, data_dir)
+    window.place_component("resistor", 240, 200)
+    window.save_to(tmp_path / "schematic.simulab.json")
+
+    manifest = data_dir / "pcb" / "Previously generated.simulab-pcb.json"
+    manifest.parent.mkdir(exist_ok=True)
+    pcb_project = PcbProject("Previously generated", 75, 60)
+    save_pcb_project(manifest, pcb_project)
+    board = board_path_for(manifest)
+    service.sync_board(board, build_board_plan(window.project, registry, pcb_project))
+    original, = service.board_info(board)["footprint_locations"]
+
+    errors = []
+    monkeypatch.setattr(PcbWorkspace, "_show_error", lambda _self, message: errors.append(message))
+    window.place_component("led", 460, 300)
+    assert _update_from_menu_bar(qtbot, window, service, 2, errors) == board
+    assert list(board.parent.glob("*.kicad_pcb")) == [board]
+    assert any(part["uuid"] == original["uuid"] for part in service.board_info(board)["footprint_locations"])
+
+
+def test_menu_bar_update_pcb_reuses_board_for_recovered_unsaved_schematic(qtbot, tmp_path, monkeypatch):
+    from simulab_desktop.pcb.native_board import NativeBoardService
+    from simulab_desktop.ui.pcb_workspace import PcbWorkspace
+
+    service = NativeBoardService()
+    if service.footprint_root is None:
+        pytest.skip("Optional stock footprint files are unavailable.")
+
+    registry = create_registry()
+    errors = []
+    monkeypatch.setattr(PcbWorkspace, "_show_error", lambda _self, message: errors.append(message))
+    window = _show_schematic(qtbot, registry, tmp_path)
+    window.place_component("resistor", 240, 200)
+    original, = window.project["components"]
+    board = _update_from_menu_bar(qtbot, window, service, 1, errors)
+
+    # Replace every component before reopening so an ID-overlap search cannot identify the PCB.
+    window.commit_project(editing.delete_components(window.project, {original["id"]}))
+    window.place_component("led", 460, 300)
+    replacement, = window.project["components"]
+    window.dirty = False
+    assert window.close()
+
+    reopened = _show_schematic(qtbot, registry, tmp_path, restore=True)
+    assert reopened.file_path is None
+    assert [part["id"] for part in reopened.project["components"]] == [replacement["id"]]
+    prompts = []
+
+    def confirm_footprint_removal(_parent, title, _message, _buttons, _default):
+        assert title == "Remove linked footprints?"
+        prompts.append(title)
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(QMessageBox, "question", confirm_footprint_removal)
+    assert _update_from_menu_bar(qtbot, reopened, service, 1, errors) == board
+    assert len(prompts) == 1
+    assert service.board_info(board)["managed_ids"] == [replacement["id"]]
+    assert list(board.parent.glob("*.kicad_pcb")) == [board]
+
+
+@pytest.mark.parametrize("copy_kind", ("save-as", "saved-import", "recovered-import"))
+def test_menu_bar_update_pcb_keeps_reopened_copy_separate(qtbot, tmp_path, monkeypatch, copy_kind):
+    from simulab_desktop.pcb.native_board import NativeBoardService
+    from simulab_desktop.ui.pcb_workspace import PcbWorkspace
+
+    service = NativeBoardService()
+    if service.footprint_root is None:
+        pytest.skip("Optional stock footprint files are unavailable.")
+
+    registry = create_registry()
+    profile = tmp_path / "profile"
+    original_path = tmp_path / "original.simulab.json"
+    copy_path = tmp_path / "copy.simulab.json"
+    errors = []
+    monkeypatch.setattr(PcbWorkspace, "_show_error", lambda _self, message: errors.append(message))
+    window = _show_schematic(qtbot, registry, profile)
+    window.place_component("resistor", 240, 200)
+    component, = window.project["components"]
+    window.save_to(original_path)
+    original_board = _update_from_menu_bar(qtbot, window, service, 1, errors)
+    original_contents = original_board.read_bytes()
+
+    if copy_kind != "save-as":
+        assert window.open_path(original_path, confirm=False, as_copy=True)
+    if copy_kind != "recovered-import":
+        window.save_to(copy_path)
+    window.dirty = False
+    assert window.close()
+
+    restore = copy_kind == "recovered-import"
+    reopened = _show_schematic(qtbot, registry, profile, restore=restore)
+    if not restore:
+        assert reopened.open_path(copy_path, confirm=False)
+    assert reopened.project["components"][0]["id"] == component["id"]
+    reopened.place_component("led", 460, 300)
+    copy_board = _update_from_menu_bar(qtbot, reopened, service, 2, errors)
+    assert copy_board != original_board
+    assert original_board.read_bytes() == original_contents
 
 
 def test_tools_menu_syncs_simulation_to_editable_kicad_and_exports_pdf(qtbot, tmp_path, monkeypatch):

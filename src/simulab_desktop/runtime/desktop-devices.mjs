@@ -51,7 +51,7 @@ export class DesktopDevices {
         this.supplies.set(row.negative, 0);
       } else if (row.kind === "named-power-rail") {
         claim(row.id, "junction");
-        if (![0, 5, 12].includes(row.voltage)) throw new Error("Unknown nominal voltage for a named power rail.");
+        if (![0, 3.3, 5, 12].includes(row.voltage)) throw new Error("Unknown nominal voltage for a named power rail.");
         this.namedRails.set(row.id, row.voltage);
       } else if (row.kind === "signal-generator" || row.kind === "pattern-generator") {
         const pattern = row.kind === "pattern-generator";
@@ -69,6 +69,8 @@ export class DesktopDevices {
         if (!Array.isArray(row.channels) || row.channels.length !== 2 || row.channels[0] !== row.id)
           throw new Error("A scope needs two distinct circuit channels.");
         for (const id of row.channels) claim(id, "junction");
+      } else if (row.kind === "voltage-probe") {
+        claim(row.id, "junction");
       } else if (row.kind === "wattmeter") {
         claim(row.id, "ammeter");
         claim(row.voltageProbe, "voltmeter");
@@ -80,6 +82,7 @@ export class DesktopDevices {
     this.parts = parts;
     this.native = new NativeParts(project);
     this.photoresistors = project.components.filter(part => part.kind === PHOTORESISTOR_KIND);
+    this.capacitors = project.components.filter(part => part.kind === "capacitor");
     this.simpleSwitches = project.components.filter(part =>
       ["switch", "tactile-switch"].includes(part.kind) && !this.members.has(part.id));
   }
@@ -139,6 +142,14 @@ export class DesktopDevices {
       components[id] = { contacts: [], outputs: {}, warnings: [], values };
     for (const part of this.photoresistors)
       components[part.id] = { contacts: [], outputs: {}, warnings: [], values: photoresistorObservation(part, circuit) };
+    // An ideal capacitor has no conductive branch in the steady-state solver.
+    for (const part of this.capacitors) {
+      const first = circuit.pinVoltage(part.id, "1"), second = circuit.pinVoltage(part.id, "2");
+      components[part.id] = { contacts: [], outputs: {}, warnings: [], values: {
+        voltageV: first == null || second == null ? null : first - second,
+        currentA: 0, model: "DC steady-state open circuit",
+      } };
+    }
     for (const part of this.simpleSwitches) {
       const existing = components[part.id];
       components[part.id] = {
@@ -178,6 +189,9 @@ export class DesktopDevices {
         components[row.id] = { values: { ch1V: circuit.pinVoltage(row.channels[0], "J"),
           ch2V: circuit.pinVoltage(row.channels[1], "J") }, warnings: [], contacts: [], outputs: {} };
         delete components[row.channels[1]];
+      } else if (row.kind === "voltage-probe") {
+        components[row.id] = { values: { voltageV: circuit.pinVoltage(row.id, "J") },
+          warnings: [], contacts: [], outputs: {} };
       } else if (row.kind === "wattmeter") {
         const probe = components[row.voltageProbe];
         const { currentA } = leader.values;
