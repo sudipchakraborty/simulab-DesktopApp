@@ -5,6 +5,7 @@ from math import copysign, dist, hypot, isfinite
 import re
 
 from .no_connect import NO_CONNECT_PINS
+from .ports import NET_FLAG_WIDTH
 
 LEAD_LENGTH_MIN = 0
 LEAD_LENGTH_MAX = 120
@@ -13,7 +14,10 @@ CAPTION_OFFSET_LIMIT = 100_000
 CAPTION_PROPERTIES = frozenset({"legendOffsetX", "legendOffsetY", "valueOffsetX", "valueOffsetY"})
 CAPTION_VISIBILITY_PROPERTIES = frozenset({"showReference", "showValue", "showPinLabels"})
 FLIP_PROPERTIES = frozenset({"flipHorizontal", "flipVertical"})
-SCHEMATIC_DISPLAY_PROPERTIES = CAPTION_PROPERTIES | CAPTION_VISIBILITY_PROPERTIES | FLIP_PROPERTIES | {"designator", "leadLength"}
+SCHEMATIC_DISPLAY_PROPERTIES = (CAPTION_PROPERTIES | CAPTION_VISIBILITY_PROPERTIES | FLIP_PROPERTIES
+                                | {"designator", "leadLength", NET_FLAG_WIDTH})
+DEFAULT_WIRE_COLOR = "#5bbfa8"
+WIRE_COLOR_OVERRIDE = "wireColorOverride"
 DEFAULT_WIRE_WIDTH = 2.2
 WIRE_WIDTH_MIN = 0.5
 WIRE_WIDTH_MAX = 12.0
@@ -78,6 +82,27 @@ def validate_wire_color(value: str) -> str:
     if not isinstance(value, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
         raise ValueError("Wire color must use #RRGGBB")
     return value
+
+
+def wire_uses_profile_color(wire: dict) -> bool:
+    """@brief Resolve legacy default-colored wires and explicit color overrides.
+    @param wire Native or portable wire document.
+    @return True if the schematic profile supplies the wire's color.
+    """
+    return (wire.get("color", DEFAULT_WIRE_COLOR).lower() == DEFAULT_WIRE_COLOR
+            and wire.get(WIRE_COLOR_OVERRIDE) is not True)
+
+
+def set_wire_color(wire: dict, color: str | None) -> None:
+    """@brief Store the portable color and disambiguate an explicit legacy default RGB.
+    @param wire Wire document to update.
+    @param color Hexadecimal override, or None to use the schematic profile.
+    """
+    wire["color"] = DEFAULT_WIRE_COLOR if color is None else validate_wire_color(color)
+    if color is not None and color.lower() == DEFAULT_WIRE_COLOR:
+        wire[WIRE_COLOR_OVERRIDE] = True
+    else:
+        wire.pop(WIRE_COLOR_OVERRIDE, None)
 
 
 def validate_wire_width(value: float) -> float:
@@ -238,11 +263,13 @@ def strip_schematic_geometry(project: dict) -> None:
     """@brief Remove native-only artwork fields from a detached circuit in place.
     @param project Circuit copy to prepare for engine, browser or connectivity comparison.
     """
+    project.pop("images", None)
     for component in project["components"]:
         component.pop(NO_CONNECT_PINS, None)
         for key in SCHEMATIC_DISPLAY_PROPERTIES:
             component["properties"].pop(key, None)
     for wire in project["wires"]:
+        wire.pop(WIRE_COLOR_OVERRIDE, None)
         wire.pop("routing", None)
         wire.pop("routingBias", None)
         wire.pop("routingPoints", None)

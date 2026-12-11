@@ -4,6 +4,11 @@ from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QCursor, QPainter, QPalette, QPen
 from PySide6.QtWidgets import QApplication, QWidget
 
+from .schematic_colors import SchematicColorProfile
+
+
+DEFAULT_SCHEMATIC_ROTATION_STEP = 90
+
 
 class EditorPreferences(QObject):
     """@brief Store display defaults apart from geometry and project data."""
@@ -15,6 +20,8 @@ class EditorPreferences(QObject):
         super().__init__(parent)
         self._unit = "mm"
         self._cursor_mode = "arrow"
+        self._rotation_step = DEFAULT_SCHEMATIC_ROTATION_STEP
+        self._schematic_colors = SchematicColorProfile()
 
     @property
     def unit(self) -> str:
@@ -25,6 +32,29 @@ class EditorPreferences(QObject):
     def cursor_mode(self) -> str:
         """@brief Return the selected canvas pointer style."""
         return self._cursor_mode
+
+    @property
+    def rotation_step(self) -> int:
+        """@brief Return the clockwise schematic rotation per Space press in degrees."""
+        return self._rotation_step
+
+    @property
+    def schematic_colors(self) -> SchematicColorProfile:
+        """@return Active application-wide schematic color choices."""
+        return self._schematic_colors
+
+    def set_schematic_colors(self, overrides) -> None:
+        """@brief Apply saved RGB schematic colors with defaults for omitted roles.
+        @param overrides Optional mapping of role names to RGB colors.
+        """
+        self._schematic_colors = SchematicColorProfile(overrides)
+
+    def set_rotation_step(self, degrees: int) -> None:
+        """@brief Set the schematic rotation increment, using 90 degrees for invalid saved values.
+        @param degrees Whole-degree step from 1 through 359.
+        """
+        self._rotation_step = (degrees if type(degrees) is int and 1 <= degrees <= 359
+                               else DEFAULT_SCHEMATIC_ROTATION_STEP)
 
     def set_unit(self, unit: str) -> None:
         """@brief Apply a measurement default to open and future editors.

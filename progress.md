@@ -599,3 +599,123 @@ Status: completed and verified. Requested by the user: understand the browser ap
 - Reviewed the pending desktop changes from the sheet, wiring, component library, toolbox, theme, PCB handoff and simulation-exclusion work. The frontend, backend and engine checkouts matched their respective upstream branches. The desktop release contains source, resources, tests and project documentation.
 - Fixed a PCB association issue found during review. Save As and imported schematic copies now keep separate PCB targets after reopening or recovery. The regression tests generate boards for three copy workflows and verify that the original board bytes stay intact.
 - Verified 34 focused release tests and built the Python wheel. The broader Windows offscreen run passed 629 tests and 12 subtests. It skipped 37 optional external KiCad checks after standalone DRC calls stalled, and set aside two window-size assertions that reproduced offscreen on the published baseline. Those two tests and the routing sidebar test that failed offscreen passed in the native Windows rerun. The focused native rerun also passed the support dialog and both simulation-exclusion workflows. The AVR regression checks real firmware through a bounded execution request so it does not depend on the arrival time of a live GUI frame.
+
+## 2026-12-09 - Component captions and supply bars
+
+- Added immediate **Show designator** and **Show value** controls to component Properties. Both default to checked in new and older schematic documents. Explicit saved choices, caption offsets, pin label settings and uncommitted form edits are preserved. Changes participate in Undo and Redo and leave the active simulation circuit intact.
+- The 3.3V, 5V, 12V and VCC symbols use a bar with their voltage or net caption beside it. The canvas and Wiring icons share the bar geometry. The value follows the symbol through rotation and flips. The original wiring pins and named-net rules are preserved, including the ground symbols. A stock rail displays its net caption once, with a separate designator or label when the user supplies one.
+- Verified actual Windows checkbox clicks and inspected the schematic and Properties panel in an isolated profile. The focused suite passed 88 tests. The native caption and wiring selection passed all 17 tests. Coverage includes saved visibility, caption dragging, Undo and Redo, rotated and flipped rails, bar strokes and wiring anchors.
+- The broader Windows run passed 636 tests and 12 subtests. It skipped 37 optional KiCad tests after repeated delays in standalone DRC. One dock-hover test timed out in the ordered suite, passed in the separate native rerun, and reproduced the same timeout on the pre-change source.
+
+## 2026-12-09 - Output port arrowheads
+
+- Ended the schematic output port stem at the first arrowhead. The second arrowhead stays in its original position with a clear gap between the tips. The wiring anchor stays at the start of the stem.
+- Passed 31 native Windows tests for the arrowhead gap, wire attachment, Wiring and Schematic Tools, component previews and captions.
+
+## 2026-12-09 - Input port arrowheads
+
+- Reversed both input arrowheads to face left. The stem runs from the existing left wiring anchor to the first arrowhead. The second arrowhead has a clear gap from the first and the right-hand stem is removed. The schematic, preview and tool icons use the same geometry.
+- Passed 32 native Windows tests covering the revised glyph, saved input wiring, output port arrowheads, Schematic Tools, previews and captions.
+
+## 2026-12-09 - Terminal nodes, canvas rotation and Wire tool
+
+- Component pins and named connectors now show small filled terminal nodes. Boxed chip symbols draw straight leads to their original anchors. Explicit junctions use a slightly larger node, and No Connect continues to show an X. Existing pin IDs and mouse hit areas are preserved.
+- Tapping Space rotates the selected schematic components clockwise, once per press. **Edit → Global parameters** persists the step in whole degrees from 1° to 359°, with a 90° default. Right or middle drag still pans with a selection, and Space+drag pans without one. Native saves retain exact angles. Browser and engine projections snap to the nearest quarter turn to satisfy their existing schemas.
+- **View → Schematic Tools → Wire** enters crosshair mode. Start at a terminal, existing wire or open canvas, then click to place bends. Connect to a terminal or wire, or double-click to leave an open end. Right-click commits through the last placed point and returns to selection. Escape cancels the draft. Open ends are saved as explicit junctions, with each drawn wire committed as one undoable edit.
+- Verified native Windows Space presses, a persisted 45° step, undo, and wires following rotated pins. Inspected a native RS-485 module capture with straight pins and a Wire-tool connection to a named connector. The broader run passed 648 tests and 17 subtests, skipped 37 external KiCad tests, and reproduced the previously confirmed dock-hover timeout.
+
+## 2026-12-09 - Resizable named net flags
+
+- The right, left and bidirectional flags in Schematic Tools start compact. Select one and drag the node on the right edge to change its width. Resizing an unnamed flag opens the inline net-name field. Double-click inside a flag to edit it again. Enter saves and Escape cancels.
+- The name is drawn inside the flag and the outline grows to fit longer names. The left wiring node and the compact rotation pivot stay fixed during resize. Matching names still link case-sensitive nets across sheets. Native saves and Undo preserve the authored width. Browser and engine data omit the display width.
+- Checked all three shapes in a native Windows window, including drag-to-name, the internal text and a fixed terminal while resizing. The regression tests cover keyboard isolation, shrink and grow, Undo, reopened files and existing wire attachments.
+- Reopening a workspace and changing tools discard unfinished flag edits. Double-clicking the resize node also opens the editor when it overlaps a compact flag at low zoom. The final Windows regression passed 94 tests and 15 subtests. The earlier broad run skipped 37 external KiCad checks and reproduced the existing dock-hover timeout. Its low-zoom flag failure passed after the resize-node fix.
+
+## 2026-12-09 - Schematic grid, page theme, colors and images
+
+- **View → Schematic Grid** chooses lines or dots and one of six spacings, with a 1.25 mm dot grid by default. Choices are saved in the local profile. **Dark with White Page** uses a white sheet inside a dark canvas and dark controls. The separate full-white canvas theme remains available.
+- **Edit → Schematic colors** edits the local profile for symbols, ICs, semiconductors, power, ports, labels and default wires. The built-in profile uses red symbol strokes, distinct IC and semiconductor colors, blue labels and green wires. The editor has color pickers and a reset. Authored symbol colors and saved nondefault wire colors still apply.
+- **Schematic Tools → Image** places a movable illustration beside a component. Select an image to copy it. Paste a copied or external clipboard image directly onto the sheet. Image edits are undoable and follow the active sheet. On save, referenced PNG assets are deduplicated under `images/` beside the workspace. Save As copies the referenced files. Recovery stages them locally, and browser and simulation data exclude the annotation placements.
+- Inspected a combined native Windows capture with the line grid, white sheet, dark surroundings, distinct colors and an image. Focused tests cover grid settings, theme changes, palette customization, image placement, copy/paste, movement, undo, recovery and Save As.
+
+## 2026-12-10 - Finished schematic display and image verification
+
+- Copy, Paste, and Duplicate keep image sizes and group spacing, including selections that contain both components and images. Group edits use one Undo step. Copying one image also puts its pixels on the Windows clipboard. Cancelling the image picker clears the placement crosshair.
+- Physical connectors use the connector palette. Switches, relays, and robotics parts use general symbol colors. **Wire Appearance** shows the active profile color and can restore it without changing the existing stroke width. Explicit wire colors are saved in the workspace.
+- All 69 focused native Windows tests passed and the Python wheel built. Checked the color settings dialog, saved grid and theme settings, the Windows image clipboard, and Save As followed by reopening a native workspace. Inspected `artifacts/white-page-grid-colors-images.png`.
+- The broader Windows run passed 688 tests and 17 subtests. Four PCB tooltip checks timed out while waiting for the tooltip window. The same four timed out on published commit `16972c7` and passed offscreen. The broader offscreen run passed 708 tests and 17 subtests, with three window sizing or layout checks that all passed in a native rerun. Both broader runs skipped 37 optional external KiCad checks.
+
+## 2026-12-10 - Net flag text, sheet border, save on close, and YD N16R8
+
+- The right, left, and bidirectional net flag editors use the sheet background and resolved label ink. Native tests place all three tools from Schematic Tools and verify the rendered text while typing and after Enter on a white sheet.
+- Click empty canvas and use **Show border** and **Border inset** in Sheet properties. The double frame lines and division ticks follow the sheet theme. The inset defaults to 3 mm and can be set to 0 mm at the paper edge. Each sheet saves its own settings, and the title block has a separate visibility control. Native inspection and PNG export confirmed the frame can be hidden with the title block visible.
+- Saved native workspaces and PCB project manifests save edited content on close by default. **Edit → Global parameters → Show save prompt when closing saved projects** restores the dialog. Edited untitled work, circuit-only JSON, and standalone KiCad boards still prompt. Workspace writes check file revisions under a shared lock before publishing assets or replacing the file. A closing save conflict leaves the workspace open with recovery available. Clean restart restores file ownership when the saved file and recovery revisions still match.
+- **YD-ESP32-S3-N16R8 (Simulation + PCB)** uses the manufacturer's GPIO mapping, the existing actual ESP32-S3 firmware model, and 44 mapped through-hole pads. It uses the V1.3 reference CAD's 25.00 mm row spacing, 2.54 mm pitch, 3.81 × 1.9812 mm copper, and 1.2192 mm round drills. Pad 1 is a rounded rectangle with a 0.15 corner ratio. The other pads are horizontal ovals. KiCad round-trip checks cover geometry and connected ground pads. Physical fit has yet to be checked. The 25.40 mm mechanical drawing was published with V1.4. [Manufacturer pinout](https://github.com/vcc-gnd/YD-ESP32-S3#yd-esp32-s3-core-board) · [V1.4 hardware revision](https://github.com/vcc-gnd/YD-ESP32-S3/commit/140c7dec454a003dc59f12cdd263943b0c9c5c0d)
+- ESP-EMU booted real MicroPython and drove GPIO4 while an Uno ran concurrently. A 16 MiB padded merged image also booted. The generic ESP32-S3 simulation compile default is in use. Full flash and PSRAM behavior and a cold Arduino N16R8 profile build still need verification.
+- The final native Windows selection passed 152 tests and 15 subtests, including KiCad 10, PCB printing, saved-workspace conflicts, and the requested UI paths. The wheel includes the new model and 44-pad footprint. A test profile launched and exited cleanly. In the earlier offscreen run, three layout checks failed and passed in Windows reruns. The clipped PSRAM captions were corrected and passed the final run. The offscreen run emitted Windows printing diagnostics, and the native printing tests passed.
+
+## 2026-12-11 - Schematic export and filename preferences
+
+- **File → Export** saves the complete active schematic sheet as PDF, PNG, or JPEG. The save dialog allows browsing to any folder and editing the filename. It opens in the saved project's folder or Documents for an untitled project. Exports retain the sheet frame, title block, and illustrations. PDF uses the sheet dimensions and vector drawing. PNG and JPEG include the schematic grid and have a 4096-pixel maximum edge.
+- **Edit → Global parameters → Export filename pattern** offers `{project}_{ddmmyy}`, `{ddmmyy}_{project}`, and a custom pattern with a live preview. The filename suggestion uses the computer's local date. The local profile saves the selected mode and the last valid custom pattern.
+- Verified all three formats using the Uno Blink example in native Windows Qt. The PDF labels are searchable, and both raster formats include the grid. All 58 focused Windows tests passed, covering format signatures, changes to the save location and filename, custom pattern validation and reload, cancellation, complete active-sheet bounds, and illustration rendering.
+
+## 2026-12-11 - Schematic print preview and printing
+
+- **File → Print Preview** shows the active schematic sheet on one page. **File → Print** and **Ctrl+P** open the native printer dialog. The shared renderer centers the drawing inside the printable area, starts in the orientation that matches the sheet, and uses the printer and paper settings selected in the dialog.
+- Preview and print use a white sheet with the schematic frame, labels, and any visible title block and illustrations. The print renderer reuses the export scene snapshot and preserves text proportions across printer resolutions.
+- Opened and canceled the Windows printer dialog and printed the Uno Blink example through Microsoft Print to PDF. The driver produced a readable one-page landscape document. Verified the real Qt preview renders one page for the active sheet and preserves the editor selection.
+- Passed 78 focused Windows tests covering the File menu, printing, export, sheet selection, schematic appearance, and workspace handling. Python compilation and `git diff --check` passed.
+
+## 2026-12-11 - PCB Design menu location
+
+- Moved **PCB Design** from **Tools** to **Service**, below **Model Development**. The action opens the existing PCB workspace for the active circuit. Updated the README and the native menu and footprint workflow tests to use the new path.
+- Passed 44 focused Windows tests, including opening the PCB workspace from the Service menu and using an edited footprint in PCB Design.
+
+## 2026-12-11 - Automatic schematic title-block dates and revisions
+
+- Made **Date** and **Revision** read-only in sheet properties and the sheet settings dialog. A new sheet starts at revision 0 with its local creation date. A legacy sheet keeps its recorded values and can use the project file's modification date when the date is missing.
+- Count committed schematic changes by sheet. Each added, removed, or changed component, wire, or image advances the revision by one. A change to page metadata advances it by one more. Undo and Redo also count the changes they apply. Existing text revision labels continue with a numeric suffix such as `A.1`. Save, reopen, print, and export use the current stamps.
+- Verified an edit of two components and one wire moves revision 2 to 5, and only the affected sheet changes. Verified read-only fields, draft retention, legacy dates, undo and redo, and save/reopen. The exported PDF displayed the same date and revision as the saved workspace. Passed 99 focused tests and 15 subtests. Python compilation and `git diff --check` passed.
+
+## 2026-12-11 - Schematic paper-size controls
+
+- Added dimensions in millimetres to the schematic paper-size list. Preset names such as **A4 (210 × 297 mm)** retain their saved paper IDs, with orientation controlled separately. The **Custom** entry shows the current dimensions.
+- Removed visible Width and Height inputs from **Sheet properties**. For **Custom**, **Edit custom size** opens the existing **Sheet settings** dialog with editable Width and Height. Preset choices also hide those fields in the dialog.
+- Passed 44 focused Windows tests covering preset labels and orientation, the Custom editor, precise dimensions, saved sheet reload, revisions, and export. Python compilation and `git diff --check` passed.
+
+## 2026-12-11 - Schematic pin connection cues
+
+- Hid idle terminal dots on placed components and symbols. Pointing at an unwired terminal shows a connection cue for that terminal during ordinary selection, click-to-click wiring, and the Wire tool. Completing or canceling the wire clears the cue.
+- Kept terminal hit areas and snapping independent of the paint state. Explicit junction dots, No Connect crosses, and terminal nodes in standalone library previews remain visible.
+- Inspected idle and targeting renders of a wired MAX485 schematic. Passed 79 focused Windows tests covering hover cues, click and drag wiring, rotated ports, live pin state, junctions, No Connect, and schematic export.
+
+## 2026-12-11 - Compact GND stem
+
+- Halved the standard three-bar GND stem from 24 to 12 scene units. The floating Schematic Tools icon uses the same geometry. The canvas bounds and caption follow the shorter symbol, and the original pin and rotation pivot preserve wiring on saved sheets.
+- Inspected the toolbox icon and upright and rotated canvas renders. Verified the fixed pin, half-length stem, and original bar widths and spacing. All 44 focused Windows tests passed.
+
+## 2026-12-11 - Schematic selection highlights
+
+- Selected symbols, components, wires, junctions, and captions use a theme-aware amber highlight along their existing artwork. Custom strokes receive the same highlight, and selected image pixels are tinted while preserving image transparency and the original asset. Replaced the dotted selection frames with these paint changes.
+- Group selection highlights each object, and selected net flags show their resize handle. Highlight colors are resolved for the canvas. Saved schematic colors and geometry supply the original appearance on deselection.
+- Inspected a mixed selection on dark and white schematic pages. Passed 116 focused Windows tests, including pixel checks for outline-free highlights, restored colors on deselection, transparent images, and net-flag editing. Python compilation and `git diff --check` passed.
+
+## 2026-12-11 - Schematic drag snapping
+
+- Component dragging now uses the configured **View → Schematic Grid** spacing. The dragged component anchors to a grid intersection, and all items in a group move by one common offset. A mixed group dragged by an image uses a selected component as its anchor.
+- Clicking selects without moving the component. Escape restores the initial positions, and releasing a drag commits one edit. Wired groups retain attached terminals and translate manual wire bends with the components.
+- Passed 106 focused Windows tests, including two grid resolutions, exact saved positions at fractional zoom, Undo, save/reopen, mixed component and image groups, canceled drags, and attached manual routes. Verified a bounded group offset near the schematic coordinate limit.
+
+## 2026-12-11 - Red No Connect marks
+
+- Changed the **No Connect** X to red in the floating **Schematic Tools** window and on unused schematic pins. Each location chooses red for its own background, including the dark toolbox alongside a white sheet. The X keeps its red ink when the component is selected.
+- Passed 69 focused Windows tests, including the toolbox icon, placing and clearing a mark, and rendering the red X on dark and white sheets. Python compilation and `git diff --check` passed.
+
+## 2026-12-11 - Desktop release verification
+
+- Reviewed the schematic editing, preview, print, export, workspace saving, and N16R8 footprint changes for release. The staged package consists of source, tests, documentation, and native footprint data.
+- Save-before-replace now checks the loaded workspace revision. A conflict keeps the external file intact and leaves the current edits open. Updated the preview and runtime checks to distinguish persistent document metadata from live state and the canvas pin cues.
+- Built the Python wheel and compared all 243 included package files against the source snapshot. The extracted wheel opened Uno Blink in an isolated profile. Verified the packaged N16R8 model and 44-pad footprint mapping, Python compilation, and `pip check`.
+- Passed 101 focused native Windows tests, including print and export, the workspace conflict regression, N16R8 pad mapping, and a real KiCad round trip. The broad offscreen run passed 779 tests and 17 subtests. Its three layout checks passed in a separate native Windows rerun. The broad run skipped 38 external KiCad cases after the unrestricted run was stopped during DRC.
+- Checked the staged paths for generated files and credential signatures and ran `git diff --check`. The frontend, backend, and engine branches matched their live upstreams.

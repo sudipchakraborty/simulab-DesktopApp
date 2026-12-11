@@ -10,8 +10,8 @@ from uuid import uuid4
 from .registry import ComponentRegistry
 from .netlist import endpoint_key, has_endpoint
 from .no_connect import NO_CONNECT_PINS, supports_no_connect
-from .schematic_geometry import (DEFAULT_WIRE_ROUTING, Point, common_wire_offset, compact_wire_route, split_wire_route,
-                                 validate_wire_routing, wire_route_bias)
+from .schematic_geometry import (DEFAULT_WIRE_ROUTING, Point, common_wire_offset, compact_wire_route,
+                                 set_wire_color, split_wire_route, validate_wire_routing, wire_route_bias)
 from .sheets import component_sheet_id, project_sheets
 
 
@@ -55,7 +55,7 @@ def delete_components(project: dict, component_ids) -> dict:
 
 
 def move_sheet(project: dict, sheet_id: str, offset: int) -> dict:
-    """@brief Reorder a sheet without changing component membership.
+    """@brief Reorder a sheet without changing component or image membership.
     @param project Validated circuit before the change.
     @param sheet_id Stable ID of the sheet to move.
     @param offset Signed number of positions to move within the tab order.
@@ -71,13 +71,13 @@ def move_sheet(project: dict, sheet_id: str, offset: int) -> dict:
     result = deepcopy(project)
     result["sheets"] = sheets
     if sheets[0]["id"] != old_first:
-        for component in result["components"]:
-            component.setdefault("sheetId", old_first)
+        for item in (*result["components"], *result.get("images", ())):
+            item.setdefault("sheetId", old_first)
     return result
 
 
 def remove_sheet(project: dict, sheet_id: str) -> dict:
-    """@brief Delete one sheet and the components and wires placed on it.
+    """@brief Delete one sheet and the components, wires, and images placed on it.
     @param project Validated circuit before the deletion.
     @param sheet_id Stable ID of the sheet to remove.
     @return Edited circuit, or the input when the sheet is absent or is the last sheet.
@@ -89,6 +89,8 @@ def remove_sheet(project: dict, sheet_id: str) -> dict:
     components = {part["id"] for part in project["components"] if component_sheet_id(part, project) == sheet_id}
     result = delete_components(project, components)
     result["sheets"] = remaining
+    if "images" in result:
+        result["images"] = [image for image in result["images"] if component_sheet_id(image, project) != sheet_id]
     return result
 
 
@@ -132,8 +134,12 @@ def toggle_no_connect(project: dict, endpoint: dict, registry: ComponentRegistry
 
 
 def connect(project: dict, from_endpoint: dict, to_endpoint: dict, registry: ComponentRegistry,
-            color: str = "#5bbfa8", label: str = "", *, routing: str | None = None) -> dict:
-    """@brief Connect two named pins; shared pins branch, self and duplicate wires fail."""
+            color: str | None = None, label: str = "", *, routing: str | None = None,
+            route: tuple[Point, ...] = ()) -> dict:
+    """@brief Connect two named pins; shared pins branch, self and duplicate wires fail.
+    @param color Optional hexadecimal override. None uses the schematic profile.
+    @param route Optional full drawn polyline whose bends should be retained.
+    """
     if not has_endpoint(project, from_endpoint, registry) or not has_endpoint(project, to_endpoint, registry):
         raise ValueError("Connect to a defined component pin")
     a, b = endpoint_key(from_endpoint), endpoint_key(to_endpoint)
@@ -145,9 +151,12 @@ def connect(project: dict, from_endpoint: dict, to_endpoint: dict, registry: Com
     result = deepcopy(project)
     if from_endpoint["pinId"] in ("DEBUG", "CONSOLE") or to_endpoint["pinId"] in ("DEBUG", "CONSOLE"):
         result["schemaVersion"] = "1.4.0"
-    wire = {"id": str(uuid4()), "from": deepcopy(from_endpoint), "to": deepcopy(to_endpoint), "color": color, "label": label}
+    wire = {"id": str(uuid4()), "from": deepcopy(from_endpoint), "to": deepcopy(to_endpoint), "label": label}
+    set_wire_color(wire, color)
     if routing is not None:
         wire["routing"] = validate_wire_routing(routing)
+    if route:
+        _store_wire_route(wire, route)
     result["wires"].append(wire)
     connected_parts = {a[0], b[0]}
     for component in result["components"]:
@@ -242,6 +251,15 @@ def _wire_endpoint_side(point: WirePoint) -> str | None:
     return None
 
 
+def _append_junction(project, position: Point, registry, sheet_id: str | None) -> dict:
+    junction = registry.create("junction", *position)
+    if "sheets" in project:
+        junction["sheetId"] = sheet_id or project_sheets(project)[0]["id"]
+    project["components"].append(junction)
+    project["schemaVersion"] = "1.4.0"
+    return {"componentId": junction["id"], "pinId": "J"}
+
+
 def _attach_to_wire(project, point: WirePoint, registry, shared_endpoint=None) -> dict:
     """Split one wire in a detached project and return its attachment endpoint."""
     original = next((wire for wire in project["wires"] if wire["id"] == point.wire_id), None)
@@ -256,13 +274,9 @@ def _attach_to_wire(project, point: WirePoint, registry, shared_endpoint=None) -
 
     endpoint = shared_endpoint
     if endpoint is None:
-        junction = registry.create("junction", *point.position)
-        if "sheets" in project:
-            source = next(component for component in project["components"]
-                          if component["id"] == original["from"]["componentId"])
-            junction["sheetId"] = component_sheet_id(source, project)
-        project["components"].append(junction)
-        endpoint = {"componentId": junction["id"], "pinId": "J"}
+        source = next(component for component in project["components"]
+                      if component["id"] == original["from"]["componentId"])
+        endpoint = _append_junction(project, point.position, registry, component_sheet_id(source, project))
     project["schemaVersion"] = "1.4.0"
     first = {**original, "to": endpoint}
     second = {**original, "from": endpoint, "id": str(uuid4())}
@@ -295,18 +309,23 @@ def split_wire(project: dict, wire_id: str, x: float, y: float, registry: Compon
     return _validate(result, registry)
 
 
-def connect_wire_points(project: dict, source: dict | WirePoint, target: dict | WirePoint,
-                        registry: ComponentRegistry, *, routing: str | None = None) -> dict:
-    """@brief Atomically connect explicit pins or selected wire sections.
+def connect_wire_points(project: dict, source: dict | WirePoint | Point, target: dict | WirePoint | Point,
+                        registry: ComponentRegistry, *, routing: str | None = None,
+                        route: tuple[Point, ...] = (), sheet_id: str | None = None) -> dict:
+    """@brief Atomically connect pins, selected wire sections, or new junctions in open space.
     @param project Current circuit. It is unchanged even if validation fails.
-    @param source Starting pin endpoint or point on a selected wire.
-    @param target Ending pin endpoint or point on a selected wire.
+    @param source Starting pin, point on a selected wire, or open position for a junction.
+    @param target Ending pin, point on a selected wire, or open position for a junction.
     @param registry Component and pin definitions.
     @param routing Optional routing for the additional wire.
+    @param route Optional full drawn polyline used to preserve the route's bends.
+    @param sheet_id Active sheet for new junctions in open space.
     @return Circuit with all needed junctions and the new electrical connection.
     """
-    if not isinstance(source, WirePoint) and not isinstance(target, WirePoint):
-        return connect(project, source, target, registry, routing=routing)
+    if isinstance(source, dict) and isinstance(target, dict):
+        return connect(project, source, target, registry, routing=routing, route=route)
+    if isinstance(source, tuple) and isinstance(target, tuple) and source == target:
+        raise ValueError("A wire needs two distinct endpoints")
     same_position = False
     if isinstance(source, WirePoint) and isinstance(target, WirePoint):
         if source.wire_id == target.wire_id:
@@ -317,11 +336,15 @@ def connect_wire_points(project: dict, source: dict | WirePoint, target: dict | 
     result = deepcopy(project)
     if isinstance(source, WirePoint):
         source = _attach_to_wire(result, source, registry)
+    elif isinstance(source, tuple):
+        source = _append_junction(result, source, registry, sheet_id)
     if isinstance(target, WirePoint):
         target = _attach_to_wire(result, target, registry, source if same_position else None)
+    elif isinstance(target, tuple):
+        target = _append_junction(result, target, registry, sheet_id)
     if same_position and endpoint_key(source) == endpoint_key(target):
         return _validate(result, registry)
-    return connect(result, source, target, registry, routing=routing)
+    return connect(result, source, target, registry, routing=routing, route=route)
 
 
 # Simple names support hosts with their own command/toolbar naming conventions.

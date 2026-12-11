@@ -1,7 +1,7 @@
 """Exercise named rail integration and placement from the main menu."""
 
 from PySide6.QtCore import QPointF, Qt, QTimer
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QApplication, QDialog, QMainWindow, QMenu
 
 from simulab_desktop.core.documents import new_workspace
@@ -15,12 +15,66 @@ def test_direction_icons_have_the_reference_stems(qtbot):
     from simulab_desktop.ui.port_symbols import port_icon
 
     for kind, expected in (
-        ("input-port", (False, True)),
+        ("input-port", (True, False)),
         ("output-port", (True, False)),
         ("bidirectional-port", (True, True)),
     ):
         icon = port_icon(kind, QColor("black")).pixmap(28, 18).toImage()
         assert tuple(icon.pixelColor(x, 9).alpha() > 0 for x in (4, 22)) == expected, kind
+
+
+def test_schematic_input_arrowheads_face_left_with_only_a_left_stem(qtbot):
+    from simulab_desktop.ui.port_symbols import paint_port
+
+    image = QImage(44, 34, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    try:
+        paint_port(painter, create_registry().create("input-port"), show_caption=False)
+    finally:
+        painter.end()
+    assert all(image.pixelColor(x, 17).alpha() for x in range(13))
+    assert image.pixelColor(21, 17).alpha()
+    assert all(image.pixelColor(x, 11).alpha() for x in (17, 26))
+    assert not any(image.pixelColor(x, 17).alpha() for x in range(15, 19))
+    assert not any(image.pixelColor(x, 17).alpha() for x in range(24, 44))
+
+
+def test_schematic_output_stem_ends_at_the_first_arrowhead(qtbot):
+    from simulab_desktop.ui.port_symbols import paint_port
+
+    image = QImage(44, 34, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    try:
+        paint_port(painter, create_registry().create("output-port"), show_caption=False)
+    finally:
+        painter.end()
+    assert all(image.pixelColor(x, 17).alpha() for x in range(30))
+    assert image.pixelColor(30, 17).alpha() and image.pixelColor(38, 17).alpha()
+    assert not any(image.pixelColor(x, 17).alpha() for x in range(33, 36))
+
+
+def test_supply_symbols_draw_a_horizontal_bar_without_moving_the_pin(qtbot):
+    from simulab_desktop.ui.port_symbols import paint_port, port_icon, port_layout
+
+    registry = create_registry()
+    for kind in ("power-vcc", "power-3v3", "power-5v", "power-12v"):
+        assert port_layout(kind) == (84, 62, 42, 62)
+        image = QImage(84, 64, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        try:
+            paint_port(painter, registry.create(kind), show_caption=False)
+        finally:
+            painter.end()
+        assert all(image.pixelColor(x, 26).alpha() for x in range(30, 55)), kind
+        assert all(image.pixelColor(42, y).alpha() for y in range(26, 62)), kind
+        assert not image.pixelColor(36, 32).alpha(), kind
+
+        icon = port_icon(kind, QColor("black")).pixmap(28, 18).toImage()
+        assert all(icon.pixelColor(x, 2).alpha() for x in range(10, 19)), kind
+        assert icon.pixelColor(14, 15).alpha(), kind
 
 
 def test_named_rails_span_sheets_and_use_a_fallback_only_without_the_explicit_source():

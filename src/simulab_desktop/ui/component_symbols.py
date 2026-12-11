@@ -13,7 +13,7 @@ from ..core.variants import MAGNETIC_SWITCH, MOMENTARY_SWITCH, SWITCH_VARIANTS
 from .led_symbol_artwork import (COMPACT_LED_HEIGHT, COMPACT_LED_WIDTH, COMPACT_LED_WIRE_Y, SINGLE_LED_KINDS,
                                  compact_led_artwork, paint_addressable_pixels)
 from .symbol_artwork import paint_symbol_artwork
-from .theme import canvas_colors
+from .theme import canvas_colors, schematic_selection_color
 
 
 @dataclass(frozen=True)
@@ -130,7 +130,7 @@ def compact_resistor_artwork(kind: str) -> tuple[SymbolPrimitive, ...]:
 
 def _blade(painter, pivot, end, closed):
     painter.save()
-    painter.setPen(QPen(QColor(canvas_colors()["on" if closed else "ink"]), 2.2))
+    painter.setPen(QPen(QColor(canvas_colors()["on"]) if closed else painter.pen().color(), 2.2))
     painter.drawLine(QLineF(pivot[0] + 4, pivot[1], end[0] - 4, end[1]))
     painter.restore()
 
@@ -152,7 +152,7 @@ def _two_pin_switch(painter, layout, kind, pressed):
     if layout.actuator:
         x, top, width, height = layout.actuator
         rect = QRectF(x, top + 3, width, height - 8)
-        fill = QColor(canvas_colors()["on" if pressed else "ink"])
+        fill = QColor(canvas_colors()["on"]) if pressed else painter.pen().color()
         fill.setAlpha(52)
         painter.setBrush(fill)
         painter.drawRoundedRect(rect, 4, 4)
@@ -251,28 +251,26 @@ def _addressable_led(painter, layout, values, *, show_pin_labels):
 
 
 def paint_schematic(painter: QPainter, layout: SchematicLayout, component: dict, state: dict,
-                    *, lit=False, selected=False, show_captions=True, show_pin_labels=True):
+                    *, lit=False, selected=False, show_captions=True, show_pin_labels=True, symbol_ink=None):
     """@brief Paint schematic artwork using runtime state without modifying document data.
     @param painter Painter with the component's local coordinate transform.
     @param layout Matched schematic layout with all electrical terminals.
     @param component Current component instance including label/properties.
     @param state Most recent runtime state for this component.
     @param lit Electrical LED conduction from runtime projection.
-    @param selected Draw the canvas selection outline.
+    @param selected Highlight the symbol geometry in the canvas selection color.
     @param show_captions Include built-in reference and value text for detached previews.
     @param show_pin_labels Include terminal identifiers without affecting the terminals.
+    @param symbol_ink Optional profile color for the compact symbol's strokes.
     """
     painter.save()
     colors = canvas_colors()
     kind = component["kind"]
-    led = kind in SINGLE_LED_KINDS or kind == "ws2812"
     resistor = kind in STOCK_RESISTOR_KINDS
-    frameless = led or resistor
+    selection_ink = schematic_selection_color() if selected else None
     painter.setBrush(Qt.BrushStyle.NoBrush)
-    if selected and not frameless:
-        painter.setPen(QPen(QColor(colors["accent"]), 1.2, Qt.PenStyle.DashLine))
-        painter.drawRoundedRect(QRectF(0, 1, layout.width, layout.height - 2), 5, 5)
-    painter.setPen(QPen(QColor(colors["accent" if selected and frameless else "ink"]), 1.8))
+    ink = selection_ink or symbol_ink or QColor(colors["ink"])
+    painter.setPen(QPen(ink, 1.8))
     painter.setFont(QFont("Segoe UI", 9, QFont.Weight.DemiBold))
     if show_captions and not resistor:
         label = painter.fontMetrics().elidedText(component["label"], Qt.TextElideMode.ElideRight, layout.width - 8)
@@ -285,7 +283,8 @@ def paint_schematic(painter: QPainter, layout: SchematicLayout, component: dict,
         color = QColor(props.get("color", "#ef6461"))
         geometry = compact_led_artwork(color)
         artwork = encode_symbol_artwork(geometry)
-        paint_symbol_artwork(painter, QRectF(0, 0, layout.width, layout.height), artwork, painter.pen().color(), led_lit=lit)
+        paint_symbol_artwork(painter, QRectF(0, 0, layout.width, layout.height), artwork, painter.pen().color(),
+                             led_lit=lit, selection_ink=selection_ink)
         if show_pin_labels:
             _legend(painter, 4, y + 5, 20, "A")
             _legend(painter, layout.width - 24, y + 5, 20, "K")

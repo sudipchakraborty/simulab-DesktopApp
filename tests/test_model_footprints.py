@@ -28,7 +28,8 @@ def _model_workspace(qtbot, path):
     qtbot.addWidget(window, before_close_func=close)
     window.show()
     window.place_component("led")
-    action, = window.findChild(QMenu, "service-menu").actions()
+    service = window.findChild(QMenu, "service-menu")
+    action = next(action for action in service.actions() if action.text() == "Model Development")
     action.trigger()
     return window, window._component_workspace
 
@@ -127,8 +128,8 @@ def test_actual_stock_preview_follows_selection_and_edits_flow_into_pcb(qtbot, t
     led, resistor = window.project["components"]
     window.commit_project(editing.connect(window.project, {"componentId": led["id"], "pinId": "A"},
                                           {"componentId": resistor["id"], "pinId": "1"}, window.registry))
-    tools = window.findChild(QMenu, "tools-menu")
-    next(action for action in tools.actions() if action.text() == "PCB Design").trigger()
+    service = window.findChild(QMenu, "service-menu")
+    next(action for action in service.actions() if action.text() == "PCB Design").trigger()
     pcb = window._pcb_workspace
     plan = build_board_plan(window.project, window.registry, pcb.project, default_bindings=window.footprint_assignments.bindings())
     planned = next(part for part in plan["parts"] if part["id"] == led["id"])

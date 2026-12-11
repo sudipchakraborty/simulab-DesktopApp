@@ -37,6 +37,12 @@ class History:
             self._future.clear()
         return self.current
 
+    def replace_current(self, document):
+        """@brief Update the current snapshot without adding an undo step or clearing redo.
+        @param document Current content with refreshed host-managed metadata.
+        """
+        self._current = deepcopy(document)
+
     def undo(self):
         """@brief Return previous document copy, or None when undo is unavailable."""
         if not self._past:

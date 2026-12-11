@@ -1,8 +1,7 @@
 """@brief Resolve independent reference and value text from a schematic component."""
 
 from .capacitors import CAPACITANCE_PROPERTY, CAPACITOR_MODEL, format_capacitance
-from .inline_tools import INLINE_TOOL_KINDS
-from .ports import LABELED_PORT_KINDS, PORT_KINDS, port_net_name
+from .ports import NET_FLAG_KINDS, PORT_DEFAULT_NETS, PORT_KINDS, port_net_name
 
 
 def caption_defaults(kind: str) -> dict[str, bool]:
@@ -10,9 +9,9 @@ def caption_defaults(kind: str) -> dict[str, bool]:
     @param kind Registered component kind.
     @return Reference, value or net name, and terminal label visibility defaults.
     """
-    return {"showReference": kind not in PORT_KINDS | INLINE_TOOL_KINDS,
-            "showValue": kind in LABELED_PORT_KINDS,
-            "showPinLabels": False}
+    if kind == "junction":
+        return {}
+    return {"showReference": True, "showValue": True, "showPinLabels": False}
 
 
 _MEASUREMENTS = (
@@ -36,9 +35,13 @@ def component_captions(component: dict, definition: dict) -> tuple[str, str]:
     properties = component.get("properties", {})
     designator = properties.get("designator", "").strip()
     legend = f"{designator} · {label}" if designator and label not in ("", name, designator) else designator or label or name
-    if component["kind"] in PORT_KINDS:
+    kind = component["kind"]
+    if kind in PORT_KINDS:
         net_name = port_net_name(component)
-        return legend, net_name if component["kind"] in LABELED_PORT_KINDS else net_name or name
+        # Flags and power markers show the net name. Reserve the reference for an authored label or designator.
+        if (kind in NET_FLAG_KINDS or kind in PORT_DEFAULT_NETS) and not designator and label in ("", name, net_name):
+            legend = ""
+        return legend, net_name
     explicit = properties.get("value")
     if isinstance(explicit, str) and explicit.strip():
         return legend, explicit.strip()

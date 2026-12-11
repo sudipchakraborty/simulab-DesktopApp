@@ -1,25 +1,30 @@
 """@brief Bounded portable browser-compatible JSON and atomic local persistence."""
 from __future__ import annotations
 
+from collections.abc import Callable
+from hashlib import sha256
 import json
 import math
-import os
 from pathlib import Path
 import re
-import tempfile
+from typing import NamedTuple
 
 from .registry import ComponentRegistry, RESOURCES
 from .capacitors import CAPACITANCE_BOUNDS_NF, CAPACITANCE_PROPERTY, CAPACITOR_MODEL
+from .local_files import file_write_lock, write_atomic_bytes
 from .native_parts import DEFINITIONS as NATIVE_DEFINITIONS, validate_native_properties
 from .no_connect import NO_CONNECT_PINS, supports_no_connect
 from .bench import GENERATOR_KINDS, validate_generator
 from .physics_parameters import LED_DEFAULTS, validate_led_parameters
-from .ports import MAX_PORT_NAME_LENGTH, PORT_DEFAULT_NETS, PORT_KINDS
-from .schematic_geometry import (LEAD_LENGTH_MAX, LEAD_LENGTH_MIN, SCHEMATIC_DISPLAY_PROPERTIES, validate_schematic_display,
-                                 validate_wire_color, validate_wire_routing, validate_wire_width)
+from .ports import (MAX_PORT_NAME_LENGTH, NET_FLAG_KINDS, NET_FLAG_MAX_WIDTH, NET_FLAG_MIN_WIDTH, NET_FLAG_WIDTH,
+                    PORT_DEFAULT_NETS, PORT_KINDS)
+from .schematic_geometry import (DEFAULT_WIRE_COLOR, LEAD_LENGTH_MAX, LEAD_LENGTH_MIN, SCHEMATIC_DISPLAY_PROPERTIES,
+                                 WIRE_COLOR_OVERRIDE, validate_schematic_display, validate_wire_color,
+                                 validate_wire_routing, validate_wire_width)
+from .schematic_images import MAX_SCHEMATIC_IMAGES, MAX_SCHEMATIC_IMAGE_SIZE, MIN_SCHEMATIC_IMAGE_SIZE, validate_image_asset
 from .sheets import (CUSTOM_PAPER_SIZE, MAX_SHEETS, MAX_SHEET_NAME_LENGTH, MAX_SHEET_SIZE,
                      MIN_SHEET_SIZE, PAPER_SIZES_MM, SHEET_ORIENTATIONS, TITLE_BLOCK_FIELDS,
-                     component_sheet_id, project_sheets)
+                     component_sheet_id, project_sheets, sheet_border_inset_limit_mm)
 from .simulation_exclusion import EXCLUDE_FROM_SIMULATION
 from .variants import (DC_SUPPLY_BOUNDS, DPDT_COIL_RESISTANCE_MAX, MOMENTARY_SWITCH,
                        NATIVE_VARIANT_KINDS, SWITCH_VARIANTS)
@@ -97,6 +102,12 @@ def _endpoint(value) -> dict:
 def _validate_properties(kind: str, properties: dict, registry: ComponentRegistry):
     if "leadLength" in properties:
         _number(properties["leadLength"], LEAD_LENGTH_MIN, LEAD_LENGTH_MAX, field="Lead length")
+    if NET_FLAG_WIDTH in properties:
+        width = properties[NET_FLAG_WIDTH]
+        if kind not in NET_FLAG_KINDS:
+            raise ValueError("Net flag width is reserved for net flags.")
+        if type(width) is not int or not NET_FLAG_MIN_WIDTH <= width <= NET_FLAG_MAX_WIDTH:
+            raise ValueError(f"Net flag width must be a whole number within {NET_FLAG_MIN_WIDTH}..{NET_FLAG_MAX_WIDTH}.")
     if kind in PORT_KINDS:
         properties["netName"] = _text(properties.get("netName", PORT_DEFAULT_NETS.get(kind, "")),
                                       MAX_PORT_NAME_LENGTH, "port net name").strip()
@@ -171,10 +182,14 @@ def _parse_sheets(value) -> list[dict]:
                 if sheet[key] not in choices:
                     raise ValueError(f"Invalid {label}")
                 parsed[key] = sheet[key]
-        if "showTitleBlock" in sheet:
-            if not isinstance(sheet["showTitleBlock"], bool):
-                raise ValueError("Invalid title block visibility")
-            parsed["showTitleBlock"] = sheet["showTitleBlock"]
+        for key, label in (("showTitleBlock", "title block visibility"), ("showBorder", "border visibility")):
+            if key in sheet:
+                if not isinstance(sheet[key], bool):
+                    raise ValueError(f"Invalid {label}")
+                parsed[key] = sheet[key]
+        if "borderInsetMm" in sheet:
+            maximum = sheet_border_inset_limit_mm(parsed["width"], parsed["height"])
+            parsed["borderInsetMm"] = _number(sheet["borderInsetMm"], 0, maximum, "border inset")
         if "titleBlock" in sheet:
             block = _object(sheet["titleBlock"], "title block")
             parsed["titleBlock"] = {
@@ -185,12 +200,39 @@ def _parse_sheets(value) -> list[dict]:
     return sheets
 
 
+def _parse_images(value, sheet_ids: set[str]) -> list[dict]:
+    if not isinstance(value, list) or len(value) > MAX_SCHEMATIC_IMAGES:
+        raise ValueError(f"Expected at most {MAX_SCHEMATIC_IMAGES} schematic images.")
+    images, ids = [], set()
+    for raw in value:
+        image = _object(raw, "schematic image")
+        identity = _identifier(image.get("id"))
+        if identity in ids:
+            raise ValueError("Duplicate schematic image ID.")
+        ids.add(identity)
+        position = _object(image.get("position"), "image position")
+        parsed = {
+            "id": identity,
+            "asset": validate_image_asset(image.get("asset")),
+            "position": {axis: _number(position.get(axis), -100_000, 100_000, "image coordinate") for axis in ("x", "y")},
+            "width": _number(image.get("width"), MIN_SCHEMATIC_IMAGE_SIZE, MAX_SCHEMATIC_IMAGE_SIZE, "image width"),
+            "height": _number(image.get("height"), MIN_SCHEMATIC_IMAGE_SIZE, MAX_SCHEMATIC_IMAGE_SIZE, "image height"),
+        }
+        if "sheetId" in image:
+            sheet_id = _identifier(image["sheetId"])
+            if sheet_id not in sheet_ids:
+                raise ValueError(f"Schematic image '{identity}' refers to an unknown sheet.")
+            parsed["sheetId"] = sheet_id
+        images.append(parsed)
+    return images
+
+
 def parse_project(text: str, registry: ComponentRegistry) -> dict:
     """@brief Validate untrusted circuit JSON, preserving explicit endpoint topology.
 
     @param text CircuitProject schemas 1.0.0 through 1.4.0 and optional desktop sheet metadata.
     @param registry Allowed built-in and explicitly installed plugin kinds.
-    @return Sanitized circuit dictionary, retaining sheet placement and logical port assignments.
+    @return Sanitized circuit dictionary with sheet placement, images and logical port assignments.
     """
     root = _object(_json(text, 2_000_000), "circuit")
     version = root.get("schemaVersion")
@@ -204,6 +246,8 @@ def parse_project(text: str, registry: ComponentRegistry) -> dict:
     if "sheets" in root:
         result["sheets"] = _parse_sheets(root["sheets"])
     sheet_ids = {sheet["id"] for sheet in project_sheets(result)}
+    if "images" in root:
+        result["images"] = _parse_images(root["images"], sheet_ids)
     endpoints = set()
     no_connect = set()
     ids = set()
@@ -238,13 +282,13 @@ def parse_project(text: str, registry: ComponentRegistry) -> dict:
                 props[key] = _number(value, -1e12, 1e12, "property")
         validate_schematic_display(props)
         _validate_properties(kind, props, registry)
-        rotation = c.get("rotation")
-        if isinstance(rotation, bool) or not isinstance(rotation, (int, float)) or rotation not in (0, 90, 180, 270):
-            raise ValueError("Rotation must be 0, 90, 180 or 270")
+        rotation = _number(c.get("rotation"), 0, 359, "rotation")
+        if rotation % 1:
+            raise ValueError("Rotation must be a whole number of degrees")
         component = {"id": identity, "kind": kind, "label": _text(c.get("label")),
                      "position": {"x": _number(position.get("x"), -100000, 100000, "coordinate"),
                                   "y": _number(position.get("y"), -100000, 100000, "coordinate")},
-                     "rotation": rotation, "properties": props}
+                     "rotation": int(rotation), "properties": props}
         if "sheetId" in c:
             sheet_id = _identifier(c["sheetId"])
             if sheet_id not in sheet_ids:
@@ -287,6 +331,8 @@ def parse_project(text: str, registry: ComponentRegistry) -> dict:
         color = validate_wire_color(_text(wire.get("color"), 9))
         parsed_wire = {"id": identity, "from": start, "to": end, "color": color,
                        "label": _text(wire.get("label"))}
+        if wire.get(WIRE_COLOR_OVERRIDE) is True and color.lower() == DEFAULT_WIRE_COLOR:
+            parsed_wire[WIRE_COLOR_OVERRIDE] = True
         if "routing" in wire:
             parsed_wire["routing"] = validate_wire_routing(wire["routing"])
         if "routingBias" in wire:
@@ -329,8 +375,7 @@ def new_workspace(registry: ComponentRegistry, board_kind: str | None = None) ->
             "activeFile": "sketch.ino", "activeTab": "hardware", "breakpoints": {}}
 
 
-def parse_document(text: str, registry: ComponentRegistry) -> dict:
-    """@brief Load a circuit or IDE document into sanitized workspace v1 with optional sheet data."""
+def _parse_document_source(text: str, registry: ComponentRegistry) -> tuple[dict, bool]:
     root = _object(_json(text, 3_100_000), "workspace")
     if "schemaVersion" in root and "components" in root:
         workspace = new_workspace(registry)
@@ -339,7 +384,7 @@ def parse_document(text: str, registry: ComponentRegistry) -> dict:
         boards = [kind for kind in effective if kind in ("uno", "nano", "mega2560", "yd-esp32-s3")]
         if len(boards) == 1:
             workspace["board"] = "esp32s3" if boards[0] == "yd-esp32-s3" else boards[0]
-        return workspace
+        return workspace, False
     if root.get("version") != "1.0.0" or root.get("board") not in BOARDS or root.get("activeTab") not in ("hardware", "code", "debugger", "serial"):
         raise ValueError("Invalid IDE workspace")
     raw_files = root.get("files")
@@ -373,7 +418,12 @@ def parse_document(text: str, registry: ComponentRegistry) -> dict:
         clean_breakpoints[filename] = [_integer(line, "breakpoint") for line in lines]
     return {"version": "1.0.0", "circuit": parse_project(json.dumps(root.get("circuit"), allow_nan=False), registry),
             "board": root["board"], "files": files, "activeFile": root["activeFile"],
-            "activeTab": "hardware", "breakpoints": clean_breakpoints}
+            "activeTab": "hardware", "breakpoints": clean_breakpoints}, True
+
+
+def parse_document(text: str, registry: ComponentRegistry) -> dict:
+    """@brief Load a circuit or IDE document into sanitized workspace v1 with optional sheet data."""
+    return _parse_document_source(text, registry)[0]
 
 
 def serialize_document(workspace: dict, registry: ComponentRegistry) -> str:
@@ -385,33 +435,77 @@ def serialize_document(workspace: dict, registry: ComponentRegistry) -> str:
         raise ValueError(f"Invalid portable document: {error}") from error
 
 
-def save_document(path: str | Path, workspace: dict, registry: ComponentRegistry) -> None:
-    """@brief Validate fully, flush a same-directory temporary file and atomically replace the destination."""
-    data = serialize_document(workspace, registry)
+def save_document(path: str | Path, workspace: dict, registry: ComponentRegistry, *,
+                  expected_revision: str | None = None, prepare_assets: Callable[[], None] | None = None) -> str:
+    """@brief Validate and atomically save a portable workspace.
+    @param path Workspace destination.
+    @param workspace Workspace data to validate and save.
+    @param registry Component registry used to validate the workspace.
+    @param expected_revision Require this on-disk digest before replacing an opened file.
+    @param prepare_assets Optional publication of referenced assets after validating the destination.
+    @return Digest of the saved workspace bytes.
+    """
+    data = serialize_document(workspace, registry).encode("utf-8")
     target = Path(path).expanduser().absolute()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = None
+    if expected_revision is None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+
+    def check_revision():
+        if document_revision(target) != expected_revision:
+            raise ValueError("The workspace changed on disk. Use Save As to keep your edits.")
+
+    check = check_revision if expected_revision is not None else None
+    with file_write_lock(target, namespace="workspace",
+                         conflict_message="The workspace is being saved by another editor. Try again."):
+        if check is not None:
+            check()
+        if prepare_assets is not None:
+            prepare_assets()
+        write_atomic_bytes(target, data, before_replace=check)
+    return sha256(data).hexdigest()
+
+
+def _read_document_bytes(path: str | Path) -> bytes:
+    with Path(path).open("rb") as stream:
+        raw = stream.read(12_400_005)
+    if len(raw) > 12_400_004:
+        raise ValueError("Document exceeds maximum UTF-8 size")
+    return raw
+
+
+def document_revision(path: str | Path) -> str | None:
+    """@brief Read a bounded workspace revision for guarded saves.
+    @param path Workspace source.
+    @return Digest of the on-disk bytes, or None if the file is missing.
+    """
     try:
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n", prefix=f".{target.name}.", suffix=".tmp", dir=target.parent, delete=False) as stream:
-            temporary = Path(stream.name)
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, target)
-        temporary = None
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+        return sha256(_read_document_bytes(path)).hexdigest()
+    except FileNotFoundError:
+        return None
+
+
+class WorkspaceSnapshot(NamedTuple):
+    """@brief Validated data, exact file revision and native workspace format."""
+
+    document: dict
+    revision: str
+    native: bool
+
+
+def load_document_snapshot(path: str | Path, registry: ComponentRegistry) -> WorkspaceSnapshot:
+    """@brief Load a workspace and its exact on-disk revision together.
+    @param path Workspace source.
+    @param registry Component registry used to validate the workspace.
+    @return Validated workspace, digest and whether the input had the native workspace envelope.
+    """
+    raw = _read_document_bytes(path)
+    try:
+        document, native = _parse_document_source(raw.decode("utf-8-sig"), registry)
+        return WorkspaceSnapshot(document, sha256(raw).hexdigest(), native)
+    except UnicodeError as error:
+        raise ValueError("Document must use valid UTF-8") from error
 
 
 def load_document(path: str | Path, registry: ComponentRegistry) -> dict:
     """@brief Read a bounded UTF-8 document from a host-selected local path."""
-    target = Path(path)
-    try:
-        with target.open("rb") as stream:
-            raw = stream.read(12_400_005)
-        if len(raw) > 12_400_004:
-            raise ValueError("Document exceeds maximum UTF-8 size")
-        return parse_document(raw.decode("utf-8-sig"), registry)
-    except UnicodeError as error:
-        raise ValueError("Document must use valid UTF-8") from error
+    return load_document_snapshot(path, registry).document

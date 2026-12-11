@@ -196,7 +196,7 @@ class ComponentRegistry:
 
         @param project Valid circuit, which may contain multiple sheets and named ports.
         @param arrange_sheets Translate drawings side by side for visual export.
-        @return Detached circuit with plain junctions and the original custom kinds, if any.
+        @return Detached circuit with plain junctions and rotations snapped to browser quarter turns.
         """
         mapped, _ = self._flattened_project(project, arrange_sheets)
         project_inline_tools(mapped)
@@ -236,6 +236,8 @@ class ComponentRegistry:
         mapped.pop("sheets", None)
         for component in mapped["components"]:
             component.pop("sheetId", None)
+            # The browser and bundled engine accept only quarter turns. Native files retain the exact angle.
+            component["rotation"] = ((component["rotation"] + 45) // 90 * 90) % 360
         return mapped, rails
 
     def engine_project(self, project: dict) -> dict:

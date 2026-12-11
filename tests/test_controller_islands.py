@@ -143,9 +143,10 @@ def test_avr_hex_and_s3_bin_run_with_separate_devices_and_clocks(qtbot, tmp_path
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args: (str(selections[args[3]]), ""))
     try:
         window.place_component("uno", 230, 130)
-        window.place_component("yd-esp32-s3", 555, 130)
+        window.place_component("yd-esp32-s3-n16r8", 555, 130)
         window.place_component("serial-monitor", 555, 375)
         uno, s3, console = window.project["components"]
+        assert window._controller_targets() == {uno["id"]: "uno", s3["id"]: "esp32s3"}
         window.commit_project(_connect(window.project, window.registry, s3, "CONSOLE", console, "CONSOLE"))
         window._load_controller_firmware(uno["id"])
         window._load_controller_firmware(s3["id"])

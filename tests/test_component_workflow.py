@@ -59,6 +59,7 @@ def test_design_place_wire_run_and_reopen_custom_led(qtbot, tmp_path):
                 if endpoint["componentId"] == "led-1":
                     endpoint["componentId"] = identity
         window.commit_project(project)
+        committed = deepcopy(window.project)
         item = window.scene.parts[identity]
         assert item.width == 280
         assert item.pins["A"].pos().x() == 280
@@ -79,7 +80,7 @@ def test_design_place_wire_run_and_reopen_custom_led(qtbot, tmp_path):
         updated_item = window.scene.parts[identity]
         assert updated_item.pins["A"].pos().toTuple() == (310, updated_item.height * .75)
         assert window.runtime.session == session and window.runtime_state == "paused"
-        assert window.project == project
+        assert window.project == committed
 
         workspace = tmp_path / "panel.simulab.json"
         assert window.save_to(workspace)

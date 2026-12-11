@@ -31,6 +31,7 @@ _PORTABLE_ALIASES = {
     "resistor-rectangle": "resistor", "resistor-zigzag": "resistor",
     "switch-spst": "switch", MOMENTARY_SWITCH: "switch", "switch-toggle": "switch", MAGNETIC_SWITCH: "switch",
     "relay-spdt": "electromagnetic-switch", "relay-spst-12v": "electromagnetic-switch",
+    "yd-esp32-s3-n16r8": "yd-esp32-s3",
 }
 _NATIVE_ONLY = CHANGEOVER_SWITCHES | {"relay-dpdt", "dc-supply"} | BENCH_KINDS
 NATIVE_VARIANT_KINDS = frozenset(_PORTABLE_ALIASES) | _NATIVE_ONLY
@@ -41,7 +42,9 @@ def variant_definitions(get_definition: Callable[[str], dict]) -> dict[str, dict
     @param get_definition Registry lookup returning detached component definitions.
     @return Definitions keyed by stable native kind.
     """
-    definitions = {}
+    from ..components.yd_esp32_s3 import yd_esp32_s3_n16r8_definition
+
+    definitions = {"yd-esp32-s3-n16r8": yd_esp32_s3_n16r8_definition(get_definition("yd-esp32-s3"))}
 
     def variant(kind, model, name, description, defaults=None, pins=None):
         definition = get_definition(model)

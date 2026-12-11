@@ -84,12 +84,13 @@ def test_service_menu_footprint_editor_uses_selected_component_and_saves_pads(qt
         original_circuit = deepcopy(window.project)
         menu = window.findChild(QMenu, "service-menu")
         assert menu is not None and menu.title().replace("&", "") == "Service"
-        action, = menu.actions()
+        action, pcb_design = menu.actions()
         assert action.text() == "Model Development" and action.menu() is None
+        assert pcb_design.text() == "PCB Design" and pcb_design.menu() is None
         tools = window.findChild(QMenu, "tools-menu")
         assert tools is not None
         tools_titles = [item.text() for item in tools.actions()]
-        assert tools_titles.count("PCB Design") == 1
+        assert "PCB Design" not in tools_titles
         assert "Model Development" not in tools_titles
         assert {"Model Development", "PCB Design"}.isdisjoint(
             item.text() for item in window.simulation_toolbar.actions()
@@ -163,8 +164,7 @@ def test_component_and_footprint_share_a_resizable_window_and_keep_both_drafts(q
     window.show()
     window.place_component("resistor")
     menu = window.findChild(QMenu, "service-menu")
-    action, = menu.actions()
-    assert action.text() == "Model Development"
+    action = next(action for action in menu.actions() if action.text() == "Model Development")
     action.trigger()
     editor = window.findChild(QDialog, "componentEditor")
     assert editor is not None and editor.isVisible() and not editor.isModal()

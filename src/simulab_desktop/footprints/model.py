@@ -10,7 +10,7 @@ _DEVICE_NAME = re.compile(r"(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])", re.IGNORECAS
 _PIN_ID = re.compile(r"[A-Za-z0-9_.-]{1,100}")
 _PAD_NUMBER = re.compile(r"[A-Za-z0-9_.+-]{1,32}")
 _KINDS = ("through_hole", "smd", "mounting_hole")
-_SHAPES = ("circle", "rect", "oval")
+_SHAPES = ("circle", "rect", "oval", "roundrect")
 _MAX_PADS = 512
 _MAX_MM = 1000
 _DECIMAL_PLACES = 6
@@ -24,13 +24,14 @@ class Pad:
     @param number Physical pad identifier, empty for mounting holes.
     @param pin_id Optional logical pin identifier, independent of the pad number.
     @param kind through_hole, smd or mounting_hole.
-    @param shape circle, rect or oval. Mounting holes are round.
+    @param shape circle, rect, oval or roundrect. Mounting holes are round.
     @param x Horizontal pad centre in mm, increasing to the right.
     @param y Vertical pad centre in mm, increasing down from the origin.
     @param width Copper width or non-plated hole width in mm.
     @param height Copper height or non-plated hole height in mm.
     @param drill Round drill diameter in mm. Set to zero for SMD.
     @param rotation Counter-clockwise rotation in degrees as viewed from the front.
+    @param corner_ratio Rounded rectangle radius relative to the smaller copper dimension.
     """
 
     number: str = ""
@@ -43,6 +44,7 @@ class Pad:
     height: float = 1.8
     drill: float = 0.9
     rotation: float = 0
+    corner_ratio: float = 0.25
 
 
 @dataclass(frozen=True)
@@ -82,7 +84,9 @@ def _pad_issues(pad: Pad, pin_ids: set[str] | None, numbers: set[str]) -> list[s
     if pad.kind not in _KINDS:
         issues.append("choose through-hole, surface-mount or mounting hole.")
     if pad.shape not in _SHAPES:
-        issues.append("choose a circular, rectangular or oval shape.")
+        issues.append("choose a circular, rectangular, oval or rounded rectangle shape.")
+    if not _in_range(pad.corner_ratio, 0.001, 0.5):
+        issues.append("corner ratio must be between 0.001 and 0.5.")
     if pad.kind == "mounting_hole":
         if pad.number != "" or pad.pin_id != "":
             issues.append("mounting holes must have an empty number and pin.")

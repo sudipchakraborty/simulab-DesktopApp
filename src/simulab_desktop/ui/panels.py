@@ -8,7 +8,7 @@ import re
 
 from PySide6.QtCore import QMimeData, QPoint, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QDrag, QFont
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QTabWidget, QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QTabWidget, QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
 
 from ..components import SYMBOL_UNITS_PER_MM
 from ..core.bench import GENERATOR_KIND, GENERATOR_KINDS, GENERATOR_PARAMETERS, PATTERN_KIND, SHAPES
@@ -16,7 +16,7 @@ from ..core.component_captions import caption_defaults
 from .editor_grid import LengthSpinBox, format_length_mm
 from .editor_preferences import editor_preferences
 
-from ..core.ports import MAX_PORT_NAME_LENGTH, PORT_KINDS
+from ..core.ports import MAX_PORT_NAME_LENGTH, NET_FLAG_WIDTH, PORT_KINDS
 from ..core.physics_parameters import ILLUMINANCE_PROPERTY, LED_DEFAULTS, PHOTORESISTOR_KIND, parameter_bounds, parameter_presentation
 from ..core.schematic_geometry import CAPTION_PROPERTIES, FLIP_PROPERTIES, LEAD_LENGTH_MAX, LEAD_LENGTH_MIN, lead_length
 from ..core.simulation_exclusion import EXCLUDE_FROM_SIMULATION
@@ -27,6 +27,7 @@ from .value_entry import bind_enter_commit
 
 
 _BICOLOR_SPELLINGS = re.compile(r"\bbi[- ]?colou?r\b")
+_CAPTION_CHECKBOXES = {"showReference": "Show designator", "showValue": "Show value"}
 
 
 def _search_text(value):
@@ -160,6 +161,7 @@ class InspectorPanel(QWidget):
         self.component = None
         self._is_photoresistor = False
         self.fields = {}
+        self._caption_edit = None
         self._position_label = None
         self._preferences = editor_preferences()
         self._preferences.unit_changed.connect(self._display_unit)
@@ -188,6 +190,9 @@ class InspectorPanel(QWidget):
 
     def set_component(self, component: dict | None, count=0):
         self.component = deepcopy(component)
+        if component is not None and component == self._caption_edit:
+            # The canvas refreshed after this checkbox click. Keep draft entries in the form.
+            return
         self._is_photoresistor = False
         self.fields = {}
         self._position_label = None
@@ -201,13 +206,11 @@ class InspectorPanel(QWidget):
         definition = self.registry.get(component["kind"])
         self._is_photoresistor = definition.get("engineKind", component["kind"]) == PHOTORESISTOR_KIND
         self.description.setText(definition.get("description", component["kind"]))
-        visibility = caption_defaults(component["kind"]) if component["kind"] != "junction" else {}
+        visibility = caption_defaults(component["kind"])
         values = {"label": component["label"], "rotation": component["rotation"], EXCLUDE_FROM_SIMULATION: False, **visibility,
                   **component.get("properties", {})}
-        values = {key: value for key, value in values.items() if key not in CAPTION_PROPERTIES | FLIP_PROPERTIES}
-        visibility_labels = {"showReference": "Show symbol name" if component["kind"] in PORT_KINDS else "Show reference",
-                             "showValue": "Show net name" if component["kind"] in PORT_KINDS else "Show value / rating",
-                             "showPinLabels": "Show pin labels"}
+        values = {key: value for key, value in values.items() if key not in CAPTION_PROPERTIES | FLIP_PROPERTIES | {NET_FLAG_WIDTH}}
+        visibility_labels = {**_CAPTION_CHECKBOXES, "showPinLabels": "Show pin labels"}
         if definition.get("designatorPrefix"):
             values.setdefault("designator", "")
         if definition.get("engineKind", component["kind"]) == "led":
@@ -235,9 +238,10 @@ class InspectorPanel(QWidget):
                 label = "Designator"
                 help_text = "Unique schematic and PCB reference, for example L1 or U2."
             if key == "rotation":
-                field = QComboBox()
-                field.addItems(["0", "90", "180", "270"])
-                field.setCurrentText(str(value))
+                field = QSpinBox()
+                field.setRange(0, 359)
+                field.setSuffix("°")
+                field.setValue(value)
             elif key == "waveform" and component["kind"] == GENERATOR_KIND:
                 field = QComboBox()
                 field.addItems(SHAPES)
@@ -257,6 +261,9 @@ class InspectorPanel(QWidget):
                     field.setText(label)
                     field.setObjectName("exclude-from-simulation")
                     field.toggled.connect(self._set_simulation_exclusion)
+                elif key in _CAPTION_CHECKBOXES:
+                    field.setText(label)
+                    field.clicked.connect(lambda checked, name=key: self._set_caption_visibility(name, checked))
             elif isinstance(value, (int, float)):
                 field = QDoubleSpinBox()
                 model_bounds = parameter_bounds(key)
@@ -280,13 +287,26 @@ class InspectorPanel(QWidget):
                 field.setToolTip(help_text)
             bind_enter_commit(field, self.apply)
             self.fields[key] = field
-            if key == EXCLUDE_FROM_SIMULATION:
+            if key == EXCLUDE_FROM_SIMULATION or key in _CAPTION_CHECKBOXES:
                 self.form.addRow(field)
             else:
                 self.form.addRow(label, field)
         self._position_label = QLabel()
         self.form.addRow("Position", self._position_label)
         self._display_unit(self._preferences.unit)
+
+    def _set_caption_visibility(self, name: str, checked: bool) -> None:
+        """@brief Commit one schematic caption checkbox while retaining draft edits in the form.
+        @param name Visibility property for the designator or value.
+        @param checked Whether the caption should be shown.
+        """
+        component = deepcopy(self.component)
+        component["properties"][name] = checked
+        self._caption_edit = component
+        try:
+            self.component_edited.emit(component)
+        finally:
+            self._caption_edit = None
 
     def _set_simulation_exclusion(self, checked: bool) -> None:
         """@brief Commit the checkbox independently of pending edits in other fields.
@@ -317,10 +337,10 @@ class InspectorPanel(QWidget):
                 value = field.isChecked()
             elif isinstance(field, LengthSpinBox):
                 value = round(field.value_mm() * SYMBOL_UNITS_PER_MM, 6)
-            elif isinstance(field, QDoubleSpinBox):
+            elif isinstance(field, (QSpinBox, QDoubleSpinBox)):
                 value = field.value()
             elif isinstance(field, QComboBox):
-                value = int(field.currentText()) if key == "rotation" else field.currentText()
+                value = field.currentText()
             else:
                 value = field.text()
             if key in {"label", "rotation"}:

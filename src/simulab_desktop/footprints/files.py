@@ -15,6 +15,7 @@ _MAX_FILE_BYTES = 1_000_000
 _FOOTPRINT_FIELDS = frozenset(field.name for field in fields(Footprint))
 _LEGACY_FOOTPRINT_FIELDS = _FOOTPRINT_FIELDS - {"body_line_width"}
 _PAD_FIELDS = frozenset(field.name for field in fields(Pad))
+_LEGACY_PAD_FIELDS = _PAD_FIELDS - {"corner_ratio"}
 _PAD_TYPES = {"through_hole": "thru_hole", "smd": "smd", "mounting_hole": "np_thru_hole"}
 
 
@@ -58,7 +59,7 @@ def load_footprint(path: str | Path) -> Footprint:
         raise ValueError("Invalid footprint fields.")
     pads = []
     for row, pad in enumerate(data["pads"], start=1):
-        if not isinstance(pad, dict) or pad.keys() != _PAD_FIELDS:
+        if not isinstance(pad, dict) or pad.keys() not in (_PAD_FIELDS, _LEGACY_PAD_FIELDS):
             raise ValueError(f"Row {row}: invalid pad fields.")
         pads.append(Pad(**pad))
     data["pads"] = tuple(pads)
@@ -78,6 +79,9 @@ def save_footprint(path: str | Path, footprint: Footprint, pin_ids: Iterable[str
     data = {"schema_version": _SCHEMA_VERSION, **asdict(footprint)}
     if footprint.body_line_width == 0.1:
         del data["body_line_width"]
+    for pad in data["pads"]:
+        if pad["corner_ratio"] == Pad.corner_ratio:
+            del pad["corner_ratio"]
     write_atomic_text(path, json.dumps(data, ensure_ascii=False, allow_nan=False, indent=2) + "\n")
 
 
@@ -96,7 +100,8 @@ def _kicad_pad(pad: Pad) -> str:
     size = f"(size {_mm(pad.width)} {_mm(pad.height)})"
     hole = "" if surface_mount else f" (drill {_mm(pad.drill)})"
     layers = '"F.Cu" "F.Paste" "F.Mask"' if surface_mount else '"*.Cu" "*.Mask"'
-    return f'  (pad {_quote(pad.number)} {_PAD_TYPES[pad.kind]} {pad.shape} {position} {size}{hole} (layers {layers}))'
+    corners = f" (roundrect_rratio {_mm(pad.corner_ratio)})" if pad.shape == "roundrect" else ""
+    return f'  (pad {_quote(pad.number)} {_PAD_TYPES[pad.kind]} {pad.shape} {position} {size}{hole} (layers {layers}){corners})'
 
 
 def _vertical_bounds(footprint: Footprint) -> tuple[float, float]:

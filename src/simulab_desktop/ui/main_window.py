@@ -4,21 +4,24 @@ from __future__ import annotations
 
 from copy import deepcopy
 import base64
+from datetime import date
 import hashlib
 import json
 from pathlib import Path
 import threading
+from uuid import uuid4
 
-from PySide6.QtCore import QByteArray, QPoint, QPointF, Qt, QThreadPool, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QKeySequence
-from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QDockWidget, QFileDialog, QFormLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QStackedWidget, QToolBar, QVBoxLayout, QWidget
+from PySide6.QtCore import QByteArray, QMimeData, QPoint, QPointF, QStandardPaths, Qt, QThreadPool, QTimer
+from PySide6.QtGui import QAction, QActionGroup, QImage, QKeySequence
+from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QDialogButtonBox, QDockWidget, QFileDialog, QFormLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QSpinBox, QStackedWidget, QToolBar, QVBoxLayout, QWidget
 
 from .. import __version__
-from ..components import ComponentLibrary
+from ..components import ComponentLibrary, SYMBOL_UNITS_PER_MM
 from ..core import editing
 from ..core.controller_islands import ControllerIslands
 from ..core.differential_pairs import DIFFERENTIAL_PAIR_COMMAND, place_differential_pair
-from ..core.documents import load_document, new_workspace, parse_project, save_document, serialize_document
+from ..core.documents import (document_revision, load_document_snapshot, new_workspace, parse_project,
+                              save_document, serialize_document)
 from ..core.history import History
 from ..core.local_files import write_atomic_text
 from ..core.netlist import build_nets, validate_circuit
@@ -28,6 +31,8 @@ from ..core.physics_parameters import ILLUMINANCE_PROPERTY, PHOTORESISTOR_KIND
 from ..core.ports import NET_LABEL_KIND, PORT_KINDS, PORT_PIN, implicit_rail_voltage
 from ..core.recent_files import RecentFiles
 from ..core.schematic_geometry import DEFAULT_WIRE_ROUTING, WIRE_ROUTING_STYLES, strip_schematic_geometry
+from ..core.schematic_images import MAX_SCHEMATIC_IMAGES
+from ..core.sheet_revisions import initialize_sheet_revisions, revise_sheets
 from ..core.sheets import DEFAULT_SHEET_HEIGHT, DEFAULT_SHEET_WIDTH, MAX_SHEETS, project_sheets
 from ..core.simulation_exclusion import is_excluded_from_simulation, simulation_circuit
 from ..core.variants import MOMENTARY_SWITCH
@@ -46,13 +51,19 @@ from .connection_tools import ConnectionTools, add_sheet_connector_menu
 from .differential_pair_prompt import prompt_differential_pair
 from .dock_edges import DockEdgeControls
 from .editor import CodePanel
+from .editor_grid import format_length_mm
 from .editor_menu import EditorMenu
-from .editor_preferences import CanvasCrosshair, editor_preferences
+from .editor_preferences import CanvasCrosshair, DEFAULT_SCHEMATIC_ROTATION_STEP, editor_preferences
 from .editor_workspace import CodeEditorWindow
 from .oscilloscope import Oscilloscope
 from .panels import InspectorPanel, InstrumentPanel, LibraryPanel, OutputPanel
 from .port_symbols import port_layout
 from .quick_parts import QUICK_PART_GROUPS, WIRING_ACTIONS, QuickPartsPalette
+from .schematic_colors import SchematicColorsDialog
+from .schematic_grid import (GRID_SPACINGS, GRID_SPACING_SETTING, GRID_STYLES, GRID_STYLE_SETTING,
+                             SchematicGridSettings)
+from .schematic_images import (SCHEMATIC_IMAGE_TOOL, SchematicImageLibrary, read_schematic_image_file,
+                               schematic_image_size)
 from .sheet_controls import SheetProperties, SheetSettings, SheetTabs
 from .support_dialog import SupportDialog
 from .theme import THEME_LABELS, apply_theme, saved_theme
@@ -68,6 +79,12 @@ COMPILER_PROFILES = {
 }
 # A first ESP32 core build on a memory-constrained host can exceed ten minutes.
 DESKTOP_COMPILE_TIMEOUT = 1200
+_SCHEMATIC_COPY_TOKEN = "application/x-simulab-schematic-copy"
+_SCHEMATIC_EXPORTS = {
+    "pdf": ("PDF", (".pdf",)),
+    "png": ("PNG", (".png",)),
+    "jpeg": ("JPEG", (".jpg", ".jpeg")),
+}
 
 
 class MainWindow(QMainWindow):
@@ -82,6 +99,8 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.registry = registry
         self.data_dir = data_directory(data_dir)
+        self._schematic_images = SchematicImageLibrary(self.data_dir)
+        self._pending_image: QImage | None = None
         self.recent_files = RecentFiles(self.data_dir / "recent-files.json")
         self._pcb_links = SimulationPcbLinks(self.data_dir / "pcb-links")
         self.component_library = ComponentLibrary(self.data_dir / "components", registry)
@@ -111,6 +130,11 @@ class MainWindow(QMainWindow):
         self._loaded_key = None
         self._last_build = None
         self._clipboard = None
+        self._clipboard_revision = 0
+        self._selection_clipboard_revision = 0
+        self._image_clipboard_token = None
+        self._system_clipboard = QApplication.clipboard()
+        self._system_clipboard.dataChanged.connect(self._clipboard_changed)
         self._tasks: set[BackgroundTask] = set()
         self._compiler = compiler
         self._compiler_lock = threading.Lock()
@@ -129,6 +153,8 @@ class MainWindow(QMainWindow):
         self.editor_preferences = editor_preferences()
         self.editor_preferences.set_unit(self._settings.get("editorUnit", "mm"))
         self.editor_preferences.set_cursor_mode(self._settings.get("canvasCursor", "arrow"))
+        self.editor_preferences.set_rotation_step(self._settings.get("schematicRotationStep", DEFAULT_SCHEMATIC_ROTATION_STEP))
+        self.editor_preferences.set_schematic_colors(self._settings.get("schematicColors"))
         self._theme_name = saved_theme(self._settings)
         self.resize(1540, 960)
         self.setMinimumSize(1000, 650)
@@ -149,16 +175,7 @@ class MainWindow(QMainWindow):
         self._set_document(self.document, dirty=False)
         if restore:
             self._restore_layout()
-            recovery = self.data_dir / "recovery.simulab.json"
-            if recovery.is_file():
-                try:
-                    recovered = load_document(recovery, registry)
-                    self._set_document(recovered, dirty=True)
-                    revision = hashlib.sha256(serialize_document(recovered, registry).encode("utf-8")).hexdigest()
-                    self._restore_pcb_link(recovery, revision=revision)
-                    self._notice("Recovered the last native workspace. Save it to a project file when ready.")
-                except (ValueError, OSError) as error:
-                    self.output.append(f"Recovery could not be loaded: {error}")
+            self._restore_workspace()
         else:
             self.code_window.show()
         self._title()
@@ -168,13 +185,14 @@ class MainWindow(QMainWindow):
         return self.document["circuit"]
 
     def _build_ui(self):
-        self.scene = CircuitScene(self.registry)
+        self.scene = CircuitScene(self.registry, image_loader=self._schematic_images.pixmap)
         self.view = CircuitView(self.scene)
         self._canvas_crosshair = CanvasCrosshair(self.view.viewport(), self.editor_preferences)
         self.view.setObjectName("HardwareCanvas")
         self.component_preview = ComponentPreviewWindow(self)
         available_parts = self.registry.definitions
-        groups = tuple((heading, tuple(entry for entry in entries if entry[0] in available_parts or entry[0] in WIRING_ACTIONS))
+        tools = WIRING_ACTIONS | {SCHEMATIC_IMAGE_TOOL}
+        groups = tuple((heading, tuple(entry for entry in entries if entry[0] in available_parts or entry[0] in tools))
                        for heading, entries in QUICK_PART_GROUPS)
         quick_artwork = {kind: available_parts[kind].get("symbol", {}).get("artwork", ())
                          for _, entries in groups for kind, _, _ in entries if kind in available_parts}
@@ -218,6 +236,7 @@ class MainWindow(QMainWindow):
         self.inspector.component_edited.connect(self._edit_component)
         self.sheet_properties = SheetProperties()
         self.sheet_properties.sheet_edited.connect(self._apply_sheet_edit)
+        self.sheet_properties.custom_size_requested.connect(self._edit_sheet)
         self.properties_stack = QStackedWidget()
         self.properties_stack.addWidget(self.sheet_properties)
         self.properties_stack.addWidget(self.inspector)
@@ -302,6 +321,17 @@ class MainWindow(QMainWindow):
             self._action("&Save", self.save_project, QKeySequence.StandardKey.Save, in_editor=True),
             self._action("Save &As", lambda: self.save_project(save_as=True), QKeySequence.StandardKey.SaveAs, in_editor=True),
         ))
+        export_menu = file_menu.addMenu("Ex&port")
+        export_menu.setObjectName("schematic-export-menu")
+        for file_format, (label, _) in _SCHEMATIC_EXPORTS.items():
+            action = self._action(f"{label}…", lambda _checked=False, value=file_format: self.export_schematic(value))
+            export_menu.addAction(action)
+        file_menu.addSeparator()
+        preview = self._action("Print Pre&view…", self._print_schematic_preview)
+        preview.setObjectName("schematicPrintPreview")
+        print_action = self._action("Prin&t…", self._print_schematic, QKeySequence.StandardKey.Print)
+        print_action.setObjectName("schematicPrint")
+        file_menu.addActions((preview, print_action))
         file_menu.addSeparator()
         file_menu.addAction(self._action("E&xit", self.close, QKeySequence.StandardKey.Quit))
 
@@ -329,6 +359,8 @@ class MainWindow(QMainWindow):
         edit.addSeparator()
         for label, command in [("Copy selection", "copy"), ("Paste selection", "paste"), ("Duplicate", "duplicate"), ("Rotate 90°", "rotate"), ("Delete selection", "delete"), ("Select all", "select_all")]:
             edit.addAction(self._action(label, lambda _checked=False, value=command: self._canvas_command(value)))
+        edit.addAction(self._action("Global parameters…", self._edit_global_parameters))
+        edit.addAction(self._action("Schematic colors…", self._edit_schematic_colors))
         self.unit_group = self._display_preference_menu(
             edit, "Unit", (("mm", "Millimetres (mm)"), ("mil", "Mils (mil)")),
             self.editor_preferences.unit, self._set_editor_unit,
@@ -347,6 +379,7 @@ class MainWindow(QMainWindow):
         view_menu = self.menuBar().addMenu("&View")
         view_menu.addAction(self._action("Fit Canvas", self.view.fit_sheet, "Ctrl+0"))
         view_menu.addAction(self._action("Fit circuit", self.view.fit_circuit))
+        self._add_schematic_grid_menu(view_menu)
         self.cursor_group = self._display_preference_menu(
             view_menu, "Cursor", (("arrow", "Standard pointer"), ("small", "Small crosshair"),
                                   ("large", "Large crosshair")),
@@ -393,7 +426,6 @@ class MainWindow(QMainWindow):
             tools.addAction(self._action(name, lambda _checked=False, instrument=kind: self._begin_component_placement(instrument)))
         tools.addAction(self._action("1 kHz Oscilloscope Lab", self._open_scope_lab))
         tools.addAction(self._action("I²C / SPI Monitor", self._open_bus_monitor))
-        tools.addAction(self._action("PCB Design", self._open_pcb_workspace))
         build_pcb = self._action("Create PCB from Simulation", self._create_pcb_from_simulation)
         build_pcb.setObjectName("createPcbFromSimulation")
         tools.addAction(build_pcb)
@@ -407,6 +439,7 @@ class MainWindow(QMainWindow):
         model_development = self._action("Model Development", self._open_component_workspace)
         model_development.setToolTip("Open the component and footprint editors")
         service.addAction(model_development)
+        service.addAction(self._action("PCB Design", self._open_pcb_workspace))
         simulation = self.menuBar().addMenu("&Simulation")
         profiles = simulation.addMenu("Compiler target")
         self.profile_group = QActionGroup(self)
@@ -465,6 +498,33 @@ class MainWindow(QMainWindow):
             return value if isinstance(value, dict) else {}
         except (ValueError, OSError):
             return {}
+
+    def _restore_workspace(self):
+        recovery = self.data_dir / "recovery.simulab.json"
+        if not recovery.is_file():
+            return
+        try:
+            snapshot = load_document_snapshot(recovery, self.registry)
+        except (ValueError, OSError) as error:
+            self.output.append(f"Recovery could not be loaded: {error}")
+            return
+        saved = self._settings.get("savedWorkspace")
+        if isinstance(saved, dict) and saved.get("recoveryRevision") == snapshot.revision:
+            source, revision = saved.get("path"), saved.get("fileRevision")
+            if isinstance(source, str) and isinstance(revision, str):
+                path = Path(source)
+                try:
+                    matches = path.is_absolute() and document_revision(path) == revision
+                except (ValueError, OSError):
+                    matches = False
+                if matches:
+                    self._set_document(snapshot.document, dirty=False, path=path, file_revision=revision,
+                                       image_directory=path.parent)
+                    self._notice(f"Reopened {path}")
+                    return
+        self._set_document(snapshot.document, dirty=True, modified_source=recovery)
+        self._restore_pcb_link(recovery, revision=snapshot.revision)
+        self._notice("Recovered the last native workspace. Save it to a project file when ready.")
 
     def _restore_layout(self):
         try:
@@ -567,8 +627,10 @@ class MainWindow(QMainWindow):
             return
         sheets = project_sheets(project)
         index = next(i for i, sheet in enumerate(sheets) if sheet["id"] == sheet_id)
-        if len(updated["components"]) < len(project["components"]):
-            message = f"Delete “{sheets[index]['name']}” and its components and wires? You can undo this edit."
+        has_parts = len(updated["components"]) < len(project["components"])
+        has_images = len(updated.get("images", ())) < len(project.get("images", ()))
+        if has_parts or has_images:
+            message = f"Delete “{sheets[index]['name']}” and its contents? You can undo this edit."
             response = QMessageBox.question(self, "Delete sheet", message,
                                             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                             QMessageBox.StandardButton.No)
@@ -585,9 +647,12 @@ class MainWindow(QMainWindow):
         if updated is not self.project:
             self.commit_project(updated)
 
-    def _set_document(self, document, *, dirty, path=None, discover_existing_pcb=True):
+    def _set_document(self, document, *, dirty, path=None, file_revision=None, discover_existing_pcb=True,
+                      image_directory=None, modified_source=None):
         self.component_preview.clear()
-        self.view.cancel_component_placement()
+        self.view.cancel_pending_interaction()
+        self._pending_image = None
+        self._schematic_images.set_source(image_directory)
         self.dc_preview.clear()
         self._held_buttons.clear()
         self._cancel_pending()
@@ -599,9 +664,17 @@ class MainWindow(QMainWindow):
         self._last_build = None
         self._start_session = None
         self.document = deepcopy(document)
+        sheet_day = None
+        if source := modified_source or path:
+            try:
+                sheet_day = date.fromtimestamp(Path(source).stat().st_mtime)
+            except (OSError, OverflowError, ValueError):
+                pass  # A missing file date falls back to today's local date.
+        self.document["circuit"] = initialize_sheet_revisions(self.project, day=sheet_day)
         self._refresh_scope_sources()
         self.history.reset(self.project)
         self.file_path = Path(path) if path else None
+        self._file_revision = file_revision
         self._pcb_document_id = object()
         self._linked_pcb = None
         self._discover_existing_pcb = discover_existing_pcb
@@ -706,11 +779,17 @@ class MainWindow(QMainWindow):
             self.scene.set_project(self.project)
             self._error(str(error))
             return
+        project = revise_sheets(self.project, project)
         if project != self.project:
             self.history.commit(project)
             self._apply_circuit(project, "Circuit changed — load firmware for the updated circuit.")
 
     def _begin_component_placement(self, kind):
+        self._pending_image = None
+        if kind == SCHEMATIC_IMAGE_TOOL:
+            self.view.cancel_pending_interaction()
+            self._choose_schematic_image()
+            return
         if kind == DIFFERENTIAL_PAIR_COMMAND:
             prefix = prompt_differential_pair(self)
             if prefix is not None:
@@ -730,9 +809,136 @@ class MainWindow(QMainWindow):
         self._show_sheet(sheet_id)
         self.scene.select_components(identifiers)
 
+    def _choose_schematic_image(self):
+        directory = self.file_path.parent if self.file_path else self.data_dir
+        path, _ = QFileDialog.getOpenFileName(self, "Place component image", str(directory),
+                                              "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.tif *.tiff)")
+        if path:
+            try:
+                self._pending_image = read_schematic_image_file(path)
+                self.view.begin_component_placement(SCHEMATIC_IMAGE_TOOL)
+                self._notice("Click the canvas to place the image. Escape cancels.")
+            except (ValueError, OSError) as error:
+                self._error(str(error))
+
+    def _place_schematic_image(self, image: QImage, position: QPointF):
+        """@brief Add one movable annotation to the active sheet and its undo history."""
+        asset = self._schematic_images.add(image)
+        width, height = schematic_image_size(image)
+        self._insert_schematic_image(asset, width, height, position)
+
+    def _insert_schematic_image(self, asset: str, width: float, height: float, position: QPointF):
+        images = self.project.get("images", ())
+        if len(images) >= MAX_SCHEMATIC_IMAGES:
+            raise ValueError(f"This workspace holds up to {MAX_SCHEMATIC_IMAGES} schematic images.")
+        entry = {"id": str(uuid4()), "asset": asset, "position": {"x": position.x(), "y": position.y()},
+                 "width": width, "height": height}
+        self._assign_to_active_sheet(entry)
+        project = deepcopy(self.project)
+        project.setdefault("images", []).append(entry)
+        self.commit_project(project)
+        item = self.scene.images.get(entry["id"])
+        if item is not None:
+            self.scene.clearSelection()
+            item.setSelected(True)
+            self._notice("Placed schematic image")
+
+    def _clipboard_changed(self):
+        self._clipboard_revision += 1
+
+    def _copy_canvas_selection(self, parts, images):
+        if not (parts or images):
+            return
+        token = None
+        if len(images) == 1 and not parts:
+            asset = self.scene.images[images[0]].asset
+            image = self._schematic_images.image(asset)
+            if image.isNull():
+                raise ValueError("The selected schematic image could not be decoded.")
+            # A token distinguishes our native placement from an external copy of identical pixels.
+            token = uuid4().bytes
+            mime = QMimeData()
+            mime.setImageData(image)
+            mime.setData(_SCHEMATIC_COPY_TOKEN, token)
+            self._system_clipboard.setMimeData(mime)
+        self._clipboard = (deepcopy(self.project), parts, images)
+        self._selection_clipboard_revision = self._clipboard_revision
+        self._image_clipboard_token = token
+        self._notice(f"Copied {len(parts)} parts and {len(images)} images")
+
+    def _has_native_clipboard(self):
+        if self._image_clipboard_token is not None:
+            mime = self._system_clipboard.mimeData()
+            return mime is not None and bytes(mime.data(_SCHEMATIC_COPY_TOKEN)) == self._image_clipboard_token
+        return self._clipboard is not None and self._selection_clipboard_revision == self._clipboard_revision
+
+    def _paste_canvas_selection(self, original, parts, images):
+        """@brief Clone selected parts, their internal wiring and image placements in one history edit."""
+        if not (parts or images):
+            return
+        project = deepcopy(self.project)
+        if len(project.get("images", ())) + len(images) > MAX_SCHEMATIC_IMAGES:
+            raise ValueError(f"This workspace holds up to {MAX_SCHEMATIC_IMAGES} schematic images.")
+        offset = 30 if parts else 24
+        new_parts = []
+        if parts:
+            cloned = editing.clone_components(original, parts, offset, offset)
+            new_parts = cloned["components"][len(original["components"]):]
+            for component in new_parts:
+                self._assign_to_active_sheet(component)
+                self._assign_designator(component, project)
+                project["components"].append(component)
+            project["wires"].extend(cloned["wires"][len(original["wires"]):])
+        new_images = []
+        for item in original.get("images", ()):
+            if item["id"] in images:
+                image = deepcopy(item)
+                image["id"] = str(uuid4())
+                image["position"] = {axis: value + offset for axis, value in item["position"].items()}
+                self._assign_to_active_sheet(image)
+                project.setdefault("images", []).append(image)
+                new_images.append(image["id"])
+        self.commit_project(project)
+        self.scene.select_components([part["id"] for part in new_parts])
+        for identifier in new_images:
+            if identifier in self.scene.images:
+                self.scene.images[identifier].setSelected(True)
+
+    def _image_paste_position(self, selected, width, height):
+        if selected:
+            return self.scene.images[selected[0]].pos() + QPointF(24, 24)
+        center = self.view.mapToScene(self.view.viewport().rect().center())
+        return center - QPointF(width / 2, height / 2)
+
+    def _paste_from_clipboard(self, selected):
+        if self._has_native_clipboard():
+            self.view.cancel_pending_interaction()
+            original, parts, images = self._clipboard
+            if self._image_clipboard_token is None:
+                self._paste_canvas_selection(original, parts, images)
+            else:
+                image = next(item for item in original["images"] if item["id"] == images[0])
+                width, height = image["width"], image["height"]
+                position = self._image_paste_position(selected, width, height)
+                self._insert_schematic_image(image["asset"], width, height, position)
+            return
+        image = self._system_clipboard.image()
+        if not image.isNull():
+            self.view.cancel_pending_interaction()
+            position = self._image_paste_position(selected, *schematic_image_size(image))
+            self._place_schematic_image(image, position)
+        elif self._clipboard and self._clipboard[1] and not self._clipboard[2]:
+            # Component groups live inside the editor and survive unrelated text copies.
+            self._paste_canvas_selection(*self._clipboard)
+
     def place_component(self, kind, x=None, y=None):
         """@brief Instantiate a registered part through parameters, including plugins."""
         try:
+            if kind == SCHEMATIC_IMAGE_TOOL:
+                if self._pending_image is not None:
+                    image, self._pending_image = self._pending_image, None
+                    self._place_schematic_image(image, QPointF(x, y))
+                return
             if kind == DIFFERENTIAL_PAIR_COMMAND:
                 prefix = self._differential_pair_prefix
                 self._differential_pair_prefix = None
@@ -850,7 +1056,9 @@ class MainWindow(QMainWindow):
                 break
 
     def _selection_changed(self, parts, wires):
-        self.selection_label.setText(f"{len(parts)} parts · {len(wires)} wires")
+        images = self.scene.selected_images()
+        image_status = f" · {len(images)} images" if images else ""
+        self.selection_label.setText(f"{len(parts)} parts · {len(wires)} wires{image_status}")
         selected = next((c for c in self.project["components"] if c["id"] == parts[0]), None) if len(parts) == 1 else None
         self.inspector.set_component(selected, len(parts))
         self.properties_stack.setCurrentWidget(self.inspector if parts or wires else self.sheet_properties)
@@ -886,6 +1094,10 @@ class MainWindow(QMainWindow):
             self._apply_history(project)
 
     def _apply_history(self, project):
+        # Use the saved stamp for a sheet that history brings back after deletion.
+        restored_sheets = {sheet["id"]: sheet for sheet in project_sheets(project)}
+        project = revise_sheets(self.project, project, restored_sheets=restored_sheets)
+        self.history.replace_current(project)
         self._apply_circuit(project, "History restored — reload firmware for this circuit.")
 
     def _apply_circuit(self, project, reason):
@@ -952,47 +1164,49 @@ class MainWindow(QMainWindow):
 
     def _canvas_command(self, command):
         parts, wires = self.scene.selected_components(), self.scene.selected_wires()
+        images = self.scene.selected_images()
         if command == "fit":
             self.view.fit_circuit()
         elif command == "fit_sheet":
             self.view.fit_sheet()
         elif command == "select_all":
             self.scene.select_components(self.scene.parts)
-        elif command == "copy":
-            self._clipboard = (deepcopy(self.project), list(parts))
-            self._notice(f"Copied {len(parts)} parts and their internal wires")
-        elif command in {"paste", "duplicate"}:
-            if command == "duplicate":
-                self._clipboard = (deepcopy(self.project), list(parts))
-            if self._clipboard and self._clipboard[1]:
-                original, identifiers = self._clipboard
-                cloned = editing.clone_components(original, identifiers)
-                old_ids = {c["id"] for c in original["components"]}
-                old_wires = {w["id"] for w in original["wires"]}
-                new_parts = [c for c in cloned["components"] if c["id"] not in old_ids]
-                for component in new_parts:
-                    self._assign_to_active_sheet(component)
-                new_wires = [w for w in cloned["wires"] if w["id"] not in old_wires]
-                project = deepcopy(self.project)
-                for component in new_parts:
-                    self._assign_designator(component, project)
-                    project["components"].append(component)
-                project["wires"].extend(new_wires)
-                self.commit_project(project)
-                self.scene.select_components([c["id"] for c in new_parts])
+            for image in self.scene.images.values():
+                image.setSelected(True)
+        elif command in {"copy", "paste", "duplicate"}:
+            try:
+                if command == "copy":
+                    self._copy_canvas_selection(parts, images)
+                elif command == "duplicate":
+                    if parts and not images:
+                        self._copy_canvas_selection(parts, images)
+                    self._paste_canvas_selection(self.project, parts, images)
+                else:
+                    self._paste_from_clipboard(images)
+            except (ValueError, OSError) as error:
+                self._error(str(error))
         elif command == "delete":
             project = editing.delete_components(self.project, parts)
             project = editing.delete_wires(project, wires)
+            if images:
+                if project is self.project:
+                    project = deepcopy(project)
+                project["images"] = [image for image in project.get("images", ()) if image["id"] not in images]
             self.commit_project(project)
-        elif command in {"rotate", "rotate_ccw", "flip_horizontal", "flip_vertical"}:
+        elif command in {"rotate", "rotate_ccw", "rotate_step", "flip_horizontal", "flip_vertical"}:
+            turns = {"rotate": 90, "rotate_ccw": -90, "rotate_step": self.editor_preferences.rotation_step}
             project = deepcopy(self.project)
             for component in project["components"]:
                 if component["id"] in parts and component["kind"] != "junction":
-                    if command in {"rotate", "rotate_ccw"}:
-                        component["rotation"] = (component["rotation"] + (90 if command == "rotate" else -90)) % 360
+                    if command in turns:
+                        component["rotation"] = (component["rotation"] + turns[command]) % 360
                     else:
                         horizontal = command == "flip_horizontal"
-                        if component["rotation"] % 180:
+                        rotation = component["rotation"]
+                        if rotation % 90:
+                            # Reflect the angle and the local axis to mirror an oblique symbol on the canvas.
+                            component["rotation"] = (-rotation) % 360
+                        elif rotation % 180:
                             horizontal = not horizontal
                         property_name = "flipHorizontal" if horizontal else "flipVertical"
                         properties = component["properties"]
@@ -1217,12 +1431,27 @@ class MainWindow(QMainWindow):
             self._notice(f"Circuit checked: {len(issues)} structural issue(s)")
 
     def _confirm_replace(self):
-        if not self.dirty:
-            return True
-        response = QMessageBox.question(self, "Save current workspace?", "Save changes before replacing this workspace?", QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Save)
+        return not self.dirty or self._ask_save_changes(
+            "Save changes before replacing this workspace?", expected_revision=self._file_revision,
+        )
+
+    def _show_save_prompt_on_close(self):
+        return self._settings.get("confirmSaveOnClose") is True
+
+    def _confirm_close(self):
+        if self._file_revision is not None and not self._show_save_prompt_on_close():
+            return self.save_project(expected_revision=self._file_revision)
+        return self._ask_save_changes("Save changes before closing this workspace?", expected_revision=self._file_revision)
+
+    def _ask_save_changes(self, message, *, expected_revision=None):
+        response = QMessageBox.question(
+            self, "Save current workspace?", message,
+            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Save,
+        )
         if response == QMessageBox.StandardButton.Cancel:
             return False
-        return self.save_project() if response == QMessageBox.StandardButton.Save else True
+        return self.save_project(expected_revision=expected_revision) if response == QMessageBox.StandardButton.Save else True
 
     def new_project(self):
         if self._confirm_replace():
@@ -1255,12 +1484,15 @@ class MainWindow(QMainWindow):
         if confirm and not self._confirm_replace():
             return False
         try:
-            document = load_document(Path(path), self.registry)
+            snapshot = load_document_snapshot(Path(path), self.registry)
         except (ValueError, OSError) as error:
             self._error(str(error))
             return False
         copy = example or as_copy
-        self._set_document(document, dirty=copy, path=None if copy else path, discover_existing_pcb=not copy)
+        revision = snapshot.revision if snapshot.native and not copy else None
+        self._set_document(snapshot.document, dirty=copy, path=None if copy else path, file_revision=revision,
+                           discover_existing_pcb=not copy,
+                           image_directory=Path(path).parent)
         if example:
             self._notice("Example circuit opened. Use Save to create your copy.")
         elif as_copy:
@@ -1292,16 +1524,23 @@ class MainWindow(QMainWindow):
             self.output.append(f"Could not update recent files. {error}")
         QTimer.singleShot(0, self._refresh_recent_menu)
 
-    def save_to(self, path):
-        """@brief Save a validated portable document atomically and update native ownership."""
+    def save_to(self, path, *, expected_revision=None):
+        """@brief Atomically save the portable workspace and remember the new file revision.
+        @param path Workspace save destination.
+        @param expected_revision Optional required on-disk revision for an automatic overwrite.
+        @return True after writing the workspace.
+        """
         self._sync_sources()
-        path = Path(path)
-        save_document(path, self.document, self.registry)
+        path = Path(path).expanduser().absolute()
+        revision = save_document(path, self.document, self.registry, expected_revision=expected_revision,
+                                 prepare_assets=lambda: self._schematic_images.save_referenced(self.project, path.parent))
         if self.file_path is not None and self.file_path.resolve() != path.resolve():
             self._pcb_document_id = object()
             self._linked_pcb = None
             self._discover_existing_pcb = False
         self.file_path = path
+        self._file_revision = revision
+        self._schematic_images.set_source(path.parent)
         if self._linked_pcb is not None or not self._discover_existing_pcb:
             self._remember_pcb_path(path, self._linked_pcb)
         self.dirty = False
@@ -1311,7 +1550,7 @@ class MainWindow(QMainWindow):
         self._notice(f"Saved {path}")
         return True
 
-    def save_project(self, _checked=False, *, save_as=False):
+    def save_project(self, _checked=False, *, save_as=False, expected_revision=None):
         path = self.file_path
         if save_as or not path:
             chosen, _ = QFileDialog.getSaveFileName(self, "Save portable workspace", str(path or self.data_dir / "project.simulab.json"), "SimuLab workspace (*.json)")
@@ -1319,7 +1558,7 @@ class MainWindow(QMainWindow):
                 return False
             path = Path(chosen)
         try:
-            return self.save_to(path)
+            return self.save_to(path, expected_revision=expected_revision)
         except (ValueError, OSError) as error:
             self._error(str(error))
             return False
@@ -1342,6 +1581,65 @@ class MainWindow(QMainWindow):
             if not self.view.grab().save(path):
                 self._error("Canvas image could not be written.")
 
+    def export_schematic(self, file_format: str) -> bool:
+        """@brief Save the active schematic sheet using a user-selected filename.
+        @param file_format Schematic format selected in the File menu.
+        @return True when the file was written successfully.
+        """
+        from ..core.export_names import EXPORT_NAME_PRESETS, export_file_stem, export_name_preferences
+        from .schematic_export import export_schematic
+
+        label, suffixes = _SCHEMATIC_EXPORTS[file_format]
+        preset, custom = export_name_preferences(self._settings)
+        pattern = EXPORT_NAME_PRESETS.get(preset, custom)
+        stem = export_file_stem(self.project["name"], pattern)
+        documents = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+        folder = self.file_path.parent if self.file_path else Path(documents or self.data_dir)
+        filters = " ".join(f"*{suffix}" for suffix in suffixes)
+        chosen, _ = QFileDialog.getSaveFileName(self, f"Export schematic as {label}",
+                                                str(folder / (stem + suffixes[0])), f"{label} ({filters})")
+        if not chosen:
+            return False
+        destination = Path(chosen)
+        if destination.suffix.casefold() not in suffixes:
+            destination = destination.with_name(destination.name + suffixes[0])
+            if destination.exists() and QMessageBox.question(
+                self, "Replace export?", f"Replace {destination.name}?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                return False
+        try:
+            export_schematic(self.scene, destination, file_format)
+        except (OSError, ValueError) as error:
+            self._error(str(error))
+            return False
+        self._notice(f"Exported {destination}")
+        return True
+
+    def _print_schematic_preview(self):
+        """@brief Preview the active schematic on a single printed page."""
+        from .schematic_print import preview_schematic
+
+        try:
+            preview_schematic(self.scene, self)
+        except (OSError, ValueError) as error:
+            self._error(str(error))
+
+    def _print_schematic(self) -> bool:
+        """@brief Open the native print dialog and submit the active schematic.
+        @return True once the accepted print job is sent.
+        """
+        from .schematic_print import print_schematic
+
+        try:
+            printed = print_schematic(self.scene, self)
+        except (OSError, ValueError) as error:
+            self._error(str(error))
+            return False
+        if printed:
+            self._notice("Schematic sent to printer.")
+        return printed
+
     def _autosave(self):
         if self._closing:
             return
@@ -1349,12 +1647,17 @@ class MainWindow(QMainWindow):
             self._sync_sources()
             recovery = self.data_dir / "recovery.simulab.json"
             data = serialize_document(self.document, self.registry)
+            try:
+                self._schematic_images.stage_referenced(self.project)
+            except (ValueError, OSError) as error:
+                self.output.append(f"Image recovery: {error}")
             write_atomic_text(recovery, data)
+            revision = hashlib.sha256(data.encode("utf-8")).hexdigest()
             if self._linked_pcb is not None or not self._discover_existing_pcb:
-                revision = hashlib.sha256(data.encode("utf-8")).hexdigest()
                 self._pcb_links.record(recovery, self._linked_pcb, revision=revision)
             else:
                 self._pcb_links.forget(recovery)
+            return revision
         except (ValueError, OSError) as error:
             self.output.append(f"Autosave: {error}")
 
@@ -1927,6 +2230,7 @@ class MainWindow(QMainWindow):
                 self.registry, circuit_provider=lambda: self.project,
                 directory=self.data_dir / "pcb", footprint_directory=self.data_dir / "footprints",
                 default_bindings=self.footprint_assignments.bindings,
+                confirm_save_on_close=self._show_save_prompt_on_close,
                 simulation_source=lambda: (self._pcb_document_id, self.file_path), parent=self,
             )
             workspace.simulation_synced.connect(self._record_pcb_sync)
@@ -2052,9 +2356,95 @@ class MainWindow(QMainWindow):
             menu.addAction(action)
         return group
 
+    def _add_schematic_grid_menu(self, view_menu):
+        """@brief Add persistent grid style and physical spacing choices to View."""
+        settings = SchematicGridSettings.from_profile(self._settings)
+        self.scene.set_schematic_grid(settings)
+        menu = view_menu.addMenu("Schematic Grid")
+        menu.setObjectName("schematic-grid-menu")
+        self.grid_style_group = self._display_preference_menu(
+            menu, "Style", GRID_STYLES.items(), settings.style,
+            lambda style: self._set_schematic_grid(GRID_STYLE_SETTING, style),
+        )
+        self.grid_spacing_group = self._display_preference_menu(
+            menu, "Spacing", ((spacing, "") for spacing in GRID_SPACINGS), settings.spacing,
+            lambda spacing: self._set_schematic_grid(GRID_SPACING_SETTING, spacing),
+        )
+        self._refresh_schematic_grid_spacing_labels(self.editor_preferences.unit)
+        self.editor_preferences.unit_changed.connect(self._refresh_schematic_grid_spacing_labels)
+
+    def _refresh_schematic_grid_spacing_labels(self, unit):
+        for action in self.grid_spacing_group.actions():
+            spacing = action.data() / SYMBOL_UNITS_PER_MM
+            action.setText(f"{format_length_mm(spacing, unit, decimals=4 if unit == 'mm' else 2)} {unit}")
+
+    def _set_schematic_grid(self, key, value):
+        self._settings[key] = value
+        self.scene.set_schematic_grid(SchematicGridSettings.from_profile(self._settings))
+        try:
+            self._save_settings()
+        except OSError as error:
+            self._error(f"Could not save schematic grid settings: {error}")
+
     def _set_editor_unit(self, unit):
         self._settings["editorUnit"] = unit
         self.editor_preferences.set_unit(unit)
+
+    def _edit_global_parameters(self):
+        """@brief Edit and persist application-wide schematic and file preferences."""
+        from ..core.export_names import export_name_preferences
+        from .export_preferences import ExportFilenameFields
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Global parameters")
+        layout = QFormLayout(dialog)
+        rotation_step = QSpinBox()
+        rotation_step.setRange(1, 359)
+        rotation_step.setValue(self.editor_preferences.rotation_step)
+        layout.addRow("Schematic rotation step (degrees)", rotation_step)
+        prompt = QCheckBox("Show save prompt when closing saved projects")
+        prompt.setChecked(self._show_save_prompt_on_close())
+        layout.addRow(prompt)
+        preset, pattern = export_name_preferences(self._settings)
+        filenames = ExportFilenameFields(self.project["name"], preset, pattern, dialog)
+        layout.addRow(filenames)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        accept = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        accept.setEnabled(filenames.is_valid())
+        filenames.validity_changed.connect(accept.setEnabled)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addRow(buttons)
+        if dialog.exec() == QDialog.DialogCode.Accepted and filenames.is_valid():
+            degrees = rotation_step.value()
+            preset, pattern = filenames.preferences()
+            previous_settings = self._settings.copy()
+            self._settings.update(schematicRotationStep=degrees, confirmSaveOnClose=prompt.isChecked(),
+                                  exportNamePreset=preset, exportNamePattern=pattern)
+            try:
+                self._save_settings()
+            except OSError as error:
+                self._settings = previous_settings
+                self._error(f"Could not save global parameters: {error}")
+            else:
+                self.editor_preferences.set_rotation_step(degrees)
+
+    def _save_settings(self):
+        """@brief Write the active local application settings atomically."""
+        write_atomic_text(self.data_dir / "settings.json", json.dumps(self._settings, indent=2))
+
+    def _edit_schematic_colors(self):
+        dialog = SchematicColorsDialog(self.editor_preferences.schematic_colors, self)
+        if dialog.exec():
+            colors = dialog.profile.settings()
+            self._settings["schematicColors"] = colors
+            self.editor_preferences.set_schematic_colors(colors)
+            self.scene.refresh_theme()
+            self.component_preview.image.refresh_theme()
+            try:
+                self._save_settings()
+            except OSError as error:
+                self._error(f"Could not save schematic colors: {error}")
 
     def _set_canvas_cursor(self, mode):
         self._settings["canvasCursor"] = mode
@@ -2107,11 +2497,12 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         if self._busy:
             self._cancel_pending()
-        # Recovery is retained even when a file-save prompt is declined.
-        self._autosave()
-        if self.dirty and self.isVisible() and not self._confirm_replace():
+        if self.dirty and self.isVisible() and not self._confirm_close():
+            self._autosave()
             event.ignore()
             return
+        # Retain recovery even if the user declined to save to a project file.
+        recovery_revision = self._autosave()
         for editor in (self._pcb_workspace, self._component_workspace):
             if editor is not None and editor.isVisible() and not editor.close():
                 event.ignore()
@@ -2136,6 +2527,13 @@ class MainWindow(QMainWindow):
         # An in-progress startup observes _closing under the lock and closes itself.
         for obsolete in ("splitter", "connectionToolsGeometry", "connectionToolsVisible"):
             self._settings.pop(obsolete, None)
+        if not self.dirty and self.file_path is not None and self._file_revision and recovery_revision:
+            self._settings["savedWorkspace"] = {
+                "path": str(self.file_path.absolute()), "fileRevision": self._file_revision,
+                "recoveryRevision": recovery_revision,
+            }
+        else:
+            self._settings.pop("savedWorkspace", None)
         self._settings.update(
             geometry=bytes(self.saveGeometry().toBase64()).decode("ascii"),
             state=bytes(self.saveState().toBase64()).decode("ascii"),
@@ -2148,10 +2546,7 @@ class MainWindow(QMainWindow):
         self.code_window.hide()
         self.quick_parts.hide()
         try:
-            destination = self.data_dir / "settings.json"
-            temporary = destination.with_suffix(".tmp")
-            temporary.write_text(json.dumps(self._settings, indent=2), encoding="utf-8")
-            temporary.replace(destination)
+            self._save_settings()
         except OSError:
             pass
         event.accept()

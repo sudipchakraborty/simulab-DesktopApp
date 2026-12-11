@@ -1,14 +1,19 @@
 """Verify native File commands and document ownership through the menu."""
 
+from datetime import date
 import json
+from pathlib import Path
+import re
 
 import pytest
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import QFileDialog, QMessageBox
+from PySide6.QtCore import QTimer, Qt
+from PySide6.QtGui import QKeySequence, QPageLayout, QPageSize
+from PySide6.QtPrintSupport import QPrinter, QPrintPreviewDialog, QPrintPreviewWidget
+from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QFileDialog, QLabel, QLineEdit, QMessageBox
 
 from simulab_desktop.core.documents import load_document, new_workspace, save_document
 from simulab_desktop.core.registry import create_registry
+from simulab_desktop.core.sheet_revisions import initialize_sheet_revisions
 from simulab_desktop.paths import resource_path
 from simulab_desktop.ui.main_window import MainWindow
 
@@ -17,8 +22,8 @@ from simulab_desktop.ui.main_window import MainWindow
 def desktop(qtbot, tmp_path):
     registry = create_registry()
 
-    def show():
-        window = MainWindow(registry, data_dir=tmp_path / "app-data", restore=False)
+    def show(*, restore=False):
+        window = MainWindow(registry, data_dir=tmp_path / "app-data", restore=restore)
         qtbot.addWidget(window, before_close_func=lambda app: setattr(app, "dirty", False))
         window.show()
         window.code_window.hide()
@@ -58,7 +63,7 @@ def test_file_menu_order_shortcuts_new_and_exit(desktop, qtbot, monkeypatch):
     file_menu = _menu(window, "File")
     commands = [action for action in file_menu.actions() if not action.isSeparator()]
     assert [_title(action) for action in commands] == [
-        "New", "Open", "Import", "Recent", "Example", "Save", "Save As", "Exit",
+        "New", "Open", "Import", "Recent", "Example", "Save", "Save As", "Export", "Print Preview", "Print", "Exit",
     ]
     assert all(action.isEnabled() for action in commands)
     assert _action(file_menu, "Recent").menu() is not None
@@ -68,6 +73,7 @@ def test_file_menu_order_shortcuts_new_and_exit(desktop, qtbot, monkeypatch):
         ("Open", QKeySequence.StandardKey.Open),
         ("Save", QKeySequence.StandardKey.Save),
         ("Save As", QKeySequence.StandardKey.SaveAs),
+        ("Print", QKeySequence.StandardKey.Print),
         ("Exit", QKeySequence.StandardKey.Quit),
     ):
         assert _action(file_menu, name).shortcut() == QKeySequence(shortcut)
@@ -86,6 +92,147 @@ def test_file_menu_order_shortcuts_new_and_exit(desktop, qtbot, monkeypatch):
 
     _action(file_menu, "Exit").trigger()
     qtbot.waitUntil(lambda: not window.isVisible())
+
+
+@pytest.mark.parametrize(("format_name", "suffix", "signature"), [
+    ("PDF", ".pdf", b"%PDF-"), ("PNG", ".png", b"\x89PNG\r\n\x1a\n"), ("JPEG", ".jpg", b"\xff\xd8"),
+])
+def test_file_export_uses_the_selected_format_and_renamed_destination(desktop, tmp_path, monkeypatch,
+                                                                  format_name, suffix, signature):
+    _, show = desktop
+    window = show()
+    window.project["name"] = "Bench Supply"
+    window.place_component("led")
+    destination = tmp_path / f"Final schematic{suffix}"
+
+    def choose(_owner, _title, proposed, file_filter):
+        assert Path(proposed).name == f"Bench Supply_{date.today():%d%m%y}{suffix}"
+        assert f"*{suffix}" in file_filter
+        edited = destination.with_suffix("") if format_name == "PNG" else destination
+        return str(edited), file_filter
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", choose)
+    export_menu = _action(_menu(window, "File"), "Export").menu()
+    _action(export_menu, format_name).trigger()
+    assert destination.read_bytes().startswith(signature)
+    assert window.dirty and window.file_path is None
+
+
+def test_export_filename_setting_survives_reopening_and_prefills_the_save_dialog(desktop, monkeypatch):
+    _, show = desktop
+    window = show()
+
+    def configure(dialog):
+        preset = dialog.findChild(QComboBox, "exportNamePreset")
+        preset.setCurrentIndex(preset.findData("custom"))
+        pattern = dialog.findChild(QLineEdit, "exportNamePattern")
+        ok = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Ok)
+        pattern.setText("{unknown}")
+        assert not ok.isEnabled()
+        pattern.setText("{yyyymmdd}-{project}-review")
+        assert ok.isEnabled()
+        assert dialog.findChild(QLabel, "exportNamePreview").text() == (
+            f"{date.today():%Y%m%d}-{window.project['name']}-review.pdf"
+        )
+        return QDialog.DialogCode.Accepted
+
+    with monkeypatch.context() as settings:
+        settings.setattr(QDialog, "exec", configure)
+        _action(_menu(window, "Edit"), "Global parameters").trigger()
+    assert window.close()
+
+    reopened = show(restore=True)
+    reopened.project["name"] = "Relay Check"
+
+    def cancel(_owner, _title, proposed, _filter):
+        assert Path(proposed).name == f"{date.today():%Y%m%d}-Relay Check-review.png"
+        return "", ""
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", cancel)
+    assert reopened.export_schematic("png") is False
+
+
+def test_file_print_preview_paints_one_page_for_the_active_sheet(desktop, qtbot, monkeypatch):
+    _, show = desktop
+    window = show()
+    window.commit_project({**window.project, "sheets": [
+        {"id": "overview", "name": "Overview", "width": 1600, "height": 1000},
+        {"id": "detail", "name": "Detail", "width": 1000, "height": 1600},
+    ]})
+    window._show_sheet("detail")
+    window.place_component("led", 100, 100)
+    selected = window.scene.selectedItems()
+    assert selected
+
+    pages, orientations, errors = [], [], []
+    run_preview = QPrintPreviewDialog.exec
+
+    def inspect_preview(dialog):
+        assert dialog.parent() is window
+        dialog.paintRequested.connect(lambda printer: orientations.append(printer.pageLayout().orientation()))
+
+        def count_pages():
+            try:
+                widget = dialog.findChild(QPrintPreviewWidget)
+                qtbot.waitUntil(lambda: widget.pageCount() > 0)
+                pages.append(widget.pageCount())
+            finally:
+                dialog.reject()
+
+        QTimer.singleShot(25, count_pages)
+        return run_preview(dialog)
+
+    monkeypatch.setattr(QPrintPreviewDialog, "exec", inspect_preview)
+    monkeypatch.setattr(window, "_error", errors.append)
+    _action(_menu(window, "File"), "Print Preview").trigger()
+
+    assert errors == []
+    assert pages == [1]
+    assert orientations and set(orientations) == {QPageLayout.Orientation.Portrait}
+    assert window.scene.sheet_id == "detail" and window.scene.selectedItems() == selected
+
+
+@pytest.mark.parametrize("accept_print", [True, False], ids=["print", "cancel"])
+def test_file_print_uses_the_chosen_device_and_only_runs_when_accepted(desktop, tmp_path, monkeypatch, accept_print):
+    from simulab_desktop.ui import schematic_print
+
+    _, show = desktop
+    window = show()
+    file_menu = _menu(window, "File")
+    _action(_action(file_menu, "Example").menu(), "Uno Blink").trigger()
+    destination = tmp_path / "print-job.pdf"
+    errors, prompts = [], []
+
+    class ChooseLocalPdfPrinter:
+        def __init__(self, printer, parent):
+            assert parent is window
+            self.printer = printer
+
+        def setWindowTitle(self, title):
+            prompts.append(title)
+
+        def exec(self):
+            self.printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+            self.printer.setOutputFileName(str(destination))
+            self.printer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
+            self.printer.setPageOrientation(QPageLayout.Orientation.Portrait)
+            return QDialog.DialogCode.Accepted if accept_print else QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(schematic_print, "QPrintDialog", ChooseLocalPdfPrinter)
+    monkeypatch.setattr(window, "_error", errors.append)
+    _action(file_menu, "Print").trigger()
+
+    assert errors == [] and len(prompts) == 1
+    if accept_print:
+        pdf = destination.read_bytes()
+        assert pdf.startswith(b"%PDF-") and pdf.rstrip().endswith(b"%%EOF")
+        assert len(re.findall(rb"/Type\s*/Page\b", pdf)) == 1
+        box = re.search(rb"/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]", pdf)
+        assert box is not None
+        assert tuple(map(float, box.groups())) == pytest.approx((595.28, 841.89), abs=0.8)
+    else:
+        assert not destination.exists()
+    assert window.file_path is None and window.dirty
 
 
 def test_file_open_save_save_as_and_recent_across_windows(desktop, tmp_path, monkeypatch):
@@ -147,7 +294,8 @@ def test_file_import_creates_an_untitled_copy_and_preserves_the_source(desktop, 
     assert window.project["components"][0]["kind"] == "resistor"
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Discard)
     _action(file_menu, "Import").trigger()
-    assert window.project == document["circuit"]
+    expected_circuit = initialize_sheet_revisions(document["circuit"])
+    assert window.project == expected_circuit
     assert window.file_path is None and window.dirty
     assert not _recent_entries(file_menu)
     if native:
@@ -156,7 +304,7 @@ def test_file_import_creates_an_untitled_copy_and_preserves_the_source(desktop, 
     destination = tmp_path / "saved-copy.simulab.json"
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_args: (str(destination), ""))
     _action(file_menu, "Save").trigger()
-    assert load_document(destination, registry)["circuit"] == document["circuit"]
+    assert load_document(destination, registry)["circuit"] == expected_circuit
     assert source.read_bytes() == original
     assert window.file_path == destination and not window.dirty
     only_entry, = _recent_entries(file_menu)
@@ -170,6 +318,6 @@ def test_file_example_opens_a_copy_without_registering_its_bundled_source(deskto
     example = _action(_action(file_menu, "Example").menu(), "Uno Blink")
     example.trigger()
     bundled = load_document(resource_path("examples", "uno-blink.json"), registry)
-    assert window.project == bundled["circuit"]
+    assert window.project == initialize_sheet_revisions(bundled["circuit"])
     assert window.file_path is None and window.dirty
     assert not _recent_entries(file_menu)

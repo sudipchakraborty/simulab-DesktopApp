@@ -98,6 +98,62 @@ def test_mixed_wire_appearance_keeps_untouched_values_and_rejects_invalid_colors
     assert dialog.color == "#111111" and dialog.width is None
 
 
+def test_wire_profile_default_and_explicit_legacy_rgb_stay_distinct(qtbot):
+    from simulab_desktop.ui.editor_preferences import editor_preferences
+    from simulab_desktop.ui.theme import canvas_colors, canvas_stroke
+    from simulab_desktop.ui.wire_appearance import WireAppearanceDialog
+
+    registry = create_registry()
+    scene = CircuitScene(registry)
+    project = _project(registry)
+    led, resistor = project["components"]
+    project = connect(project, {"componentId": led["id"], "pinId": "A"},
+                      {"componentId": resistor["id"], "pinId": "1"}, registry)
+    scene.set_project(project)
+    wire, = project["wires"]
+    default_ink = editor_preferences().schematic_colors.color("wires", canvas_colors()["page"])
+    dialog = WireAppearanceDialog([wire])
+    qtbot.addWidget(dialog)
+    assert dialog.color_field.text() == ""
+    assert default_ink.name() in dialog.color_field.placeholderText()
+    dialog.accept()
+    assert dialog.color is None
+
+    scene.wires[wire["id"]].setSelected(True)
+    scene.set_wire_appearance(color="#5bbfa8")
+    reopened = parse_project(json.dumps(scene.project), registry)
+    scene.set_project(reopened)
+    scene.clearSelection()
+    assert scene.wires[wire["id"]].pen().color() == canvas_stroke("#5bbfa8")
+    assert "wireColorOverride" not in registry.browser_project(reopened)["wires"][0]
+    scene.wires[wire["id"]].setSelected(True)
+    scene.set_wire_appearance(use_profile_color=True)
+    scene.clearSelection()
+    assert scene.wires[wire["id"]].pen().color() == default_ink
+
+
+def test_new_wire_can_explicitly_use_the_legacy_default_rgb():
+    from simulab_desktop.core.schematic_geometry import wire_uses_profile_color
+
+    registry = create_registry()
+    project = _project(registry)
+    led, resistor = project["components"]
+    colored = connect(project, {"componentId": led["id"], "pinId": "A"},
+                      {"componentId": resistor["id"], "pinId": "1"}, registry, color="#5BBFA8")
+    wire, = colored["wires"]
+    assert not wire_uses_profile_color(wire)
+
+
+def test_resetting_only_wire_color_leaves_authored_width(qtbot):
+    from simulab_desktop.ui.wire_appearance import WireAppearanceDialog
+
+    dialog = WireAppearanceDialog([{"color": "#abc123", "strokeWidth": 5.87654321}])
+    qtbot.addWidget(dialog)
+    dialog.restore_profile.setChecked(True)
+    dialog.accept()
+    assert dialog.use_profile_color and dialog.width is None
+
+
 def test_native_geometry_roundtrips_and_is_removed_from_portable_formats():
     registry = create_registry()
     project = _project(registry)

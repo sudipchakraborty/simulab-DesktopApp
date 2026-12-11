@@ -47,7 +47,7 @@ from .pcb_print import BoardPrintOptions, board_svg_size, export_board_pdf, prin
 from .pcb_route_controls import ManualRouteControls
 from .pcb_sheets import PcbSheetPanel, request_sheet_title
 from .pcb_widgets import BoardPreview, FootprintAssignments, command_button
-from .theme import THEME_LABELS, apply_widget_theme, saved_theme
+from .theme import PCB_THEME_LABELS, apply_widget_theme, saved_theme
 
 
 _PROJECT_SUFFIX = ".simulab-pcb.json"
@@ -78,13 +78,14 @@ class PcbWorkspace(QDialog):
     @param default_bindings Optional callback supplying the saved defaults keyed by component kind.
     @param board_service Optional local implementation of board storage, drawing, and editing.
     @param simulation_source Optional callback returning a stable token for the active schematic.
+    @param confirm_save_on_close Optional callback for whether to prompt before saving an existing manifest on close.
     @param parent Optional owning desktop window. The workspace is modeless.
     """
 
     simulation_synced = Signal(object, object)
 
     def __init__(self, registry, *, circuit_provider, directory, footprint_directory, default_bindings=None,
-                 board_service=None, simulation_source=None, parent=None):
+                 board_service=None, simulation_source=None, confirm_save_on_close=None, parent=None):
         super().__init__(parent)
         self.setWindowFlag(Qt.WindowType.CustomizeWindowHint)
         self.setWindowFlag(Qt.WindowType.WindowTitleHint)
@@ -99,6 +100,7 @@ class PcbWorkspace(QDialog):
         self.registry = registry
         self.circuit_provider = circuit_provider
         self.simulation_source = simulation_source or (lambda: None)
+        self._confirm_save_on_close = confirm_save_on_close
         self.default_bindings = default_bindings or (lambda: {})
         self.directory = Path(directory)
         self._view_settings = self.directory / ".simulab-pcb-view.json"
@@ -302,7 +304,7 @@ class PcbWorkspace(QDialog):
         view = bar.addMenu("&View")
         theme = view.addMenu("Theme")
         self._theme_actions = QActionGroup(theme)
-        for name, label in THEME_LABELS.items():
+        for name, label in PCB_THEME_LABELS.items():
             action = theme.addAction(label)
             action.setCheckable(True)
             action.setData(name)
@@ -1399,9 +1401,12 @@ class PcbWorkspace(QDialog):
     def _is_current_manifest(self, path: Path) -> bool:
         return self._manifest is not None and path.resolve() == self._manifest.resolve()
 
-    def _confirm_leave(self) -> bool:
+    def _confirm_leave(self, *, closing=False) -> bool:
         if self.project == self._loaded:
             return True
+        if (closing and self._manifest is not None and self._confirm_save_on_close is not None
+                and not self._confirm_save_on_close()):
+            return self._save()
         choice = QMessageBox.question(
             self, "Unsaved PCB Project", "Save changes to the PCB project?",
             QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
@@ -1497,7 +1502,7 @@ class PcbWorkspace(QDialog):
             settings = json.loads(self._view_settings.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             settings = {}
-        return saved_theme(settings if isinstance(settings, dict) else {})
+        return saved_theme(settings if isinstance(settings, dict) else {}, choices=PCB_THEME_LABELS)
 
     def _apply_view_theme(self, name, *, save=True):
         self._theme = name
@@ -2135,7 +2140,7 @@ class PcbWorkspace(QDialog):
         if self._task is not None or self._board_edit_active:
             self._notify("Wait for the current PCB operation to finish before closing.")
             event.ignore()
-        elif self.isVisible() and not self._confirm_leave():
+        elif self.isVisible() and not self._confirm_leave(closing=True):
             event.ignore()
         else:
             event.accept()

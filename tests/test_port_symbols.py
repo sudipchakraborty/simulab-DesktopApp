@@ -12,12 +12,43 @@ from simulab_desktop.core.editing import connect
 from simulab_desktop.core.netlist import build_nets
 from simulab_desktop.core.registry import create_registry
 from simulab_desktop.ui.canvas import CircuitScene, CircuitView
+from simulab_desktop.ui.port_symbols import paint_port
+
+
+def test_ground_draws_a_half_length_stem_from_its_existing_terminal(qtbot):
+    registry = create_registry()
+    ground = registry.create("power-ground", 100, 120)
+    scene = CircuitScene(registry)
+    scene.set_project({**scene.project, "components": [ground]})
+    pin, = scene.parts[ground["id"]].pins.values()
+    assert pin.pos() == QPointF(42, 0)
+    assert scene.attachment_at(QPointF(142, 120)) == pin.endpoint
+
+    image = QImage(352, 112, QImage.Format.Format_ARGB32)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    try:
+        painter.scale(4, 4)
+        painter.translate(2, 2)
+        paint_port(painter, ground, show_caption=False)
+    finally:
+        painter.end()
+
+    def ink_at(x, y):
+        return image.pixelColor((x + 2) * 4, (y + 2) * 4).alpha() > 0
+
+    assert all(ink_at(42, y) for y in range(13))
+    assert not any(ink_at(38, y) for y in range(12))
+    assert not ink_at(42, 13)
+    for y, half_width in ((12, 14), (17, 9), (22, 4)):
+        assert ink_at(42 - half_width + 1, y) and ink_at(42 + half_width - 1, y)
+        assert not ink_at(42 + half_width + 2, y)
 
 
 @pytest.mark.parametrize(("kind", "rotation", "drag"), [
     ("input-port", 0, False), ("output-port", 90, True), ("bidirectional-port", 270, True),
 ])
-def test_signal_port_wires_at_the_compact_undrawn_terminal(qtbot, kind, rotation, drag):
+def test_signal_port_wires_at_its_hidden_terminal(qtbot, kind, rotation, drag):
     registry = create_registry()
     project = new_workspace(registry)["circuit"]
     connector = registry.create(kind, 400, 150)
@@ -48,7 +79,8 @@ def test_signal_port_wires_at_the_compact_undrawn_terminal(qtbot, kind, rotation
         pin.paint(painter, QStyleOptionGraphicsItem())
     finally:
         painter.end()
-    assert all(image.pixelColor(x, y).alpha() == 0 for x in range(32) for y in range(32))
+    assert not any(image.constBits())
+    assert scene.attachment_at(pin.mapToScene(QPointF(4, 0))) == pin.endpoint
 
     start = view.mapFromScene(pin.scenePos())
     goal_pin = scene.parts[resistor["id"]].pins["2"]

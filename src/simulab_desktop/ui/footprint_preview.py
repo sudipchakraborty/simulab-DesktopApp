@@ -21,8 +21,8 @@ def _pad_geometry(pad: Pad) -> tuple[QPainterPath, QPainterPath]:
     rect = QRectF(-pad.width / 2, -pad.height / 2, pad.width, pad.height)
     if pad.shape == "rect":
         shape.addRect(rect)
-    elif pad.shape == "oval":
-        radius = min(pad.width, pad.height) / 2
+    elif pad.shape in ("oval", "roundrect"):
+        radius = min(pad.width, pad.height) * (0.5 if pad.shape == "oval" else pad.corner_ratio)
         shape.addRoundedRect(rect, radius, radius)
     else:
         shape.addEllipse(rect)
@@ -208,6 +208,33 @@ class FootprintPreview(QWidget):
         self._camera = (self._world_point(area.center()), self._transform.m11())
         self.geometry_changed.emit(changed)
 
+    def _draw_pad_numbers(self, painter, paths, body, area):
+        bounds = [self._transform.mapRect(shape.boundingRect()) for shape, _hole in paths]
+        occupied = QPainterPath()
+        occupied.setFillRule(Qt.FillRule.WindingFill)
+        for box in bounds:
+            occupied.addRect(box)
+        body = self._transform.mapRect(body)
+        metrics = painter.fontMetrics()
+        height = metrics.height()
+        for row, (pad, box) in enumerate(zip(self._pads, bounds, strict=True)):
+            if not pad.number or (box.width() < 15 and row not in self._tools.selected):
+                continue
+            width = metrics.horizontalAdvance(pad.number) + 4
+            center = box.center()
+            beneath = QRectF(center.x() - width / 2, box.bottom() + 2, width, height)
+            left = QRectF(box.left() - width - 2, center.y() - height / 2, width, height)
+            right = QRectF(box.right() + 2, left.y(), width, height)
+            target = body.center().x() if not body.isEmpty() else area.center().x()
+            inside, outside = (right, left) if center.x() < target else (left, right)
+            on_side = not body.isEmpty() and abs(center.x() - target) > body.width() * .4
+            options = (inside, beneath, outside) if on_side else (beneath, inside, outside)
+            for label in options:
+                if area.contains(label) and not occupied.intersects(label):
+                    painter.drawText(label, Qt.AlignmentFlag.AlignCenter, pad.number)
+                    occupied.addRect(label)
+                    break
+
     def paintEvent(self, event):
         """@brief Fit the body, origin, and pads using the same scale on both axes."""
         area = self._view_area()
@@ -255,11 +282,7 @@ class FootprintPreview(QWidget):
 
         painter.resetTransform()
         painter.setPen(palette.color(QPalette.ColorRole.Text))
-        for row, pad in enumerate(self._pads):
-            bounds = self._transform.mapRect(paths[row][0].boundingRect())
-            if pad.number and (bounds.width() >= 15 or row in self._tools.selected):
-                label = QRectF(bounds.center().x() - 27, bounds.bottom() + 2, 54, 18)
-                painter.drawText(label, Qt.AlignmentFlag.AlignHCenter, pad.number)
+        self._draw_pad_numbers(painter, paths, body, area)
         unit = self._display_unit
         grid_label = format_length_mm(self._grid_mm or step, unit, decimals=3)
         painter.drawText(area.adjusted(10, 6, -10, -6), Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight,

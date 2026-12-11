@@ -6,9 +6,10 @@ from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QTransform
 from PySide6.QtWidgets import QGraphicsScene, QGraphicsView
 
-from .canvas import ComponentItem, paint_schematic_grid, visible_scene_bounds
+from .canvas import ComponentItem, visible_scene_bounds
 from .editor_grid import visible_grid_step
 from .editor_preferences import CanvasCrosshair
+from .schematic_grid import paint_schematic_grid
 from .theme import canvas_colors
 
 

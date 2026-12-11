@@ -1,27 +1,57 @@
-"""@brief Draw an editable schematic sheet title block with Qt."""
+"""@brief Draw a schematic sheet border and its title block."""
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFontMetrics, QPen
 
+from ..core.sheets import sheet_border_inset_mm
+from ..core.units import SYMBOL_UNITS_PER_MM
 
-def paint_sheet_title_block(painter, sheet_rect: QRectF, exposed: QRectF, sheet: dict, *,
-                            project_name: str, sheet_order: tuple[int, int], colors: dict) -> None:
-    """@brief Paint drawing identification inside the lower-right sheet border.
+
+def paint_sheet_frame(painter, sheet_rect: QRectF, exposed: QRectF, sheet: dict, *,
+                      project_name: str, sheet_order: tuple[int, int], colors: dict) -> None:
+    """@brief Paint the inset drafting border and drawing identification.
     @param painter Active scene painter with a transform into document units.
     @param sheet_rect Bounds of the complete sheet.
     @param exposed Area being repainted.
-    @param sheet Sheet metadata, including optional title block fields and visibility.
+    @param sheet Page properties including border inset and independent visibility controls.
     @param project_name Circuit project name when the title block has no override.
     @param sheet_order One-based sheet number and total sheet count.
-    @param colors Page, border and ink colors supplied by the host theme.
+    @param colors Page, frame and ink colors supplied by the host theme.
     """
-    if not sheet.get("showTitleBlock", True):
-        return
-    width = min(2048, sheet_rect.width() * 0.43, sheet_rect.height() * 1.12)
+    inset = sheet_border_inset_mm(sheet) * SYMBOL_UNITS_PER_MM
+    outer = sheet_rect.adjusted(inset, inset, -inset, -inset)
+    spacing = min(1.75 * SYMBOL_UNITS_PER_MM, min(outer.width(), outer.height()) / 120)
+    inner = outer.adjusted(spacing, spacing, -spacing, -spacing)
+    if sheet.get("showBorder", True):
+        _paint_border(painter, outer, inner, colors["frame"])
+    if sheet.get("showTitleBlock", True):
+        _paint_title_block(painter, inner, exposed, sheet, project_name, sheet_order, colors)
+
+
+def _paint_border(painter, outer, inner, color):
+    painter.save()
+    painter.setPen(QPen(QColor(color), 0))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawRect(outer)
+    painter.drawRect(inner)
+    horizontal_divisions = max(2, min(8, round(outer.width() / (40 * SYMBOL_UNITS_PER_MM))))
+    vertical_divisions = max(2, min(8, round(outer.height() / (40 * SYMBOL_UNITS_PER_MM))))
+    for division in range(1, horizontal_divisions):
+        x = outer.left() + outer.width() * division / horizontal_divisions
+        painter.drawLine(QPointF(x, outer.top()), QPointF(x, inner.top()))
+        painter.drawLine(QPointF(x, outer.bottom()), QPointF(x, inner.bottom()))
+    for division in range(1, vertical_divisions):
+        y = outer.top() + outer.height() * division / vertical_divisions
+        painter.drawLine(QPointF(outer.left(), y), QPointF(inner.left(), y))
+        painter.drawLine(QPointF(outer.right(), y), QPointF(inner.right(), y))
+    painter.restore()
+
+
+def _paint_title_block(painter, inner, exposed, sheet, project_name, sheet_order, colors):
+    width = min(2048, inner.width() * 0.43, inner.height() * 1.12)
     row_height = width * 0.0875
     height = row_height * 4
-    margin = min(width * 0.04, 48)
-    bounds = QRectF(sheet_rect.right() - margin - width, sheet_rect.bottom() - margin - height, width, height)
+    bounds = QRectF(inner.right() - width, inner.bottom() - height, width, height)
     if not bounds.intersects(exposed):
         return
 
@@ -34,7 +64,7 @@ def paint_sheet_title_block(painter, sheet_rect: QRectF, exposed: QRectF, sheet:
         (("Date", block.get("date", ""), 0.40), ("Revision", block.get("revision", ""), 0.30),
          ("Sheet", f"{sheet_number} / {total}", 0.30)),
     ]
-    border = QPen(QColor(colors["border"]), 0)
+    border = QPen(QColor(colors["frame"]), 0)
     ink = QColor(colors["ink"])
     painter.save()
     painter.fillRect(bounds, QColor(colors["page"]))

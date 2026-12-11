@@ -1,22 +1,30 @@
 """@brief Central parameterized native widget palette."""
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 from PySide6.QtGui import QColor, QPalette, QFont
 from PySide6.QtWidgets import QApplication, QWidget
 
 COLORS = {"background": "#10161f", "panel": "#18212d", "raised": "#202d3b", "line": "#314152", "text": "#dce7ef", "muted": "#9aafc0", "accent": "#44d7b6", "warning": "#f5c36a", "error": "#f77e81"}
 DARK_WHITE_CANVAS = "dark-white-canvas"
+DARK_WHITE_PAGE = "dark-white-page"
 THEME_LABELS = {
     "dark": "Dark",
     DARK_WHITE_CANVAS: "Dark with White Canvas",
+    DARK_WHITE_PAGE: "Dark with White Page",
     "light": "Light",
     "contrast": "High Contrast",
 }
+PCB_THEME_LABELS = {name: label for name, label in THEME_LABELS.items() if name != DARK_WHITE_PAGE}
 _DARK_WIDGETS = {**COLORS, "selection_text": "#10251f"}
-_LIGHT_CANVAS = {"outside": "#dce4ee", "page": "#f8fafc", "grid": "#bbc9d5", "border": "#93a6bb",
-                 "ink": "#234050", "muted": "#43566a", "on": "#076c56", "accent": "#075d8f"}
+_DARK_OUTSIDE = "#0e161e"
+_LIGHT_CANVAS = {"outside": "#dce4ee", "page": "#f8fafc", "grid": "#bbc9d5", "border": "#93a6bb", "frame": "#b54642",
+                 "ink": "#234050", "muted": "#43566a", "on": "#076c56", "accent": "#075d8f", "selection": "#944b00"}
 _PALETTES = {
     "dark": _DARK_WIDGETS,
     DARK_WHITE_CANVAS: _DARK_WIDGETS,
+    DARK_WHITE_PAGE: _DARK_WIDGETS,
     "light": {**COLORS, "background": "#edf2f7", "panel": "#fcfdff", "raised": "#e2eaf3",
               "line": "#a4b3c5", "text": "#173044", "muted": "#475c70", "accent": "#00685f",
               "selection_text": "#ffffff", "link": "#134d98"},
@@ -25,27 +33,48 @@ _PALETTES = {
                  "selection_text": "#00120f"},
 }
 _CANVAS = {
-    "dark": {"outside": "#0e161e", "page": "#17232e", "grid": "#304554", "border": "#597180",
-             "ink": "#a8cbd3", "muted": "#9cb5c5", "on": "#62dec0", "accent": "#44d7b6"},
+    "dark": {"outside": _DARK_OUTSIDE, "page": "#17232e", "grid": "#304554", "border": "#597180", "frame": "#cc7b76",
+             "ink": "#a8cbd3", "muted": "#9cb5c5", "on": "#62dec0", "accent": "#44d7b6", "selection": "#ffc857"},
     "light": _LIGHT_CANVAS,
     DARK_WHITE_CANVAS: {**_LIGHT_CANVAS, "outside": "#ffffff", "page": "#ffffff"},
-    "contrast": {"outside": "#000000", "page": "#071019", "grid": "#38526a", "border": "#7d9eb6",
-                 "ink": "#e9f4ff", "muted": "#b9d1e3", "on": "#72f7d7", "accent": "#60ebd8"},
+    DARK_WHITE_PAGE: {**_LIGHT_CANVAS, "outside": _DARK_OUTSIDE, "page": "#ffffff", "grid": "#dde4eb"},
+    "contrast": {"outside": "#000000", "page": "#071019", "grid": "#38526a", "border": "#7d9eb6", "frame": "#f0a09a",
+                 "ink": "#e9f4ff", "muted": "#b9d1e3", "on": "#72f7d7", "accent": "#60ebd8", "selection": "#ffe76b"},
 }
+_canvas_theme_override: ContextVar[str | None] = ContextVar("simulab_canvas_theme", default=None)
 
 
-def saved_theme(settings) -> str:
-    """@brief Resolve a saved appearance, including the earlier light-theme setting."""
+def saved_theme(settings, *, choices=THEME_LABELS) -> str:
+    """@brief Resolve a saved appearance, including the earlier light-theme setting.
+    @param choices Themes supported by the host that owns these settings.
+    """
     name = settings.get("theme")
-    if isinstance(name, str) and name in THEME_LABELS:
+    if isinstance(name, str) and name in choices:
         return name
     return "light" if settings.get("lightTheme") is True else "dark"
 
 
 def _current_theme():
+    override = _canvas_theme_override.get()
+    if override is not None:
+        return override
     application = QApplication.instance()
     name = application.property("simulabTheme") if application is not None else None
     return name if isinstance(name, str) and name in THEME_LABELS else "dark"
+
+
+@contextmanager
+def canvas_theme(theme: str):
+    """@brief Select the schematic palette for a synchronous drawing operation.
+    @param theme Theme key for the drawing.
+    """
+    if theme not in _CANVAS:
+        raise ValueError(f"Unknown canvas theme: {theme}")
+    token = _canvas_theme_override.set(theme)
+    try:
+        yield
+    finally:
+        _canvas_theme_override.reset(token)
 
 
 def canvas_colors():
@@ -53,11 +82,24 @@ def canvas_colors():
     return _CANVAS[_current_theme()]
 
 
+def schematic_selection_color() -> QColor:
+    """@brief Return the schematic object highlight for the current page palette."""
+    return QColor(canvas_colors()["selection"])
+
+
+def no_connect_color(background: QColor | str | None = None) -> QColor:
+    """@brief Return the red ink for an unused-terminal X.
+    @param background Toolbar surface, or None to use the schematic page.
+    """
+    surface = QColor(canvas_colors()["page"] if background is None else background)
+    return QColor("#b32634" if surface.lightnessF() > 0.5 else "#ff5d67")
+
+
 def canvas_stroke(color):
     """@brief Make a schematic stroke readable over the active page while keeping its hue."""
     ink = QColor(color)
     theme = _current_theme()
-    if theme in ("light", DARK_WHITE_CANVAS) and ink.lightnessF() > 0.43:
+    if theme in ("light", DARK_WHITE_CANVAS, DARK_WHITE_PAGE) and ink.lightnessF() > 0.43:
         ink = ink.darker(185)
     elif theme == "contrast" and ink.lightnessF() < 0.35:
         ink = ink.lighter(230) if ink.lightnessF() > 0.1 else QColor(_CANVAS[theme]["ink"])

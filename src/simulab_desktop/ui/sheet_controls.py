@@ -1,22 +1,41 @@
 """@brief Reusable Qt sheet navigation, page setup and title block editing."""
 
 from copy import deepcopy
+from datetime import date
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (
-    QAbstractSpinBox, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
     QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea,
     QTabBar, QVBoxLayout, QWidget,
 )
 
-from ..components import SYMBOL_UNITS_PER_MM
+from ..core.sheet_revisions import AUTOMATIC_TITLE_FIELDS
 from ..core.sheets import (
-    CUSTOM_PAPER_SIZE, MAX_SHEET_NAME_LENGTH, MAX_SHEET_SIZE, MAX_SHEETS,
+    CUSTOM_PAPER_SIZE, DEFAULT_SHEET_BORDER_INSET_MM, MAX_SHEET_NAME_LENGTH, MAX_SHEET_SIZE, MAX_SHEETS,
     MIN_SHEET_SIZE, PAPER_SIZES_MM, SHEET_ORIENTATIONS, TITLE_BLOCK_FIELDS,
+    sheet_border_inset_limit_mm, sheet_border_inset_mm,
 )
-from .editor_grid import LengthSpinBox
+from ..core.units import SYMBOL_UNITS_PER_MM
+from .editor_grid import LengthSpinBox, format_length_mm
 from .editor_preferences import editor_preferences
 from .value_entry import bind_enter_commit
+
+
+_AUTOMATIC_TITLE_TOOLTIPS = {
+    "date": "Updated automatically when the sheet is created or edited.",
+    "revision": "Updated automatically based on changes to the drawing.",
+}
+
+
+def _editable_sheet(sheet: dict) -> dict:
+    editable = deepcopy(sheet)
+    title_block = editable.pop("titleBlock", {})
+    for key in AUTOMATIC_TITLE_FIELDS:
+        title_block.pop(key, None)
+    if title_block:
+        editable["titleBlock"] = title_block
+    return editable
 
 
 class SheetTabs(QWidget):
@@ -92,31 +111,57 @@ class SheetTabs(QWidget):
 
 
 class SheetForm(QWidget):
-    """@brief Edit detached sheet metadata inside a dialog or inspector."""
+    """@brief Edit detached sheet metadata inside a dialog or inspector.
+    @param parent Optional Qt owner.
+    @param show_custom_dimensions Show width and height rows for custom paper in the dialog.
+    """
 
-    def __init__(self, parent=None):
+    custom_size_requested = Signal()
+
+    def __init__(self, parent=None, *, show_custom_dimensions=True):
         super().__init__(parent)
         self._original = {}
+        self._automatic_values = {}
         self._custom_dimensions = None
+        self._show_custom_dimensions = show_custom_dimensions
         self.name = QLineEdit()
         self.name.setObjectName("sheet-name")
         self.name.setMaxLength(MAX_SHEET_NAME_LENGTH)
         self.paper_size = QComboBox()
         self.paper_size.setObjectName("sheet-paper-size")
-        self.paper_size.addItems([*PAPER_SIZES_MM, CUSTOM_PAPER_SIZE])
+        for name, (width, height) in PAPER_SIZES_MM.items():
+            self.paper_size.addItem(self._paper_label(name, width, height), name)
+        self._custom_index = self.paper_size.count()
+        self.paper_size.addItem(CUSTOM_PAPER_SIZE, CUSTOM_PAPER_SIZE)
         self.orientation = QComboBox()
         self.orientation.setObjectName("sheet-orientation")
         for value in SHEET_ORIENTATIONS:
             self.orientation.addItem(value.title(), value)
         self.width_field = self._dimension("sheet-width")
         self.height_field = self._dimension("sheet-height")
-        setup = QFormLayout()
-        setup.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        setup.addRow("Name", self.name)
-        setup.addRow("Paper size", self.paper_size)
-        setup.addRow("Orientation", self.orientation)
-        setup.addRow("Width", self.width_field)
-        setup.addRow("Height", self.height_field)
+        self.show_border = QCheckBox("Show border")
+        self.show_border.setObjectName("sheet-show-border")
+        self.border_inset = LengthSpinBox(0, 0, step_mm=0.5)
+        self.border_inset.setObjectName("sheet-border-inset")
+        self.border_inset.setToolTip("Distance from the page boundary to the outer border.")
+        preferences = editor_preferences()
+        self.border_inset.set_unit(preferences.unit)
+        preferences.unit_changed.connect(self.border_inset.set_unit)
+        self._setup = QFormLayout()
+        self._setup.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self._setup.addRow("Name", self.name)
+        self._setup.addRow("Paper size", self.paper_size)
+        self._setup.addRow("Orientation", self.orientation)
+        self._setup.addRow("Width", self.width_field)
+        self._setup.addRow("Height", self.height_field)
+        self._edit_custom_size = None
+        if not show_custom_dimensions:
+            self._edit_custom_size = QPushButton("Edit custom size…")
+            self._edit_custom_size.setObjectName("sheet-edit-custom-size")
+            self._edit_custom_size.clicked.connect(self.custom_size_requested)
+            self._setup.addRow(self._edit_custom_size)
+        self._setup.addRow(self.show_border)
+        self._setup.addRow("Border inset", self.border_inset)
 
         title_block = QGroupBox("Title block")
         details = QFormLayout(title_block)
@@ -129,17 +174,26 @@ class SheetForm(QWidget):
             field = QLineEdit()
             field.setObjectName(f"sheet-title-{key}")
             field.setMaxLength(limit)
+            if key in AUTOMATIC_TITLE_FIELDS:
+                field.setReadOnly(True)
+                field.setToolTip(_AUTOMATIC_TITLE_TOOLTIPS[key])
             details.addRow(label, field)
             self.title_fields[key] = field
         self.title_fields["date"].setPlaceholderText("YYYY-MM-DD")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addLayout(setup)
+        layout.addLayout(self._setup)
         layout.addWidget(title_block)
-        self.paper_size.currentTextChanged.connect(self._paper_changed)
+        self.paper_size.currentIndexChanged.connect(self._paper_changed)
         self.orientation.currentIndexChanged.connect(self._orientation_changed)
         self.width_field.value_mm_changed.connect(self._custom_dimension_changed)
         self.height_field.value_mm_changed.connect(self._custom_dimension_changed)
+        self.show_border.toggled.connect(self.border_inset.setEnabled)
+        self._update_dimension_rows()
+
+    @staticmethod
+    def _paper_label(name, width, height):
+        return f"{name} ({format_length_mm(width, 'mm')} × {format_length_mm(height, 'mm')} mm)"
 
     @staticmethod
     def _dimension(name):
@@ -165,33 +219,59 @@ class SheetForm(QWidget):
         paper = sheet.get("paperSize", CUSTOM_PAPER_SIZE)
         orientation = self._sheet_orientation(sheet)
         with QSignalBlocker(self.paper_size), QSignalBlocker(self.orientation):
-            self.paper_size.setCurrentText(paper)
+            self.paper_size.setCurrentIndex(self.paper_size.findData(paper))
             self.orientation.setCurrentIndex(self.orientation.findData(orientation))
         custom = paper == CUSTOM_PAPER_SIZE
         dimensions = (sheet["width"] / SYMBOL_UNITS_PER_MM, sheet["height"] / SYMBOL_UNITS_PER_MM)
         self._custom_dimensions = dimensions if custom else None
-        self._set_dimensions_editable(custom)
         self.width_field.set_value_mm(dimensions[0])
         self.height_field.set_value_mm(dimensions[1])
+        self._update_dimension_rows()
+        self._update_custom_size_label()
+        self._update_border_inset_range()
+        self.border_inset.set_value_mm(sheet_border_inset_mm(sheet))
+        self.show_border.setChecked(sheet.get("showBorder", True))
+        self.border_inset.setEnabled(self.show_border.isChecked())
         self.show_title_block.setChecked(sheet.get("showTitleBlock", True))
         for key, field in self.title_fields.items():
-            field.setText(sheet.get("titleBlock", {}).get(key, ""))
-            field.setCursorPosition(0)
+            if key not in AUTOMATIC_TITLE_FIELDS:
+                field.setText(sheet.get("titleBlock", {}).get(key, ""))
+                field.setCursorPosition(0)
+        self.set_revision_fields(sheet)
         self.title_fields["project"].setPlaceholderText(project_name)
         self.title_fields["title"].setPlaceholderText(sheet["name"])
 
-    def _paper_changed(self, paper):
-        self._set_dimensions_editable(paper == CUSTOM_PAPER_SIZE)
+    def set_revision_fields(self, sheet: dict) -> None:
+        """@brief Refresh the read-only title-block fields while retaining in-progress edits.
+        @param sheet Descriptor with the document's current date and revision.
+        """
+        block = sheet.get("titleBlock", {})
+        self._automatic_values = {key: block[key] for key in AUTOMATIC_TITLE_FIELDS if key in block}
+        for key in AUTOMATIC_TITLE_FIELDS:
+            value = self._automatic_values.get(key, "")
+            field = self.title_fields[key]
+            if field.text() != value:
+                field.setText(value)
+                field.setCursorPosition(0)
+
+    def _paper_changed(self):
+        self._update_dimension_rows()
         self._orientation_changed()
 
-    def _set_dimensions_editable(self, editable):
-        symbols = QAbstractSpinBox.ButtonSymbols
-        for field in (self.width_field, self.height_field):
-            field.setReadOnly(not editable)
-            field.setButtonSymbols(symbols.UpDownArrows if editable else symbols.NoButtons)
+    def _update_dimension_rows(self):
+        custom = self.paper_size.currentData() == CUSTOM_PAPER_SIZE
+        show_dimensions = custom and self._show_custom_dimensions
+        self._setup.setRowVisible(self.width_field, show_dimensions)
+        self._setup.setRowVisible(self.height_field, show_dimensions)
+        if self._edit_custom_size is not None:
+            self._setup.setRowVisible(self._edit_custom_size, custom)
+
+    def _update_custom_size_label(self):
+        width, height = self._custom_dimensions or (self.width_field.value_mm(), self.height_field.value_mm())
+        self.paper_size.setItemText(self._custom_index, self._paper_label(CUSTOM_PAPER_SIZE, width, height))
 
     def _orientation_changed(self):
-        paper = self.paper_size.currentText()
+        paper = self.paper_size.currentData()
         dimensions = PAPER_SIZES_MM.get(paper) or self._custom_dimensions
         if dimensions is None:
             dimensions = self.width_field.value_mm(), self.height_field.value_mm()
@@ -199,33 +279,48 @@ class SheetForm(QWidget):
         width, height = (short, long) if self.orientation.currentData() == "portrait" else (long, short)
         self.width_field.set_value_mm(width)
         self.height_field.set_value_mm(height)
+        self._update_border_inset_range()
         if paper == CUSTOM_PAPER_SIZE:
             self._custom_dimensions = width, height
+        self._update_custom_size_label()
 
     def _custom_dimension_changed(self):
         width, height = self.width_field.value_mm(), self.height_field.value_mm()
         self._custom_dimensions = width, height
+        self._update_custom_size_label()
+        self._update_border_inset_range()
         if width != height:
             with QSignalBlocker(self.orientation):
                 self.orientation.setCurrentIndex(self.orientation.findData("landscape" if width > height else "portrait"))
+
+    def _update_border_inset_range(self):
+        maximum = sheet_border_inset_limit_mm(self.width_field.value_mm() * SYMBOL_UNITS_PER_MM,
+                                              self.height_field.value_mm() * SYMBOL_UNITS_PER_MM)
+        self.border_inset.set_range_mm(0, maximum)
 
     def metadata(self) -> dict:
         """@return Edited metadata, retaining the original identity and unchanged legacy defaults."""
         original = self._original
         width = self.width_field.value_mm() * SYMBOL_UNITS_PER_MM
         height = self.height_field.value_mm() * SYMBOL_UNITS_PER_MM
-        paper, orientation = self.paper_size.currentText(), self.orientation.currentData()
+        paper, orientation = self.paper_size.currentData(), self.orientation.currentData()
         if paper == CUSTOM_PAPER_SIZE and width != height:
             orientation = "landscape" if width > height else "portrait"
         updated = {**original, "name": self.name.text().strip(), "width": width, "height": height}
         for key, value, default in (
             ("paperSize", paper, CUSTOM_PAPER_SIZE),
             ("orientation", orientation, self._sheet_orientation(original)),
+            ("showBorder", self.show_border.isChecked(), True),
+            ("borderInsetMm", self.border_inset.value_mm(),
+             min(DEFAULT_SHEET_BORDER_INSET_MM, sheet_border_inset_limit_mm(width, height))),
             ("showTitleBlock", self.show_title_block.isChecked(), True),
         ):
             if key in original or value != default:
                 updated[key] = value
-        block = {key: field.text().strip() for key, field in self.title_fields.items() if field.text().strip()}
+        block = dict(self._automatic_values)
+        for key, field in self.title_fields.items():
+            if key not in AUTOMATIC_TITLE_FIELDS and (value := field.text().strip()):
+                block[key] = value
         if block or "titleBlock" in original:
             updated["titleBlock"] = block
         return updated
@@ -235,11 +330,13 @@ class SheetProperties(QWidget):
     """@brief Expose the page setup form in a workspace properties dock."""
 
     sheet_edited = Signal(dict)
+    custom_size_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._source = None
-        self.form = SheetForm()
+        self.form = SheetForm(show_custom_dimensions=False)
+        self.form.custom_size_requested.connect(self.custom_size_requested)
         contents = QWidget()
         content_layout = QVBoxLayout(contents)
         content_layout.addWidget(self.form)
@@ -248,11 +345,14 @@ class SheetProperties(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(contents)
-        for field in (self.form.name, self.form.width_field, self.form.height_field, *self.form.title_fields.values()):
+        editable_title_fields = (field for key, field in self.form.title_fields.items()
+                                 if key not in AUTOMATIC_TITLE_FIELDS)
+        for field in (self.form.name, self.form.border_inset, *editable_title_fields):
             bind_enter_commit(field, self._commit)
         for choice in (self.form.paper_size, self.form.orientation):
             choice.activated.connect(self._commit)
         self.form.show_title_block.clicked.connect(self._commit)
+        self.form.show_border.clicked.connect(self._commit)
         layout = QVBoxLayout(self)
         heading = QLabel("Sheet properties")
         heading.setObjectName("muted")
@@ -265,9 +365,12 @@ class SheetProperties(QWidget):
 
     def set_sheet(self, sheet: dict, project_name: str, *, reset: bool = False) -> None:
         """@brief Refresh the active sheet while preserving unsubmitted edits on unrelated scene updates."""
-        if reset or self._source != (sheet, project_name):
-            self._source = deepcopy(sheet), project_name
+        source = _editable_sheet(sheet), project_name
+        if reset or self._source != source:
+            self._source = source
             self.form.set_sheet(sheet, project_name)
+        else:
+            self.form.set_revision_fields(sheet)
 
     def _commit(self):
         if self.form.name.text().strip():
@@ -288,6 +391,9 @@ class SheetSettings(QDialog):
         self.setWindowTitle("New sheet" if creating else "Sheet settings")
         self.form = SheetForm()
         self.form.set_sheet(sheet, project_name)
+        if creating:
+            self.form.title_fields["date"].setPlaceholderText(date.today().isoformat())
+            self.form.title_fields["revision"].setPlaceholderText("0")
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)

@@ -10,10 +10,12 @@ from ..components.artwork import encode_symbol_artwork
 from ..core.ports import PORT_KINDS
 from .component_symbols import compact_resistor_artwork
 from .port_symbols import port_icon
+from .schematic_images import SCHEMATIC_IMAGE_TOOL
 from .symbol_artwork import paint_symbol_artwork
+from .theme import no_connect_color
 
 
-WIRING_ACTIONS = frozenset({"junction", "no-connect", "differential-pair"})
+WIRING_ACTIONS = frozenset({"wire", "junction", "no-connect", "differential-pair"})
 QUICK_PART_GROUPS = (
     ("Power", (
         ("power-vcc", "VCC", "VCC named power rail"),
@@ -34,6 +36,7 @@ QUICK_PART_GROUPS = (
         ("net-label", "Net name", "Net label. Click a wire to attach it."),
     )),
     ("Wiring", (
+        ("wire", "Wire", "Draw a wire. Right-click to return to selection."),
         ("junction", "Junction", "Add a junction. Click a wire to insert it."),
         ("short-link", "Short", "Short link between two terminals"),
         ("no-connect", "No Connect", "Mark or unmark an unused pin"),
@@ -45,6 +48,7 @@ QUICK_PART_GROUPS = (
         ("resistor-zigzag", "Zigzag", "Zigzag resistor"),
         ("resistor-rectangle", "Rectangular", "Rectangular resistor"),
         ("capacitor-104", "104", "Ceramic capacitor 104"),
+        (SCHEMATIC_IMAGE_TOOL, "Image", "Place a component image from a local file"),
     )),
 )
 _TEXT_RAILS = frozenset({"power-vcc", "power-5v", "power-3v3", "power-12v"})
@@ -66,7 +70,7 @@ def _part_icon(kind: str, label: str, color: QColor, artwork: Iterable[Mapping])
             painter.drawText(QRectF(0, 0, 28, 12), Qt.AlignmentFlag.AlignCenter, label)
             painter.drawLine(8, 13, 20, 13)
             painter.drawLine(14, 13, 14, 21)
-        elif kind in WIRING_ACTIONS or kind in {"test-pin", "short-link"}:
+        elif kind in WIRING_ACTIONS or kind in {"test-pin", "short-link", SCHEMATIC_IMAGE_TOOL}:
             _paint_wiring_icon(painter, kind, color)
         elif artwork:
             icon_artwork = ({**part, "width": min(part.get("width", 1.4), 1.4)} for part in artwork)
@@ -81,7 +85,9 @@ def _part_icon(kind: str, label: str, color: QColor, artwork: Iterable[Mapping])
 
 def _paint_wiring_icon(painter: QPainter, kind: str, color: QColor) -> None:
     painter.setPen(QPen(color, 1.35, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-    if kind == "junction":
+    if kind == "wire":
+        painter.drawPolyline(QPolygonF([QPointF(3, 16), QPointF(13, 16), QPointF(13, 6), QPointF(25, 6)]))
+    elif kind == "junction":
         painter.drawLine(3, 11, 25, 11)
         painter.drawLine(14, 3, 14, 19)
         painter.setBrush(color)
@@ -101,6 +107,11 @@ def _paint_wiring_icon(painter: QPainter, kind: str, color: QColor) -> None:
         painter.drawEllipse(QPointF(7, 17), 2, 2)
         painter.drawLine(10, 14, 21, 3)
         painter.drawLine(13, 10, 17, 14)
+    elif kind == SCHEMATIC_IMAGE_TOOL:
+        painter.drawRoundedRect(QRectF(3, 3, 22, 16), 2, 2)
+        painter.drawEllipse(QPointF(9, 8), 1.4, 1.4)
+        painter.drawPolyline(QPolygonF([QPointF(4, 16), QPointF(11, 11), QPointF(15, 15),
+                                       QPointF(19, 10), QPointF(24, 15)]))
         painter.drawLine(17, 6, 21, 10)
 
 
@@ -157,9 +168,12 @@ class QuickPartsPalette(QWidget):
         self._refresh_icons()
 
     def _refresh_icons(self):
-        color = self.palette().color(QPalette.ColorRole.ButtonText)
+        palette = self.palette()
+        color = palette.color(QPalette.ColorRole.ButtonText)
+        no_connect = no_connect_color(palette.color(QPalette.ColorRole.Button))
         for kind, button in self._buttons.items():
-            button.setIcon(_part_icon(kind, button.text(), color, self._artwork.get(kind, ())))
+            ink = no_connect if kind == "no-connect" else color
+            button.setIcon(_part_icon(kind, button.text(), ink, self._artwork.get(kind, ())))
 
     def changeEvent(self, event):
         super().changeEvent(event)

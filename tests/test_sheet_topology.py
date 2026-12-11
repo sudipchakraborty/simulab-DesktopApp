@@ -84,6 +84,26 @@ def test_page_setup_and_title_block_roundtrip(registry):
         serialize_document(workspace, registry)
 
 
+def test_sheet_border_visibility_and_inset_are_validated_per_sheet(registry):
+    workspace = new_workspace(registry)
+    first, second = _sheets()
+    first.update(showBorder=False, borderInsetMm=7.25)
+    second.update(showBorder=True, borderInsetMm=0)
+    workspace["circuit"]["sheets"] = [first, second]
+    assert parse_document(serialize_document(workspace, registry), registry) == workspace
+    assert "sheets" not in registry.browser_project(workspace["circuit"])
+    assert "sheets" not in registry.engine_project(workspace["circuit"])
+
+    first["showBorder"] = "False"
+    with pytest.raises(ValueError, match="border visibility"):
+        serialize_document(workspace, registry)
+    first["showBorder"] = True
+    for inset in (True, -0.1, 100):
+        first["borderInsetMm"] = inset
+        with pytest.raises(ValueError, match="border inset"):
+            serialize_document(workspace, registry)
+
+
 def test_cross_sheet_wires_rejected_and_split_stays_on_its_sheet(registry):
     project = new_workspace(registry)["circuit"]
     project["sheets"] = _sheets()

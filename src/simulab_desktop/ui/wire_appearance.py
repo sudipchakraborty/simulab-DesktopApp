@@ -5,9 +5,11 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QDialog, QDialogButtonBo
                                QHBoxLayout, QLabel, QLineEdit, QPushButton)
 
 from ..components import SYMBOL_UNITS_PER_MM
-from ..core.schematic_geometry import DEFAULT_WIRE_WIDTH, WIRE_WIDTH_MAX, WIRE_WIDTH_MIN, validate_wire_color
+from ..core.schematic_geometry import (DEFAULT_WIRE_WIDTH, WIRE_WIDTH_MAX, WIRE_WIDTH_MIN,
+                                       validate_wire_color, wire_uses_profile_color)
 from .editor_grid import LengthSpinBox
 from .editor_preferences import editor_preferences
+from .theme import canvas_colors
 
 
 class WireAppearanceDialog(QDialog):
@@ -22,13 +24,19 @@ class WireAppearanceDialog(QDialog):
         self.setObjectName("wireAppearanceDialog")
         self.color = None
         self.width = None
+        self.use_profile_color = False
         form = QFormLayout(self)
-        colors = {wire["color"].lower() for wire in wires}
-        self.color_field = QLineEdit(next(iter(colors)) if len(colors) == 1 else "")
+        preferences = editor_preferences()
+        self.profile_color = preferences.schematic_colors.color("wires", canvas_colors()["page"])
+        colors = {None if wire_uses_profile_color(wire) else wire["color"].lower() for wire in wires}
+        self.color_field = QLineEdit((next(iter(colors)) or "") if len(colors) == 1 else "")
         self.color_field.setObjectName("wireAppearanceColor")
         self.color_field.setMaxLength(7)
-        self.color_field.setPlaceholderText("Mixed colors — keep existing")
-        self.color_field.setToolTip("Use a six-digit color such as #5bbfa8.")
+        placeholder = "Mixed colors — keep existing"
+        if colors == {None}:
+            placeholder = f"Profile color ({self.profile_color.name()})"
+        self.color_field.setPlaceholderText(placeholder)
+        self.color_field.setToolTip("Use a six-digit color such as #217647.")
         pick = QPushButton("Pick…")
         pick.setAutoDefault(False)
         pick.clicked.connect(self._pick_color)
@@ -36,15 +44,19 @@ class WireAppearanceDialog(QDialog):
         color_row.addWidget(self.color_field, 1)
         color_row.addWidget(pick)
         form.addRow("Color", color_row)
+        self.restore_profile = QCheckBox("Use profile color")
+        self.restore_profile.toggled.connect(self.color_field.setDisabled)
+        self.restore_profile.toggled.connect(pick.setDisabled)
+        form.addRow(self.restore_profile)
         widths = {wire.get("strokeWidth", DEFAULT_WIRE_WIDTH) for wire in wires}
         self.width_field = LengthSpinBox(WIRE_WIDTH_MIN / SYMBOL_UNITS_PER_MM, WIRE_WIDTH_MAX / SYMBOL_UNITS_PER_MM,
                                          step_mm=0.5 / SYMBOL_UNITS_PER_MM)
         self.width_field.setObjectName("wireAppearanceWidth")
-        preferences = editor_preferences()
         self.width_field.set_unit(preferences.unit)
         preferences.unit_changed.connect(self.width_field.set_unit)
         width = next(iter(widths)) if len(widths) == 1 else DEFAULT_WIRE_WIDTH
         self.width_field.set_value_mm(width / SYMBOL_UNITS_PER_MM)
+        self._initial_width_mm = self.width_field.value_mm()
         if len(widths) == 1:
             self.override_width = None
             form.addRow("Stroke width", self.width_field)
@@ -66,18 +78,21 @@ class WireAppearanceDialog(QDialog):
 
     def _pick_color(self):
         current = QColor(self.color_field.text())
-        chosen = QColorDialog.getColor(current if current.isValid() else QColor("#5bbfa8"), self, "Wire color")
+        chosen = QColorDialog.getColor(current if current.isValid() else self.profile_color, self, "Wire color")
         if chosen.isValid():
             self.color_field.setText(chosen.name())
 
     def accept(self):
         """@brief Validate the edited entries and preserve unspecified mixed styles."""
-        color = self.color_field.text().strip()
+        self.use_profile_color = self.restore_profile.isChecked()
+        color = "" if self.use_profile_color else self.color_field.text().strip()
         try:
             self.color = validate_wire_color(color) if color else None
         except ValueError as error:
             self.error.setText(str(error))
             return
-        if self.override_width is None or self.override_width.isChecked():
-            self.width = round(self.width_field.value_mm() * SYMBOL_UNITS_PER_MM, 6)
+        width = self.width_field.value_mm()
+        change_width = (width != self._initial_width_mm if self.override_width is None
+                        else self.override_width.isChecked())
+        self.width = round(width * SYMBOL_UNITS_PER_MM, 6) if change_width else None
         super().accept()

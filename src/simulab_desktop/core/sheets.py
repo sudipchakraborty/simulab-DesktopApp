@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+from .units import SYMBOL_UNITS_PER_MM
+
 DEFAULT_SHEET_ID = "sheet-1"
 DEFAULT_SHEET_WIDTH = 1200
 DEFAULT_SHEET_HEIGHT = 800
@@ -14,6 +16,7 @@ MAX_SHEET_NAME_LENGTH = 100
 PAPER_SIZES_MM = {"A5": (148, 210), "A4": (210, 297), "A3": (297, 420), "A2": (420, 594)}
 CUSTOM_PAPER_SIZE = "Custom"
 SHEET_ORIENTATIONS = ("landscape", "portrait")
+DEFAULT_SHEET_BORDER_INSET_MM = 3.0
 TITLE_BLOCK_FIELDS = {
     "project": ("Project name", 160),
     "title": ("Drawing title", 160),
@@ -23,6 +26,24 @@ TITLE_BLOCK_FIELDS = {
     "date": ("Date", 24),
     "revision": ("Revision", 32),
 }
+
+
+def sheet_border_inset_limit_mm(width: float, height: float) -> float:
+    """@brief Leave at least half the short side usable inside the drawing frame.
+    @param width Sheet width in schematic scene units.
+    @param height Sheet height in schematic scene units.
+    @return Largest supported border inset in millimetres.
+    """
+    return min(width, height) / (4 * SYMBOL_UNITS_PER_MM)
+
+
+def sheet_border_inset_mm(sheet: dict) -> float:
+    """@brief Resolve an authored or default frame inset.
+    @param sheet Valid sheet descriptor with dimensions and an optional frame inset.
+    @return Border distance from the paper edge in millimetres.
+    """
+    default = min(DEFAULT_SHEET_BORDER_INSET_MM, sheet_border_inset_limit_mm(sheet["width"], sheet["height"]))
+    return sheet.get("borderInsetMm", default)
 
 
 def project_sheets(project: dict) -> list[dict]:

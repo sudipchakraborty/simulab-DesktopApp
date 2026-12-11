@@ -12,6 +12,7 @@ from ..core.physics_parameters import (
     ILLUMINANCE_BOUNDS, ILLUMINANCE_PROPERTY, LED_DEFAULTS, PHOTORESISTOR_KIND, validate_model_led_parameters,
 )
 from ..core.schematic_geometry import LEAD_LENGTH_MAX, LEAD_LENGTH_MIN, symbol_body_height, symbol_pin_origin
+from ..core.units import SYMBOL_UNITS_PER_MM
 from .artwork import SymbolPrimitive, decode_symbol_artwork, encode_symbol_artwork, normalize_symbol_body
 
 
@@ -19,9 +20,6 @@ PIN_SIDES = ("left", "right", "top", "bottom")
 _OUTWARD = {"left": (-1, 0), "right": (1, 0), "top": (0, -1), "bottom": (0, 1)}
 SYMBOL_DIMENSION_MIN = 40
 SYMBOL_DIMENSION_MAX = 1000
-#: Schematic scene units per millimeter on the authored symbol and its KiCad export.
-SYMBOL_UNITS_PER_MM = 16
-
 _KIND = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 _DEVICE = re.compile(r"con|prn|aux|nul|com[0-9]|lpt[0-9]")
 _COLOR = re.compile(r"#[0-9a-fA-F]{6}")

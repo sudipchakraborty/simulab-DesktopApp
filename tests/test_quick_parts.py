@@ -1,11 +1,13 @@
 """Exercise the movable palette through the host's native placement workflow."""
 
 from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QAction
+from PySide6.QtGui import QAction, QPalette
 from PySide6.QtWidgets import QMenu, QToolButton, QWidget
 
+from simulab_desktop.core.netlist import build_nets
 from simulab_desktop.core.registry import create_registry
 from simulab_desktop.ui.main_window import MainWindow
+from simulab_desktop.ui.theme import no_connect_color
 
 
 def test_quick_parts_opens_on_request_places_parts_and_restores_visibility(qtbot, tmp_path):
@@ -133,10 +135,102 @@ def test_toolbox_wiring_commands_apply_to_the_canvas(qtbot, tmp_path, monkeypatc
     assert any(label["id"] in (wire["from"]["componentId"], wire["to"]["componentId"])
                for wire in window.project["wires"])
 
-    use_tool("no-connect", parts[first["id"]].pins["1"].scenePos())
+    no_connect_button = window.quick_parts.findChild(QToolButton, "quick-part-no-connect")
+    icon = no_connect_button.icon().pixmap(no_connect_button.iconSize()).toImage()
+    ink = no_connect_color(window.quick_parts.palette().color(QPalette.ColorRole.Button))
+    assert ink.red() > max(ink.green(), ink.blue())
+    pixels = (icon.pixelColor(x, y) for y in range(icon.height()) for x in range(icon.width()))
+    stroke = max(pixels, key=lambda color: color.alpha())
+    assert stroke.alpha() > 128
+    assert all(abs(channel - target) <= 2 for channel, target in zip(stroke.getRgb()[:3], ink.getRgb()[:3]))
+
+    unused_pin = parts[first["id"]].pins["1"].scenePos()
+    use_tool("no-connect", unused_pin)
     assert window.project["components"][0]["noConnectPins"] == ["1"]
+    use_tool("no-connect", unused_pin)
+    assert not window.project["components"][0].get("noConnectPins")
 
     monkeypatch.setattr(main_window, "prompt_differential_pair", lambda _parent: "USB")
     use_tool("differential-pair", QPointF(850, 400))
     assert [part["properties"]["netName"] for part in window.project["components"][-2:]] == ["USB_P", "USB_N"]
     assert window.quick_parts.isVisible()
+
+
+def test_wire_tool_draws_a_free_route_and_connects_to_a_named_port(qtbot, tmp_path):
+    registry = create_registry()
+    window = MainWindow(registry, data_dir=tmp_path, restore=False)
+    qtbot.addWidget(window, before_close_func=lambda app: setattr(app, "dirty", False))
+    window.show()
+    window.code_window.hide()
+    window.quick_parts_action.trigger()
+    window.place_component("input-port", 740, 420)
+    port = window.project["components"][0]
+    window.view.fit_sheet()
+    wire_tool = window.quick_parts.findChild(QToolButton, "quick-part-wire")
+    assert wire_tool is not None and not wire_tool.icon().isNull()
+
+    def click(position, button=Qt.MouseButton.LeftButton):
+        qtbot.mouseClick(window.view.viewport(), button, pos=window.view.mapFromScene(position))
+
+    qtbot.mouseClick(wire_tool, Qt.MouseButton.LeftButton)
+    assert window.view.cursor().shape() == Qt.CursorShape.CrossCursor
+    part = window.scene.parts[port["id"]]
+    for location in (part.pins["P"].scenePos(), part.captions["legendOffset"].sceneBoundingRect().center()):
+        qtbot.mouseMove(window.view.viewport(), window.view.mapFromScene(location))
+        assert window.view.viewport().cursor().shape() == Qt.CursorShape.CrossCursor
+    start, corner, end = QPointF(350, 230), QPointF(580, 230), QPointF(580, 420)
+    for location in (start, corner, end):
+        click(location)
+    assert window.scene.wiring and not window.project["wires"]
+    click(QPointF(650, 460), Qt.MouseButton.RightButton)
+    assert not window.scene.wiring and window.view.cursor().shape() == Qt.CursorShape.ArrowCursor
+
+    first_node, second_node = window.project["components"][1:]
+    assert first_node["kind"] == second_node["kind"] == "junction"
+    wire, = window.project["wires"]
+    assert wire["from"]["componentId"] == first_node["id"] and wire["to"]["componentId"] == second_node["id"]
+    assert wire["routingPoints"] == [{"x": second_node["position"]["x"], "y": first_node["position"]["y"]}]
+
+    qtbot.mouseClick(wire_tool, Qt.MouseButton.LeftButton)
+    click(window.scene.parts[second_node["id"]].pins["J"].scenePos())
+    click(window.scene.parts[port["id"]].pins["P"].scenePos())
+    endpoints = [wire["from"], wire["to"], {"componentId": port["id"], "pinId": "P"}]
+    assert any(all(endpoint in net["endpoints"] for endpoint in endpoints)
+               for net in build_nets(window.project, registry))
+    assert window.view.cursor().shape() == Qt.CursorShape.CrossCursor
+    click(QPointF(650, 460), Qt.MouseButton.RightButton)
+    assert window.view.cursor().shape() == Qt.CursorShape.ArrowCursor
+
+
+def test_wire_tool_drags_from_a_wire_and_can_cancel_an_open_draft(qtbot, tmp_path):
+    registry = create_registry()
+    window = MainWindow(registry, data_dir=tmp_path, restore=False)
+    qtbot.addWidget(window, before_close_func=lambda app: setattr(app, "dirty", False))
+    window.show()
+    window.code_window.hide()
+    window.place_component("resistor", 330, 330)
+    window.place_component("resistor", 720, 330)
+    first, second = window.project["components"]
+    source = window.scene.parts[first["id"]].pins["2"]
+    target = window.scene.parts[second["id"]].pins["1"]
+    window.scene.connect_pins(source.endpoint, target.endpoint)
+    window.view.fit_sheet()
+    view = window.view
+    view.begin_wiring_action("wire")
+    middle = view.mapFromScene((source.scenePos() + target.scenePos()) / 2)
+    end = view.mapFromScene(QPointF(550, 490))
+    qtbot.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=middle)
+    qtbot.mouseMove(view.viewport(), end)
+    qtbot.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=end)
+    tap, free_end = [part for part in window.project["components"] if part["kind"] == "junction"]
+    assert len(window.project["wires"]) == 3
+    assert any(all(endpoint in net["endpoints"] for endpoint in (source.endpoint, target.endpoint,
+               {"componentId": tap["id"], "pinId": "J"}, {"componentId": free_end["id"], "pinId": "J"}))
+               for net in build_nets(window.project, registry))
+
+    committed = window.project
+    qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=view.mapFromScene(QPointF(680, 460)))
+    assert window.scene.wiring
+    qtbot.keyClick(view, Qt.Key.Key_Escape)
+    assert not window.scene.wiring and window.project == committed
+    assert view.cursor().shape() == Qt.CursorShape.ArrowCursor

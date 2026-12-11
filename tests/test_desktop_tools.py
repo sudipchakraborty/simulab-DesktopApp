@@ -27,15 +27,15 @@ def test_theme_wiring_menu_and_wire_routing_restore(qtbot, qapp, tmp_path):
         wiring = next(action for action in workspace.actions() if action.text() == "Wiring")
         theme = window.findChild(QMenu, "theme-menu")
         assert [action.text() for action in theme.actions()] == [
-            "Dark", "Dark with White Canvas", "Light", "High Contrast",
+            "Dark", "Dark with White Canvas", "Dark with White Page", "Light", "High Contrast",
         ]
         pages = set()
         for action in theme.actions():
             action.trigger()
             assert action.isChecked()
-            pages.add(canvas_colors()["page"])
+            pages.add((canvas_colors()["page"], canvas_colors()["outside"]))
             qtbot.waitUntil(lambda: menubar.rect().contains(menubar.actionGeometry(workspace_action)))
-        assert len(pages) == 4 and qapp.property("simulabTheme") == "contrast"
+        assert len(pages) == 5 and qapp.property("simulabTheme") == "contrast"
 
         menu = wiring.menu()
         assert not menu.isVisible()

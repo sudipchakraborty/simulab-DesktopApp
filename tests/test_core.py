@@ -91,7 +91,7 @@ class CoreTests(unittest.TestCase):
         path=self.root/"saved.json"
         save_document(path,self.workspace,self.registry)
         original=path.read_bytes()
-        with patch("simulab_desktop.core.documents.os.replace",side_effect=OSError("locked")):
+        with patch("simulab_desktop.core.local_files.os.replace", side_effect=OSError("locked")):
             with self.assertRaises(OSError):
                 save_document(path,self.workspace,self.registry)
         self.assertEqual(original,path.read_bytes())
@@ -115,10 +115,11 @@ class CoreTests(unittest.TestCase):
             project["components"][0]["position"]["x"] = value
             with self.subTest(value=value), self.assertRaises(ValueError):
                 parse_project(json.dumps(project), self.registry)
-        project = self.circuit()
-        project["components"][0]["rotation"] = 45
-        with self.assertRaises(ValueError):
-            parse_project(json.dumps(project), self.registry)
+        for angle in (-1, 360, 45.5, True, "90"):
+            project = self.circuit()
+            project["components"][0]["rotation"] = angle
+            with self.subTest(angle=angle), self.assertRaises(ValueError):
+                parse_project(json.dumps(project), self.registry)
         with self.assertRaises(ValueError):
             parse_document(" " * 3_100_001, self.registry)
 

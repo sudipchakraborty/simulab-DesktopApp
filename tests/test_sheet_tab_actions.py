@@ -70,6 +70,16 @@ def test_sheet_tab_context_edits_keep_membership_and_undo_deletion(qtbot, tmp_pa
     def order():
         return [sheet["id"] for sheet in project_sheets(window.project)]
 
+    def authored_circuit(project):
+        circuit = deepcopy(project)
+        for sheet in circuit["sheets"]:
+            title = sheet.get("titleBlock", {})
+            title.pop("date", None)
+            title.pop("revision", None)
+            if not title:
+                sheet.pop("titleBlock", None)
+        return circuit
+
     answered = QMessageBox.StandardButton.No
     confirmations = []
 
@@ -102,13 +112,13 @@ def test_sheet_tab_context_edits_keep_membership_and_undo_deletion(qtbot, tmp_pa
                 }
         assert window.project["wires"] == renamed["wires"]
         window.undo()
-        assert window.project == renamed
+        assert authored_circuit(window.project) == authored_circuit(renamed)
         window.redo()
         right_click(1, "Move Left")
         assert order() == ["sheet-1", "sheet-2"]
         window.undo()
         window.undo()
-        assert window.project == renamed
+        assert authored_circuit(window.project) == authored_circuit(renamed)
 
         window._show_sheet("sheet-1")
         original = deepcopy(window.project)
@@ -123,7 +133,7 @@ def test_sheet_tab_context_edits_keep_membership_and_undo_deletion(qtbot, tmp_pa
         assert window.project["wires"] == original["wires"][1:]
         assert right_click(0) == {"Rename": True, "Delete": False, "Move Left": False, "Move Right": False}
         window.undo()
-        assert window.project == original
+        assert authored_circuit(window.project) == authored_circuit(original)
         window.redo()
         assert order() == ["sheet-2"]
     finally:

@@ -61,6 +61,14 @@ def test_compact_editor_shows_round_pad_size_and_saves_both_dimensions(qtbot, tm
     pad = load_footprint(path).pads[1]
     assert (pad.shape, pad.width, pad.height) == ("rect", 2.35, 1.75)
 
+    shape.setCurrentIndex(shape.findData("roundrect"))
+    corner_ratio = editor.findChild(QDoubleSpinBox, "footprintPadCornerRatio")
+    assert corner_ratio.isVisible()
+    corner_ratio.setValue(0.15)
+    qtbot.mouseClick(editor.findChild(QPushButton, "saveFootprint"), Qt.MouseButton.LeftButton)
+    pad = load_footprint(path).pads[1]
+    assert (pad.shape, pad.corner_ratio) == ("roundrect", 0.15)
+
 
 def test_kicad_round_pad_exposes_one_diameter_and_preserves_slotted_drill(qtbot):
     from simulab_desktop.footprints.geometry import KiCadPadGeometry

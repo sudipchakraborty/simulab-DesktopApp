@@ -1,5 +1,7 @@
 """Exercise native component placement and stand-alone circuit controls."""
 
+from copy import deepcopy
+
 from PySide6.QtCore import QMimeData, QPointF, Qt
 from PySide6.QtGui import QDropEvent
 
@@ -156,6 +158,7 @@ def test_dc_supply_lights_led_while_button_is_held_without_firmware(qtbot, tmp_p
                               {"componentId": second["id"], "pinId": second_pin}, registry)
         with qtbot.waitSignal(window.dc_preview.updated, timeout=4000):
             window.commit_project(project)
+        committed = deepcopy(window.project)
         window.view.fit_circuit()
         item = window.scene.parts[led["id"]]
         cap = window.scene.parts[button["id"]].actuator
@@ -168,12 +171,12 @@ def test_dc_supply_lights_led_while_button_is_held_without_firmware(qtbot, tmp_p
             assert gesture == [(button["id"], True)]
             qtbot.waitUntil(lambda: item.lit is True, timeout=4000)
             assert window.runtime_owner is None
-            assert window.project == project
+            assert window.project == committed
         finally:
             qtbot.mouseRelease(window.view.viewport(), Qt.MouseButton.LeftButton, pos=location)
         assert gesture[-1] == (button["id"], False)
         qtbot.waitUntil(lambda: not item.lit, timeout=4000)
-        assert window.project == project
+        assert window.project == committed
     finally:
         window.dirty = False
         window.close()

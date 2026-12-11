@@ -1,6 +1,6 @@
-"""Exercise PCB generation and PDF export from the native Tools menu."""
+"""Exercise PCB generation and PDF export from the native menus."""
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QLabel, QMenu, QMessageBox
 import pytest
@@ -273,7 +273,7 @@ def test_menu_bar_update_pcb_keeps_reopened_copy_separate(qtbot, tmp_path, monke
     assert original_board.read_bytes() == original_contents
 
 
-def test_tools_menu_syncs_simulation_to_editable_kicad_and_exports_pdf(qtbot, tmp_path, monkeypatch):
+def test_service_menu_syncs_simulation_to_editable_kicad_and_exports_pdf(qtbot, tmp_path, monkeypatch):
     from simulab_desktop.pcb.native_board import NativeBoardService
     from simulab_desktop.ui.main_window import MainWindow
 
@@ -284,7 +284,7 @@ def test_tools_menu_syncs_simulation_to_editable_kicad_and_exports_pdf(qtbot, tm
     window.show()
     workspace = None
     try:
-        menu = window.findChild(QMenu, "tools-menu")
+        menu = window.findChild(QMenu, "service-menu")
         assert menu is not None
         action = next((action for action in menu.actions() if action.text() == "PCB Design"), None)
         assert action is not None and action.isVisible() and action.isEnabled()
@@ -299,7 +299,10 @@ def test_tools_menu_syncs_simulation_to_editable_kicad_and_exports_pdf(qtbot, tm
             window.registry,
         ))
 
-        action.trigger()
+        menu_bar = window.menuBar()
+        qtbot.mouseClick(menu_bar, Qt.MouseButton.LeftButton, pos=menu_bar.actionGeometry(menu.menuAction()).center())
+        qtbot.waitUntil(menu.isVisible)
+        qtbot.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(action).center())
         workspace = window.findChild(QDialog, "pcbWorkspace")
         assert workspace is not None and workspace.isVisible() and not workspace.isModal()
         manifest = tmp_path / "indicator.simulab-pcb.json"

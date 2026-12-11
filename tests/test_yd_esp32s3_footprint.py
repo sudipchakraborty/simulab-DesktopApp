@@ -4,11 +4,12 @@ from shutil import copyfile
 
 import pytest
 
-from simulab_desktop.core.documents import new_workspace
+from simulab_desktop.core.documents import new_workspace, parse_document, serialize_document
 from simulab_desktop.core.editing import connect
 from simulab_desktop.core.registry import create_registry
 from simulab_desktop.footprints import load_footprint
 from simulab_desktop.footprints.catalog import footprint_catalog
+from simulab_desktop.pcb.native_sync import resolve_footprint
 from simulab_desktop.pcb.project import FootprintBinding, PcbProject, build_board_plan, pcb_parts
 from test_pcb_kicad import _run_python, kicad
 
@@ -16,6 +17,7 @@ from test_pcb_kicad import _run_python, kicad
 _KIND = "yd-esp32-s3"
 _LEGACY = "Connector_PinHeader_2.54mm:PinHeader_2x22_P2.54mm_Vertical"
 _PINS = {f"P{side}.{row}": (str(2 * (row - 1) + side),) for row in range(1, 23) for side in (1, 2)}
+_N16R8 = "yd-esp32-s3-n16r8"
 
 
 def _carrier():
@@ -46,6 +48,106 @@ def test_stock_yd_esp32s3_matches_the_oem_v14_carrier_drawing():
             assert pad.number == _PINS[pad.pin_id][0]
             assert (pad.kind, pad.width, pad.height, pad.drill) == ("through_hole", 1.5, 1.5, 0.9)
             assert pad.shape == ("rect" if row == 1 else "circle")
+
+
+def test_n16r8_schematic_engine_and_pcb_share_the_manufacturer_header_pins(qtbot):
+    from simulab_desktop.ui.component_symbol_view import ComponentSymbolView
+
+    registry = create_registry()
+    workspace = new_workspace(registry, _N16R8)
+    board = workspace["circuit"]["components"][0]
+    definition = registry.get(_N16R8)
+    pins = {pin["id"]: pin for pin in definition["pins"]}
+    assert {identity: pin["label"] for identity, pin in pins.items()} == {
+        pin["id"]: pin["label"] for pin in registry.pins(_KIND)
+    }
+    assert board["properties"]["memoryVariant"] == "N16R8"
+
+    view = ComponentSymbolView(schematic_presentation=True)
+    qtbot.addWidget(view)
+    view.set_component(board, definition)
+    symbol = view._symbol
+    assert symbol.pins["P1.1"].pos().y() == pytest.approx(symbol.pins["P2.1"].pos().y())
+    assert symbol.pins["P2.1"].pos().y() < symbol.pins["P2.22"].pos().y()
+    assert symbol.pins["DEBUG"].pos().x() < symbol.pins["CONSOLE"].pos().x()
+    labels = {label.text() for label in symbol._pin_labels if label.isVisible()}
+    expected = {"4 GPIO4", "13 GPIO3", "43 GPIO43 TX", "42 GPIO44 RX", "29 GPIO48 (RGB)",
+                "34 GPIO37 (PSRAM)", "33 GPIO36 (PSRAM)", "32 GPIO35 (PSRAM)"}
+    assert expected <= labels
+
+    resistor = registry.create("resistor")
+    workspace["circuit"]["components"].append(resistor)
+    workspace["circuit"] = connect(workspace["circuit"], {"componentId": board["id"], "pinId": "P2.16"},
+                                   {"componentId": resistor["id"], "pinId": "1"}, registry)
+    reopened = parse_document(serialize_document(workspace, registry), registry)["circuit"]
+    assert reopened["components"][0]["kind"] == _N16R8
+    for projection in (registry.engine_project, registry.browser_project):
+        mapped = projection(reopened)
+        assert mapped["components"][0]["kind"] == _KIND
+        assert mapped["components"][0]["properties"]["memoryVariant"] == "N16R8"
+        assert mapped["wires"][0]["from"]["pinId"] == "P2.16"
+    plan = build_board_plan(reopened, registry, PcbProject("N16R8 carrier", 110, 95))
+    carrier = next(part for part in plan["parts"] if part["id"] == board["id"])
+    assert carrier["footprint"] == f"SimuLabCatalog:{_N16R8}"
+    assert carrier["pads"].keys() == {"29"}
+
+
+def test_n16r8_reference_pad_shapes_spacing_and_export():
+    from simulab_desktop.pcb.native_document import parse
+
+    entry = footprint_catalog()[_N16R8]
+    package = load_footprint(entry.native_path())
+    assert (package.body_width, package.body_height) == (27.94, 57.15)
+    assert len(package.pads) == 44
+    for pad in package.pads:
+        side, row_text = pad.pin_id.split(".")
+        row = int(row_text)
+        assert pad.number == str(row if side == "P1" else 45 - row)
+        assert entry.pins[pad.pin_id] == (pad.number,)
+        assert pad.x == (-12.5 if side == "P1" else 12.5)
+        assert pad.y == pytest.approx(-26.67 + (row - 1) * 2.54)
+        assert (pad.kind, pad.width, pad.height, pad.drill) == ("through_hole", 3.81, 1.9812, 1.2192)
+        assert pad.shape == ("roundrect" if pad.number == "1" else "oval")
+        if pad.number == "1":
+            assert pad.corner_ratio == 0.15
+
+    source, exported = resolve_footprint(entry.board_source)
+    assert source == "SimuLab:YD-ESP32-S3-N16R8_V1.3"
+    module = parse(exported.decode())
+    pads = {pad.value(): pad for pad in module.all("pad")}
+    assert len(pads) == 44
+    assert (pads["1"].value(2), pads["44"].value(2)) == ("roundrect", "oval")
+    assert pads["1"].get("roundrect_rratio").number(0) == 0.15
+    assert [pads["44"].get("size").number(index) for index in range(2)] == [3.81, 1.9812]
+    assert not module.all("segment")
+
+
+def test_n16r8_external_kicad_reads_carrier_and_connected_pads(kicad, tmp_path):
+    registry = create_registry()
+    circuit = new_workspace(registry, _N16R8)["circuit"]
+    controller, resistor = circuit["components"][0], registry.create("resistor")
+    circuit["components"].append(resistor)
+    circuit = connect(circuit, {"componentId": controller["id"], "pinId": "P2.22"},
+                      {"componentId": resistor["id"], "pinId": "1"}, registry)
+    board = tmp_path / "n16r8.kicad_pcb"
+    plan = build_board_plan(circuit, registry, PcbProject("N16R8 carrier", 110, 95))
+    assert kicad.sync_board(board, plan)["added"] == 2
+    result = _run_python(kicad, """
+import json, pcbnew as p, sys
+board = p.LoadBoard(sys.argv[1])
+module = next(part for part in board.GetFootprints() if len(list(part.Pads())) == 44)
+pads = {pad.GetNumber(): pad for pad in module.Pads()}
+assert pads['1'].GetShape() == p.PAD_SHAPE_ROUNDRECT
+assert abs(pads['1'].GetRoundRectRadiusRatio() - 0.15) < 1e-6
+assert pads['2'].GetShape() == p.PAD_SHAPE_OVAL
+assert pads['44'].GetShape() == p.PAD_SHAPE_OVAL
+assert pads['23'].GetNetCode() > 0
+assert {pads[number].GetNetCode() for number in ('22', '23', '24', '44')} == {pads['23'].GetNetCode()}
+assert not list(board.GetTracks())
+first, right, last = (pads[number].GetPosition() for number in ('1', '44', '22'))
+print(json.dumps([p.ToMM(right.x-first.x), p.ToMM(last.y-first.y)]))
+""", board)
+    assert result == pytest.approx([25.00, 53.34])
 
 
 def test_legacy_binding_is_retained_until_use_catalog_footprint_is_clicked(qtbot, tmp_path):

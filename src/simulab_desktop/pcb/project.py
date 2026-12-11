@@ -17,6 +17,7 @@ from ..core.component_captions import component_captions
 from ..core.designators import valid_designator
 from ..core.differential_pairs import differential_pair_board_names
 from ..core.documents import parse_project
+from ..core.local_files import file_write_lock
 from ..core.netlist import build_nets, endpoint_key, validate_circuit
 from ..core.ports import LOGICAL_CONNECTION_KINDS
 from ..core.registry import ComponentRegistry
@@ -213,20 +214,8 @@ def pcb_project_write(path: str | Path, expected_revision: str | None, *, revisi
     file = Path(path)
     directory = file.parent.resolve()
     directory.mkdir(parents=True, exist_ok=True)
-    lock_id = sha256(os.path.normcase(file.name).encode("utf-8")).hexdigest()[:32]
-    with (directory / f".simulab-pcb-{lock_id}.lock").open("a+b") as lock:
-        try:
-            if os.name == "nt":
-                import msvcrt
-
-                lock.seek(0)
-                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as error:
-            raise ValueError("The PCB project is being changed by another editor. Try again.") from error
+    with file_write_lock(file, namespace="pcb",
+                         conflict_message="The PCB project is being changed by another editor. Try again."):
         if revision_reader(file) != expected_revision:
             raise ValueError("The PCB project settings changed on disk. Reopen the project before saving or updating.")
         yield

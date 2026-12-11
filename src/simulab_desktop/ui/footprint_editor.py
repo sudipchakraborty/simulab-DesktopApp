@@ -25,7 +25,7 @@ from .grouped_library import GroupedLibraryComboBox
 
 
 _PAD_TYPES = {"through_hole": "Through-hole", "smd": "SMD (front)", "mounting_hole": "Mounting hole"}
-_PAD_SHAPES = {"circle": "Round", "rect": "Rectangle", "oval": "Oval"}
+_PAD_SHAPES = {"circle": "Round", "rect": "Rectangle", "oval": "Oval", "roundrect": "Rounded rectangle"}
 
 
 class _PrecisionSpinBox(QDoubleSpinBox):
@@ -436,6 +436,9 @@ class FootprintEditorPanel(QWidget):
         self.pad_width.setToolTip("Outer copper dimension in the selected shape.")
         self.pad_drill.setToolTip("Diameter of the drilled hole.")
         self.pad_rotation = _measure("footprintPadRotation", -360, 360, "°")
+        self.pad_corner_ratio = _measure("footprintPadCornerRatio", 0.001, 0.5, "")
+        self.pad_corner_ratio.setSingleStep(0.01)
+        self.pad_corner_ratio.setToolTip("Corner radius as a fraction of the smaller pad dimension.")
         self._geometry = {
             "x": self.pad_x, "y": self.pad_y, "width": self.pad_width,
             "height": self.pad_height, "drill": self.pad_drill,
@@ -447,6 +450,7 @@ class FootprintEditorPanel(QWidget):
             (2, 0, "Drill diameter", self.pad_drill, 1), (2, 2, "Angle", self.pad_rotation, 1),
             (3, 0, "X", self.pad_x, 1), (3, 2, "Y", self.pad_y, 1),
             (4, 0, "Number", self.pad_number, 1), (5, 0, "Pin", self.pad_pin, 3),
+            (6, 0, "Corner ratio", self.pad_corner_ratio, 1),
         ):
             caption = QLabel(label)
             caption.setBuddy(widget)
@@ -460,6 +464,7 @@ class FootprintEditorPanel(QWidget):
         for field, control in self._geometry.items():
             control.value_mm_changed.connect(lambda value, key=field: self._edit_pad(key, value))
         self.pad_rotation.valueChanged.connect(lambda value: self._edit_pad("rotation", value))
+        self.pad_corner_ratio.valueChanged.connect(lambda value: self._edit_pad("corner_ratio", value))
         return self.properties
 
     def footprint(self) -> Footprint:
@@ -603,6 +608,7 @@ class FootprintEditorPanel(QWidget):
             for field, control in self._geometry.items():
                 control.set_value_mm(getattr(pad, field))
             self.pad_rotation.setValue(pad.rotation)
+            self.pad_corner_ratio.setValue(pad.corner_ratio)
             self._enable_pad_properties(pad)
         finally:
             self._updating = False
@@ -619,6 +625,7 @@ class FootprintEditorPanel(QWidget):
             (self.pad_width, "Diameter" if round_pad else "Width", has_copper),
             (self.pad_height, "Height", has_copper and not round_pad),
             (self.pad_drill, "Hole diameter" if not has_copper else "Drill diameter", pad.kind != "smd"),
+            (self.pad_corner_ratio, "Corner ratio", has_copper and pad.shape == "roundrect"),
         ):
             caption = self._pad_captions[control]
             caption.setText(label)

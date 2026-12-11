@@ -77,7 +77,8 @@ def _illuminate(color):
 
 
 def paint_symbol_artwork(painter: QPainter, bounds: QRectF, artwork: Iterable[Mapping], outline: QColor,
-                         *, values: Mapping | None = None, led_lit: bool = False) -> None:
+                         *, values: Mapping | None = None, led_lit: bool = False,
+                         selection_ink: QColor | None = None) -> None:
     """@brief Paint standalone decorative artwork without changing the caller's pen or brush.
     @param painter Active Qt painter in the symbol's coordinate space.
     @param bounds Destination drawing rectangle.
@@ -85,6 +86,7 @@ def paint_symbol_artwork(painter: QPainter, bounds: QRectF, artwork: Iterable[Ma
     @param outline Fallback stroke color for shapes without an explicit color.
     @param values Optional runtime channel projection for illuminating tagged primitives.
     @param led_lit State of a modeled single LED for artwork tagged with its light output.
+    @param selection_ink Optional canvas selection color for strokes and text.
     """
     channels = (values or {}).get("channels", {})
     if not isinstance(channels, Mapping):
@@ -123,10 +125,11 @@ def paint_symbol_artwork(painter: QPainter, bounds: QRectF, artwork: Iterable[Ma
                     stroke = QColor(LED_OFF_STROKE)
                     if filled:
                         fill = QColor(LED_OFF_FILL)
+            display_stroke = selection_ink if selection_ink is not None else stroke
             if kind == "text":
-                painter.fillPath(path, stroke)
+                painter.fillPath(path, display_stroke)
                 continue
-            painter.setPen(QPen(stroke, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+            painter.setPen(QPen(display_stroke, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
                                Qt.PenJoinStyle.RoundJoin))
             painter.setBrush(fill if fill.isValid() and kind not in ("line", "polyline") else Qt.BrushStyle.NoBrush)
             painter.drawPath(path)

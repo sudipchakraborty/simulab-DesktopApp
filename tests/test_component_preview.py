@@ -179,6 +179,10 @@ def test_library_preview_matches_default_canvas_artwork_for_all_catalog_parts(qt
         bounds = _symbol_bounds(placed)
         assert _symbol_bounds(displayed) == bounds, kind
         assert displayed.scene().sceneRect() == bounds.adjusted(-16, -16, 16, 16), kind
+        # Library previews show ordinary pin dots that the canvas hides until wiring.
+        if displayed.render_kind != "junction":
+            for pin in displayed.pins.values():
+                pin.hide()
         area = bounds.adjusted(-2, -2, 2, 2)
         assert _rasterize(canvas, area) == _rasterize(displayed.scene(), area), kind
 

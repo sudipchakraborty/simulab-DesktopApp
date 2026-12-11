@@ -172,8 +172,8 @@ def test_group_drag_translates_manual_wires_and_their_junction(qtbot):
     scene.project_edited.connect(events.append)
     part = scene.parts["a"]
     body = part.mapToScene(QPointF(part.width / 2, part.height / 2))
-    offset = QPointF(90, 115)
-    press, drop = view.mapFromScene(body), view.mapFromScene(body + offset)
+    offset = QPointF(100, 120)
+    press, drop = view.mapFromScene(body), view.mapFromScene(body + QPointF(92, 115))
     expected = {key: tuple((x + offset.x(), y + offset.y()) for x, y in points) for key, points in manual.items()}
 
     qtbot.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=press)

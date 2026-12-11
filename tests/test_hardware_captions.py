@@ -11,6 +11,7 @@ from simulab_desktop.ui import canvas as canvas_module
 from simulab_desktop.ui import component_symbols
 from simulab_desktop.ui.canvas import CircuitScene, CircuitView, ComponentItem
 from simulab_desktop.ui.main_window import MainWindow
+from simulab_desktop.ui.port_symbols import supply_bar
 
 
 @pytest.fixture
@@ -130,21 +131,24 @@ def test_main_window_commits_and_undoes_an_individual_caption_drag(qtbot, tmp_pa
         window.close()
 
 
-def test_component_visibility_is_opt_in_and_round_trips_without_changing_circuit(qtbot, tmp_path, monkeypatch):
+def test_component_labels_default_visible_and_round_trip_without_changing_circuit(qtbot, tmp_path, monkeypatch):
     window = MainWindow(create_registry(), data_dir=tmp_path, restore=False)
     qtbot.addWidget(window, before_close_func=lambda app: setattr(app, "dirty", False))
     window.place_component("led-orange", 210, 160)
     window.place_component("power-ground", 450, 160)
     window.place_component("uno", 600, 160)
     led, ground, board = [window.scene.parts[part["id"]] for part in window.project["components"]]
+    baseline = window._circuit_content(window.project)
     window.scene.caption_moved.emit(led.component["id"], "valueOffset", {"x": 5000, "y": 4000})
     assert led.captions["legendOffset"].isVisible()
-    assert not led.captions["valueOffset"].isVisible()
-    assert window.scene.sheet_fit_bounds().right() < 5000
-    assert not any(caption.isVisible() for caption in ground.captions.values())
+    assert led.captions["valueOffset"].isVisible()
+    assert window.scene.sheet_fit_bounds().right() > 5000
+    assert [caption.text() for caption in ground.captions.values() if caption.isVisible()] == ["GND"]
     assert not any(label.isVisible() for label in board._pin_labels)
-    assert not any(checkbox.isChecked() for checkbox in (window.inspector.fields["showValue"],
-                                                          window.inspector.fields["showPinLabels"]))
+    for name, label in (("showReference", "Show designator"), ("showValue", "Show value")):
+        checkbox = window.inspector.fields[name]
+        assert checkbox.text() == label and checkbox.isChecked()
+    assert not window.inspector.fields["showPinLabels"].isChecked()
 
     labels = []
     monkeypatch.setattr(component_symbols, "_legend", lambda _p, _x, _y, _w, text, **_: labels.append(text))
@@ -160,23 +164,66 @@ def test_component_visibility_is_opt_in_and_round_trips_without_changing_circuit
         return labels.copy()
 
     assert painted_labels() == []
-    baseline = window._circuit_content(window.project)
     window.scene.select_components([led.component["id"]])
-    for name in ("showValue", "showPinLabels"):
-        window.inspector.fields[name].setChecked(True)
-    window.inspector.apply()
+    window.inspector.fields["label"].setText("Pending label")
+    window.inspector.fields["showValue"].click()
+    assert window.inspector.fields["label"].text() == "Pending label"
+    assert window.inspector.component["label"] != "Pending label"
+    assert not led.captions["valueOffset"].isVisible()
+    assert led.captions["legendOffset"].isVisible()
+    assert window.scene.sheet_fit_bounds().right() < 5000
+    window.undo()
     assert led.captions["valueOffset"].isVisible()
-    assert window.scene.sheet_fit_bounds().right() > 5000
+    assert window.inspector.fields["showValue"].isChecked()
+    window.redo()
+    assert not led.captions["valueOffset"].isVisible()
+    window.inspector.fields["showValue"].click()
+    window.inspector.fields["showReference"].click()
+    assert not led.captions["legendOffset"].isVisible()
+    assert led.captions["valueOffset"].isVisible()
+    window.inspector.fields["showPinLabels"].setChecked(True)
+    window.inspector.apply()
     assert painted_labels() == ["A", "K"]
     assert window._circuit_content(window.project) == baseline
 
     window.scene.select_components([ground.component["id"]])
-    for name in ("showReference", "showValue"):
-        window.inspector.fields[name].setChecked(True)
-    window.inspector.apply()
-    assert [caption.text() for caption in ground.captions.values() if caption.isVisible()] == ["GND"]
+    window.inspector.fields["showValue"].click()
+    assert not any(caption.isVisible() for caption in ground.captions.values())
     reopened = parse_document(serialize_document(window.document, window.registry), window.registry)
+    window.scene.set_project(reopened["circuit"])
+    assert not led.captions["legendOffset"].isVisible()
+    assert led.captions["valueOffset"].isVisible()
+    assert not ground.captions["valueOffset"].isVisible()
     assert reopened["circuit"]["components"][0]["properties"]["showPinLabels"] is True
+
+
+@pytest.mark.parametrize(("rotation", "flip", "above"), [(0, False, True), (90, False, True),
+                                                          (180, False, False), (0, True, False)])
+def test_rail_value_tracks_its_bar_without_a_duplicate_caption(qtbot, rotation, flip, above):
+    registry = create_registry()
+    component = registry.create("power-3v3", 240, 160)
+    component["rotation"] = rotation
+    component["properties"]["flipVertical"] = flip
+    scene = CircuitScene(registry)
+    project = {**scene.project, "components": [component]}
+    scene.set_project(project)
+    part = scene.parts[component["id"]]
+    value = part.captions["valueOffset"]
+    assert value.isVisible() and value.text() == "3.3V"
+    assert not part.captions["legendOffset"].isVisible()
+    bar = supply_bar(component["kind"])
+    first, last = part.mapToScene(bar.p1()), part.mapToScene(bar.p2())
+    assert value.sceneBoundingRect().center().x() == pytest.approx((first.x() + last.x()) / 2)
+    if above:
+        assert value.sceneBoundingRect().bottom() == pytest.approx(min(first.y(), last.y()) - 2)
+    else:
+        assert value.sceneBoundingRect().top() == pytest.approx(max(first.y(), last.y()) + 2)
+    component["properties"].update(netName="VDD_A", showReference=False)
+    scene.set_project(project)
+    assert value.isVisible() and value.text() == "VDD_A"
+    component["properties"]["showValue"] = False
+    scene.set_project(project)
+    assert not value.isVisible()
 
 
 def test_resistor_model_alias_draws_the_rating_only_as_a_visible_caption(qtbot):
