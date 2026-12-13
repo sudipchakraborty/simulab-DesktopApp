@@ -12,6 +12,7 @@ from ..components.artwork import (DEFAULT_SYMBOL_BODY_BOUNDS, SYMBOL_ARTWORK_COO
                                   move_symbol_control_point, symbol_control_points, translate_symbol_primitive)
 from ..components.design import (PIN_APPEARANCE_KEY, PIN_CAPTION_OFFSET_LIMIT, PIN_POSITION_MAX,
                                   PIN_POSITION_MIN, PIN_TEXT_DEFAULT_SIZE)
+from ..components.symbol_defaults import NEW_ARTWORK_STROKE, NEW_ARTWORK_STROKE_WIDTH, NEW_PIN_LEAD_LENGTH
 from ..core.schematic_geometry import LEAD_LENGTH_MAX, symbol_body_height
 from .component_symbol_view import ComponentSymbolView
 from .editor_grid import format_length_mm
@@ -32,6 +33,12 @@ _ARTWORK_LIMITS = (SYMBOL_ARTWORK_COORDINATE_MIN, SYMBOL_ARTWORK_COORDINATE_MAX)
 _BODY_LIMITS = (0.0, 1.0)
 _NUDGE_DIRECTIONS = {Qt.Key.Key_Left: (-1, 0), Qt.Key.Key_Right: (1, 0),
                      Qt.Key.Key_Up: (0, -1), Qt.Key.Key_Down: (0, 1)}
+
+
+def _new_primitive(kind, points):
+    if kind == "text":
+        return SymbolPrimitive(kind, points, text="Text")
+    return SymbolPrimitive(kind, points, stroke=NEW_ARTWORK_STROKE, width=NEW_ARTWORK_STROKE_WIDTH)
 
 
 @dataclass
@@ -61,14 +68,24 @@ class SymbolDrawingView(ComponentSymbolView):
     moved = Signal(int, object)
     selection_boxed = Signal(tuple)
     group_moved = Signal(object)
+    ## @brief Report marquee-selected drawing indices and electrical terminal IDs.
+    mixed_selection_boxed = Signal(tuple, tuple)
+    ## @brief Commit moved artwork and wiring endpoints together in local scene units.
+    mixed_group_moved = Signal(object, dict)
     pin_selected = Signal(str)
     pin_selection_boxed = Signal(tuple)
     pin_resized = Signal(str, float)
     pin_position_moved = Signal(str, object)
+    ## @brief Request a new terminal at the supplied snapped wiring endpoint.
+    new_pin_placed = Signal(QPointF)
     ## @brief Report the terminal ID, name or number role, and new XY offset in symbol units.
     pin_caption_moved = Signal(str, str, object)
     ## @brief Request a pin menu for an electrical terminal at the supplied screen position.
     pin_context_requested = Signal(str, QPoint)
+    ## @brief Request the group menu at the supplied screen position.
+    selection_context_requested = Signal(QPoint)
+    ## @brief Request the canvas menu at the screen position and snapped wiring point.
+    canvas_context_requested = Signal(QPoint, QPointF)
     pins_moved = Signal(dict)
     point_selected = Signal(int)
     coordinates_changed = Signal(str)
@@ -122,7 +139,7 @@ class SymbolDrawingView(ComponentSymbolView):
         self._editor_preferences.center_guides_changed.connect(self._refresh_viewport)
 
     def set_artwork(self, artwork, selected, *, body_bounds=None, body_style=None, pin_lengths=None,
-                    pin_positions=None, pin_appearance=None, pin_labels=None, frame_size=None):
+                    pin_positions=None, pin_appearance=None, pin_labels=None, frame_size=None, pin_definitions=None):
         """@brief Replace detached drawing and terminal presentation before rendering.
         @param artwork Ordered normalized drawing primitives.
         @param selected Index of the selected shape or -1.
@@ -133,11 +150,13 @@ class SymbolDrawingView(ComponentSymbolView):
         @param pin_appearance Optional full map of PinAppearance overrides by pin ID.
         @param pin_labels Optional full map of display labels by pin ID.
         @param frame_size Optional (width, height) of the expanded coordinate frame in scene units.
+        @param pin_definitions Optional current terminal definitions, including authored terminals.
         """
         self.cancel_gesture()
         self._artwork = artwork
         self._objects = artwork
         self._active = selected
+        definitions = self._definition.get("pins", ()) if pin_definitions is None else tuple(pin_definitions)
         symbol = {**self._definition.get("symbol", {}), "artwork": [asdict(shape) for shape in artwork]}
         if body_style is not None:
             symbol.update(body_style)
@@ -145,7 +164,7 @@ class SymbolDrawingView(ComponentSymbolView):
         if frame_size is not None:
             width, height = frame_size
             symbol["width"] = width
-            rows = max(sum(pin.get("side") == side for pin in self._definition.get("pins", ()))
+            rows = max(sum(pin.get("side") == side and not pin.get("schematicOnly") for pin in definitions)
                        for side in ("left", "right"))
             if symbol.get("height") or height != symbol_body_height(0, rows):
                 symbol["height"] = height
@@ -159,7 +178,7 @@ class SymbolDrawingView(ComponentSymbolView):
                                    fill=symbol.get("bodyColor") or "#1d2c3a", width=symbol.get("outlineWidth", 1.2))
             self._objects = (*artwork, body)
         pins = []
-        for definition in self._definition.get("pins", ()):
+        for definition in definitions:
             pin = dict(definition)
             pin_id = pin["id"]
             if pin_lengths is not None:
@@ -200,6 +219,8 @@ class SymbolDrawingView(ComponentSymbolView):
         self._group = ()
         self._pin_id = ""
         self._pin_group = ()
+        if self._tool == "pin":
+            self.viewport().setCursor(self._tool_cursor())
         self.viewport().update()
 
     def select_group(self, indices):
@@ -212,12 +233,14 @@ class SymbolDrawingView(ComponentSymbolView):
         self.viewport().update()
 
     def select_pin(self, pin_id):
-        """@brief Select a real terminal and show its draggable inner lead end."""
+        """@brief Highlight a terminal's captions and any editable lead handles."""
         self.cancel_gesture()
         self._active = -1
         self._group = ()
         self._pin_id = pin_id
         self._pin_group = ()
+        if self._tool == "pin":
+            self.viewport().setCursor(self._tool_cursor())
         self.viewport().update()
 
     def select_pins(self, pin_ids):
@@ -231,10 +254,35 @@ class SymbolDrawingView(ComponentSymbolView):
         self._pin_group = tuple(pin_ids)
         self.viewport().update()
 
+    def select_mixed_group(self, indices, pin_ids):
+        """@brief Highlight drawing objects and electrical terminals as one movable selection.
+        @param indices Drawing object indices, including any generated body.
+        @param pin_ids Stable IDs of the selected electrical terminals.
+        """
+        self.cancel_gesture()
+        self._active = -1
+        self._group = tuple(indices)
+        self._pin_id = ""
+        self._pin_group = tuple(pin_ids)
+        self.viewport().update()
+
     def pin_length(self, pin_id):
         """@brief Read the currently displayed lead length in schematic units."""
         lead = self._symbol.editable_pin_lead(pin_id) if self._symbol is not None else None
         return QLineF(*lead[:2]).length() if lead is not None else 0.0
+
+    def pin_placement_length(self, pin_id: str) -> float:
+        """@brief Resolve the lead length to preview and commit with Place Pin.
+        @param pin_id Stable electrical terminal ID.
+        @return Lead length in scene units, keeping any saved or imported geometry.
+        """
+        if not pin_id:
+            return NEW_PIN_LEAD_LENGTH
+        pin = self._symbol.pins.get(pin_id) if self._symbol is not None else None
+        if pin is not None and not pin.definition.get("electricalType", "").startswith("virtual"):
+            if "drawnLeadLength" not in pin.definition and pin.definition.get("pinPoint") is None:
+                return NEW_PIN_LEAD_LENGTH
+        return self.pin_length(pin_id)
 
     def pin_direction(self, pin_id: str) -> QPointF | None:
         """@brief Read the current inward direction of an editable pin lead.
@@ -251,9 +299,28 @@ class SymbolDrawingView(ComponentSymbolView):
         """
         return self._symbol.pin_baseline_direction(pin_id) if self._symbol is not None else None
 
+    def pin_caption_body_shift(self, pin_id: str, body_bounds) -> float:
+        """@brief Report the horizontal effect of a body edit on an automatic pin caption.
+        @param pin_id Stable electrical terminal ID.
+        @param body_bounds Destination body bounds in normalized drawing coordinates.
+        @return Signed horizontal displacement in symbol units.
+        """
+        return self._symbol.pin_caption_body_shift(pin_id, body_bounds) if self._symbol is not None else 0.0
+
     def pin_ids(self) -> tuple[str, ...]:
         """@brief Return the displayed terminal IDs in model order, including virtual pins."""
         return tuple(self._symbol.pins) if self._symbol is not None else ()
+
+    def placed_pin_ids(self) -> tuple[str, ...]:
+        """@brief Return the visible, editable electrical terminals in model order."""
+        return tuple(pin_id for pin_id, _ in self._placed_pin_leads())
+
+    def _placed_pin_leads(self):
+        if self._symbol is None:
+            return
+        for pin_id in self._symbol.pins:
+            if self._symbol.is_pin_placed(pin_id) and (lead := self._symbol.editable_pin_lead(pin_id)) is not None:
+                yield pin_id, lead
 
     def pin_endpoint(self, pin_id):
         """@brief Return the displayed electrical or virtual terminal position in local scene units."""
@@ -270,6 +337,34 @@ class SymbolDrawingView(ComponentSymbolView):
         """@brief Check that an edited endpoint does not overlap a different terminal."""
         return self._pin_position_available(QPointF(*point))
 
+    def new_pin_position_available(self, point: QPointF) -> bool:
+        """@brief Validate a proposed new wiring endpoint inside the drawing limits.
+        @param point Snapped local scene coordinate, including on a paste from the canvas menu.
+        @return True if no existing terminal occupies the coordinate.
+        """
+        return (self._symbol is not None and self._pin_position_limits().contains(point)
+                and not any(self._same_pin_position(pin.pos(), point) for pin in self._symbol.pins.values()))
+
+    def pin_positions_available(self, points: dict[str, tuple[float, float]]) -> bool:
+        """@brief Validate an atomic batch of wiring endpoints against the drawing and other pins.
+        @param points Proposed local scene X and Y coordinates keyed by stable terminal ID.
+        @return True when the batch can be placed without overlaps.
+        """
+        if self._symbol is None or points.keys() - self._symbol.pins.keys():
+            return False
+        occupied = [pin.pos() for pin_id, pin in self._symbol.pins.items() if pin_id not in points]
+        limits = self._pin_position_limits()
+        for coordinates in points.values():
+            destination = QPointF(*coordinates)
+            if not limits.contains(destination) or any(self._same_pin_position(other, destination) for other in occupied):
+                return False
+            occupied.append(destination)
+        return True
+
+    def selection_paste_delta(self) -> tuple[float, float]:
+        """@brief Return a one-step paste offset in local scene units."""
+        return self._grid_step()
+
     def set_tool(self, tool):
         """@brief Switch drawing mode and discard a transient gesture.
         @param tool Identifier for selection, datum, measurement, or a drawing tool.
@@ -280,7 +375,8 @@ class SymbolDrawingView(ComponentSymbolView):
         self.viewport().update()
 
     def _tool_cursor(self):
-        return Qt.CursorShape.CrossCursor if self._tool in _DRAWING_TOOLS else Qt.CursorShape.ArrowCursor
+        drawing = self._tool in _DRAWING_TOOLS or (self._tool == "pin" and not self._pin_id)
+        return Qt.CursorShape.CrossCursor if drawing else Qt.CursorShape.ArrowCursor
 
     def _return_to_select(self):
         self.set_tool("select")
@@ -375,6 +471,8 @@ class SymbolDrawingView(ComponentSymbolView):
         active = (self._press is not None or self._pan is not None or self._box_origin is not None or bool(self._path)
                   or self.measurement.start is not None or self._caption_drag is not None)
         self._reset_pin_caption_drag()
+        if self._symbol is not None:
+            self._symbol.set_symbol_drawing_preview()
         self.measurement.clear()
         self._segment_measurement.clear()
         self._measurement_pointer = None
@@ -538,11 +636,7 @@ class SymbolDrawingView(ComponentSymbolView):
         point = self._symbol.mapFromScene(point)
         best_distance = (9 if endpoint_only else 5) / self.transform().m11()
         best_pin = ""
-        for pin_id in self._symbol.pins:
-            geometry = self._symbol.editable_pin_lead(pin_id)
-            if geometry is None:
-                continue
-            start, end, inward = geometry
+        for pin_id, (start, end, inward) in self._placed_pin_leads():
             along = 0
             if not endpoint_only:
                 along = max(0, min(QLineF(start, end).length(), QPointF.dotProduct(point - end, inward)))
@@ -598,6 +692,8 @@ class SymbolDrawingView(ComponentSymbolView):
         self.viewport().update()
 
     def _hit_pin_handle(self, position):
+        if not self._symbol.is_pin_placed(self._pin_id):
+            return False
         geometry = self._symbol.editable_pin_lead(self._pin_id)
         if geometry is None:
             return False
@@ -632,10 +728,9 @@ class SymbolDrawingView(ComponentSymbolView):
         if self._measurement_geometry is not None:
             return self._measurement_geometry
         terminals = []
-        for pin_id, pin in self._symbol.pins.items():
-            lead = self._symbol.editable_pin_lead(pin_id)
-            if lead is not None:
-                terminals.append(QLineF(self._symbol.mapToScene(lead[0]), pin.scenePos()))
+        for pin_id, lead in self._placed_pin_leads():
+            pin = self._symbol.pins[pin_id]
+            terminals.append(QLineF(self._symbol.mapToScene(lead[0]), pin.scenePos()))
         lines = list(terminals)
         transform = self._symbol.sceneTransform()
         for index in reversed(range(len(self._objects))):
@@ -727,29 +822,30 @@ class SymbolDrawingView(ComponentSymbolView):
                       QPointF(size.width() * PIN_POSITION_MAX, size.height() * PIN_POSITION_MAX))
 
     def _pin_group_destinations(self, delta):
-        selected = set(self._pin_group)
-        occupied = [pin.pos() for pin_id, pin in self._symbol.pins.items() if pin_id not in selected]
-        limits = self._pin_position_limits()
-        destinations = {}
-        for pin_id in self._pin_group:
-            destination = self._symbol.pins[pin_id].pos() + delta
-            if not limits.contains(destination) or any(self._same_pin_position(other, destination) for other in occupied):
-                return None
-            destinations[pin_id] = destination.x(), destination.y()
-        return destinations
+        points = {pin_id: (self._symbol.pins[pin_id].pos() + delta).toTuple() for pin_id in self._pin_group}
+        return points if self.pin_positions_available(points) else None
 
     def _pin_placement_point(self, point):
-        if self._symbol is None or self._symbol.editable_pin_lead(self._pin_id) is None:
+        if self._symbol is None or (self._pin_id and self._symbol.editable_pin_lead(self._pin_id) is None):
             return None
         destination = self._snapped(point)
         return destination if self._pin_position_limits().contains(destination) else None
 
+    def _pin_placement_available(self, destination):
+        if destination is None:
+            return False
+        return (self._pin_position_available(destination) if self._pin_id
+                else self.new_pin_position_available(destination))
+
     def _place_pin(self, point):
         destination = self._pin_placement_point(point)
-        if destination is None or not self._pin_position_available(destination):
+        if not self._pin_placement_available(destination):
+            return
+        if not self._pin_id:
+            self.new_pin_placed.emit(destination)
             return
         _, previous, _ = self._symbol.editable_pin_lead(self._pin_id)
-        if not self._same_pin_position(destination, previous):
+        if not self._symbol.is_pin_placed(self._pin_id) or not self._same_pin_position(destination, previous):
             self.pin_position_moved.emit(self._pin_id, (destination.x(), destination.y()))
 
     def _dragged_pin_length(self, point):
@@ -811,24 +907,19 @@ class SymbolDrawingView(ComponentSymbolView):
         return index < 0 or (index == len(self._artwork) and index != self._active and index not in self._group)
 
     def _boxed_indices(self, target):
-        enclosed = tuple(index for index, shape in enumerate(self._objects)
-                         if all(target.contains(self._scene_point(point)) for point in shape.points))
-        if len(enclosed) > 1 and enclosed[-1] == len(self._artwork) and self._objects[-1].points == ((0, 0), (1, 1)):
-            # The full-size body cannot move inside its own frame; it remains selectable on its own.
-            return enclosed[:-1]
-        return enclosed
+        return tuple(index for index, shape in enumerate(self._objects)
+                     if all(target.contains(self._scene_point(point)) for point in shape.points))
 
     def _boxed_pins(self, target):
         corners = (target.topLeft(), target.topRight(), target.bottomRight(), target.bottomLeft())
         edges = tuple(QLineF(start, end) for start, end in zip(corners, (*corners[1:], corners[0]), strict=True))
+        captions = {pin_id for pin_id, _role, caption in self._symbol.editable_pin_caption_parts()
+                    if target.contains(caption.sceneBoundingRect())}
         selected = []
-        for pin_id in self._symbol.pins:
-            geometry = self._symbol.editable_pin_lead(pin_id)
-            if geometry is None:
-                continue
-            start, end = (self._symbol.mapToScene(point) for point in geometry[:2])
+        for pin_id, (inner, outer, _) in self._placed_pin_leads():
+            start, end = self._symbol.mapToScene(inner), self._symbol.mapToScene(outer)
             lead = QLineF(start, end)
-            if target.contains(start) or target.contains(end) or any(
+            if pin_id in captions or target.contains(start) or target.contains(end) or any(
                 lead.intersects(edge)[0] == QLineF.IntersectionType.BoundedIntersection for edge in edges
             ):
                 selected.append(pin_id)
@@ -836,31 +927,95 @@ class SymbolDrawingView(ComponentSymbolView):
 
     def _apply_box_selection(self, target):
         shapes = self._boxed_indices(target)
-        pins = self._boxed_pins(target) if not shapes else ()
-        if len(pins) > 1:
+        pins = self._boxed_pins(target)
+        if shapes and pins:
+            self.mixed_selection_boxed.emit(shapes, pins)
+        elif len(pins) > 1:
             self.pin_selection_boxed.emit(pins)
         elif pins:
             self.pin_selected.emit(pins[0])
         else:
             self.selection_boxed.emit(shapes)
 
-    def _object_limits(self, index):
-        return _BODY_LIMITS if self.has_body and index == len(self._artwork) else _ARTWORK_LIMITS
+    def _object_limits(self, index, *, free_body=False):
+        if not free_body and self.has_body and index == len(self._artwork):
+            if all(0 <= value <= 1 for point in self._objects[index].points for value in point):
+                return _BODY_LIMITS
+        return _ARTWORK_LIMITS
 
-    def _translate_object(self, index, delta):
-        minimum, maximum = self._object_limits(index)
+    def _translate_object(self, index, delta, *, free_body=False):
+        minimum, maximum = self._object_limits(index, free_body=free_body)
         return translate_symbol_primitive(self._objects[index], delta, minimum=minimum, maximum=maximum)
 
-    def _move_group(self, dx, dy):
+    def _constrain_group_delta(self, dx, dy):
         lower_x = lower_y = float("-inf")
         upper_x = upper_y = float("inf")
+        minimum, maximum = _ARTWORK_LIMITS
         for index in self._group:
-            minimum, maximum = self._object_limits(index)
             xs, ys = zip(*self._objects[index].points, strict=True)
             lower_x, upper_x = max(lower_x, minimum - min(xs)), min(upper_x, maximum - max(xs))
             lower_y, upper_y = max(lower_y, minimum - min(ys)), min(upper_y, maximum - max(ys))
-        delta = min(upper_x, max(lower_x, dx)), min(upper_y, max(lower_y, dy))
-        return {index: self._translate_object(index, delta) for index in self._group}
+        return min(upper_x, max(lower_x, dx)), min(upper_y, max(lower_y, dy))
+
+    def _move_group(self, dx, dy):
+        delta = self._constrain_group_delta(dx, dy)
+        return {index: self._translate_object(index, delta, free_body=True) for index in self._group}
+
+    def _group_move_with_pins(self, offset):
+        destinations = self._pin_group_destinations(offset)
+        if destinations is None:
+            return None
+        size = self.symbol_size()
+        delta = offset.x() / size.width(), offset.y() / size.height()
+        if self._constrain_group_delta(*delta) != delta:
+            return None
+        changes = {index: self._translate_object(index, delta, free_body=True) for index in self._group}
+        return changes, destinations
+
+    def carry_virtual_pin_positions(self, destinations):
+        """@brief Include virtual terminals in a valid whole-symbol translation.
+        @param destinations Nonempty map of physical terminal IDs to destination coordinates.
+        @return The destination map extended with any virtual terminals that can move with it.
+        """
+        pin_id, destination = next(iter(destinations.items()))
+        delta = QPointF(*destination) - self._symbol.pins[pin_id].pos()
+        extra = {pin_id: (pin.pos() + delta).toTuple() for pin_id, pin in self._symbol.pins.items()
+                 if self._symbol.editable_pin_lead(pin_id) is None}
+        moved = {**destinations, **extra}
+        return moved if self.pin_positions_available(moved) else destinations
+
+    def _preview_selection_drag(self, pin_positions):
+        changes = self._pending_group
+        if self._pending is not None and self._active >= 0:
+            changes = {self._active: self._pending}
+        artwork = {index: asdict(shape) for index, shape in changes.items()
+                   if index < len(self._artwork) and shape != self._artwork[index]}
+        body = changes.get(len(self._artwork))
+        body_rect = None
+        if body is not None and body != self._objects[len(self._artwork)]:
+            first, second = (self._scene_point(point) for point in body.points)
+            body_rect = QRectF(first, second).normalized()
+
+        offsets = {}
+        if self._pin_destination is not None:
+            _, endpoint, _ = self._symbol.editable_pin_lead(self._pin_id)
+            offsets[self._pin_id] = self._pin_destination - endpoint
+        elif pin_positions and self._pending_pins_delta:
+            delta = self._pending_pins_delta
+            offsets = dict.fromkeys(self._pin_group, delta)
+            if len(changes) == len(self._objects) and set(self._pin_group) == set(self.placed_pin_ids()):
+                offsets = {pin_id: QPointF(*point) - self._symbol.pins[pin_id].pos()
+                           for pin_id, point in self.carry_virtual_pin_positions(pin_positions).items()}
+        self._symbol.set_symbol_drawing_preview(artwork, body_rect=body_rect, pin_offsets=offsets)
+
+    def _commit_group_move_with_pins(self, offset):
+        if offset.isNull() or (move := self._group_move_with_pins(offset)) is None:
+            return
+        changes, destinations = move
+        if changes:
+            self.mixed_group_moved.emit(changes, destinations)
+        else:
+            self.pins_moved.emit(destinations)
 
     def _dragged_shape(self, point):
         if point == self._press:
@@ -878,8 +1033,8 @@ class SymbolDrawingView(ComponentSymbolView):
         if start == end or (self._tool != "line" and (start[0] == end[0] or start[1] == end[1])):
             return None
         if self._tool == "triangle":
-            return SymbolPrimitive("polygon", (start, (end[0], start[1]), ((start[0] + end[0]) / 2, end[1])))
-        return SymbolPrimitive(self._tool, (start, end), text="Text" if self._tool == "text" else "")
+            return _new_primitive("polygon", (start, (end[0], start[1]), ((start[0] + end[0]) / 2, end[1])))
+        return _new_primitive(self._tool, (start, end))
 
     def _append_vertex(self, point):
         vertex = self._normalized(point, snap=True)
@@ -896,7 +1051,7 @@ class SymbolDrawingView(ComponentSymbolView):
         """@brief Commit a multi-point path when it contains enough vertices."""
         if self._tool not in _PATH_TOOLS or len(self._path) < _PATH_MINIMUM[self._tool]:
             return False
-        shape = SymbolPrimitive(self._tool, tuple(self._path))
+        shape = _new_primitive(self._tool, tuple(self._path))
         self.cancel_gesture()
         self._auto_fit = False
         self.placed.emit(shape)
@@ -917,12 +1072,15 @@ class SymbolDrawingView(ComponentSymbolView):
             self.gesture_changed.emit()
             self.viewport().update()
             event.accept()
-        elif self._tool == "select" and (self._active >= 0 or self._group) and event.key() in _NUDGE_DIRECTIONS:
+        elif (self._tool == "select" and (self._active >= 0 or self._group or self._pin_group)
+              and event.key() in _NUDGE_DIRECTIONS):
             x, y = _NUDGE_DIRECTIONS[event.key()]
             size = self.symbol_size()
             x_step, y_step = self._grid_step() if self._snap else (1, 1)
             dx, dy = x * x_step / size.width(), y * y_step / size.height()
-            if self._group:
+            if self._pin_group:
+                self._commit_group_move_with_pins(QPointF(x * x_step, y * y_step))
+            elif self._group:
                 self.group_moved.emit(self._move_group(dx, dy))
             else:
                 self.moved.emit(self._active, self._translate_object(self._active, (dx, dy)))
@@ -965,7 +1123,8 @@ class SymbolDrawingView(ComponentSymbolView):
             return
         if self._tool == "select":
             target, action = self._selection_target(position, point)
-            if action == "move" and target in self._pin_group:
+            pin_target = target[0] if action == "caption" else target
+            if action in ("move", "caption") and pin_target in self._pin_group:
                 self.viewport().setCursor(Qt.CursorShape.SizeAllCursor)
             elif action == "inner":
                 self._pin_drag_mode = "inner"
@@ -1045,11 +1204,12 @@ class SymbolDrawingView(ComponentSymbolView):
         self._hover = point
         if self._tool == "pin":
             destination = self._pin_placement_point(point)
-            allowed = destination is not None and self._pin_position_available(destination)
-            self.viewport().setCursor(Qt.CursorShape.ArrowCursor if allowed else Qt.CursorShape.ForbiddenCursor)
+            self.viewport().setCursor(self._tool_cursor() if self._pin_placement_available(destination)
+                                      else Qt.CursorShape.ForbiddenCursor)
             self.viewport().update()
             event.accept()
             return
+        pin_positions = {}
         pin_action = self._pin_drag_action(point)
         if pin_action == "move":
             destination = self._dragged_pin_position(point)
@@ -1061,7 +1221,9 @@ class SymbolDrawingView(ComponentSymbolView):
             self.viewport().setCursor(self._pin_resize_cursor(self._pin_id))
         elif self._tool == "select" and self._pin_group and self._press is not None:
             self._pending_pins_delta = self._snapped(point - self._press)
-            self._pin_group_drop_valid = self._pin_group_destinations(self._pending_pins_delta) is not None
+            move = self._group_move_with_pins(self._pending_pins_delta)
+            self._pin_group_drop_valid = move is not None
+            self._pending_group, pin_positions = move if move is not None else ({}, {})
             cursor = Qt.CursorShape.SizeAllCursor if self._pin_group_drop_valid else Qt.CursorShape.ForbiddenCursor
             self.viewport().setCursor(cursor)
         elif self._press is not None and not self._pin_drag_mode:
@@ -1075,6 +1237,8 @@ class SymbolDrawingView(ComponentSymbolView):
                 self.viewport().setCursor(self._shape_handle_cursor(self._handle, point))
         elif self._tool == "select" and self._box_origin is None:
             self.viewport().setCursor(self._selection_cursor(position, point))
+        if self._tool == "select" and self._press is not None:
+            self._preview_selection_drag(pin_positions)
         if self._press is not None or self._path or self._box_origin is not None:
             self.viewport().update()
         event.accept()
@@ -1094,10 +1258,17 @@ class SymbolDrawingView(ComponentSymbolView):
             else:
                 self.viewport().setCursor(self._tool_cursor())
                 if right_click:
-                    target, action = self._pin_target(position, self.mapToScene(position))
-                    if action:
-                        pin_id = target[0] if action == "caption" else target
-                        self.pin_context_requested.emit(pin_id, event.globalPosition().toPoint())
+                    point = self.mapToScene(position)
+                    target, action = self._pin_target(position, point)
+                    pin_id = target[0] if action == "caption" else target
+                    screen_position = event.globalPosition().toPoint()
+                    if pin_id in self._pin_group or (not pin_id and self._group
+                                                    and self._hit_shape(point, body_interior=False) in self._group):
+                        self.selection_context_requested.emit(screen_position)
+                    elif pin_id and self._symbol.editable_pin_lead(pin_id) is not None:
+                        self.pin_context_requested.emit(pin_id, screen_position)
+                    else:
+                        self.canvas_context_requested.emit(screen_position, self._snapped(point))
             return
         if self._tool == "origin" and event.button() == Qt.MouseButton.LeftButton:
             position = event.position().toPoint()
@@ -1147,6 +1318,8 @@ class SymbolDrawingView(ComponentSymbolView):
         if self._press is None or event.button() != Qt.MouseButton.LeftButton:
             super().mouseReleaseEvent(event)
             return
+        if self._tool == "select":
+            self._symbol.set_symbol_drawing_preview()
         if self._pin_drag_mode:
             self._finish_pin_drag(point)
             position = event.position().toPoint()
@@ -1158,8 +1331,8 @@ class SymbolDrawingView(ComponentSymbolView):
             delta = self._snapped(point - self._press)
             self._press = self._pending_pins_delta = None
             self._pin_group_drop_valid = False
-            if not delta.isNull() and (destinations := self._pin_group_destinations(delta)):
-                self.pins_moved.emit(destinations)
+            self._pending_group = {}
+            self._commit_group_move_with_pins(delta)
             position = event.position().toPoint()
             self.viewport().setCursor(self._selection_cursor(position, self.mapToScene(position)))
             self.viewport().update()
@@ -1224,7 +1397,7 @@ class SymbolDrawingView(ComponentSymbolView):
         selection = QPen(QColor(colors["accent"]), 1.5, Qt.PenStyle.DashLine)
         selection.setCosmetic(True)
         painter.setPen(selection)
-        if self._pending is not None or shape.kind == "text":
+        if shape.kind == "text":
             self._draw_outline(painter, self._active, shape)
         if self._tool == "select":
             selection.setStyle(Qt.PenStyle.SolidLine)
@@ -1248,14 +1421,20 @@ class SymbolDrawingView(ComponentSymbolView):
     def _draw_pin_selection(self, painter, colors):
         geometry = self._symbol.editable_pin_lead(self._pin_id)
         if geometry is None:
+            self._draw_selected_pin_captions(painter, colors["accent"])
             return
         start, end, inward = geometry
         placement = None
         if self._tool == "pin" and self._hover is not None and self._pan is None:
             placement = self._pin_placement_point(self._hover)
+        if placement is None and not self._symbol.is_pin_placed(self._pin_id):
+            return
         destination = placement if placement is not None else self._pin_destination
         if destination is not None:
-            start += destination - end
+            if placement is not None:
+                start = destination + self.pin_placement_length(self._pin_id) * inward
+            else:
+                start += destination - end
             end = destination
         elif self._pin_pending is not None:
             start = end + self._pin_pending * inward
@@ -1265,22 +1444,43 @@ class SymbolDrawingView(ComponentSymbolView):
         if placement is not None:
             accent.setStyle(Qt.PenStyle.DashLine)
         painter.setPen(accent)
-        if destination is not None or self._pin_pending is not None:
+        if placement is not None or self._pin_pending is not None:
             painter.drawLine(start, end)
-        else:
-            accent.setWidth(1)
-            painter.setPen(accent)
-            for pin_id, _role, caption in self._symbol.editable_pin_caption_parts():
-                if pin_id == self._pin_id:
-                    bounds = caption.sceneBoundingRect()
-                    painter.drawLine(bounds.bottomLeft(), bounds.bottomRight())
-            accent.setWidth(2)
+        elif destination is None:
+            self._draw_selected_pin_captions(painter, colors["accent"])
             painter.setPen(accent)
         radius = 4 / self.transform().m11()
         painter.setBrush(QColor(colors["outside"]))
         painter.drawEllipse(end, radius, radius)
         if start != end:
             painter.drawRect(QRectF(start.x() - radius, start.y() - radius, 2 * radius, 2 * radius))
+
+    def _draw_selected_pin_captions(self, painter, color):
+        accent = QPen(QColor(color), 1)
+        accent.setCosmetic(True)
+        painter.setPen(accent)
+        for pin_id, _role, caption in self._symbol.editable_pin_caption_parts():
+            if pin_id == self._pin_id:
+                bounds = caption.sceneBoundingRect()
+                painter.drawLine(bounds.bottomLeft(), bounds.bottomRight())
+
+    def _draw_new_pin(self, painter, colors):
+        if self._hover is None or self._pan is not None:
+            return
+        end = self._pin_placement_point(self._hover)
+        if end is None:
+            return
+        allowed = self.new_pin_position_available(end)
+        pen = QPen(QColor(colors["accent" if allowed else "frame"]), 2, Qt.PenStyle.DashLine)
+        pen.setCosmetic(True)
+        painter.setPen(pen)
+        start = end + QPointF(self.pin_placement_length(""), 0)
+        painter.drawLine(start, end)
+        pen.setStyle(Qt.PenStyle.SolidLine)
+        painter.setPen(pen)
+        painter.setBrush(QColor(colors["outside"]))
+        radius = 4 / self.transform().m11()
+        painter.drawEllipse(end, radius, radius)
 
     def drawBackground(self, painter, rect):
         """@brief Draw the editing grid below the symbol, including outside the body bounds."""
@@ -1304,7 +1504,7 @@ class SymbolDrawingView(ComponentSymbolView):
         painter.setBrush(Qt.BrushStyle.NoBrush)
         for pin_id in self._pin_group:
             start, end, _ = self._symbol.editable_pin_lead(pin_id)
-            if preview:
+            if preview and not self._pin_group_drop_valid:
                 painter.setPen(ghost)
                 painter.drawLine(start + delta, end + delta)
             painter.setPen(grip)
@@ -1317,12 +1517,16 @@ class SymbolDrawingView(ComponentSymbolView):
         bounds = self._bounds()
         colors = canvas_colors()
         painter.save()
-        self._draw_center_guides(painter, bounds, colors)
-        self._draw_origin_datum(painter, bounds.center(), colors)
+        guide_center = None
+        if self._editor_preferences.center_guides.visible:
+            guide_center = bounds.center()
+            self._draw_center_guides(painter, bounds, colors)
+        self._draw_origin_datum(painter, guide_center, colors)
         if self.object_at(self._active) is not None:
             self._draw_selection(painter, colors)
         if self._group or self._box_origin is not None:
-            accent = QColor(colors["accent"])
+            blocked = self._pending_pins_delta and not self._pin_group_drop_valid
+            accent = QColor(colors["frame" if blocked else "accent"])
             dashed = QPen(accent, 1.5, Qt.PenStyle.DashLine)
             dashed.setCosmetic(True)
             painter.setPen(dashed)
@@ -1337,6 +1541,8 @@ class SymbolDrawingView(ComponentSymbolView):
             self._draw_pin_group(painter, colors)
         elif self._pin_id:
             self._draw_pin_selection(painter, colors)
+        elif self._tool == "pin":
+            self._draw_new_pin(painter, colors)
         if self._pending is not None and self._tool != "select":
             painter.setOpacity(0.8)
             paint_symbol_artwork(painter, bounds, (asdict(self._pending),), QColor(colors["accent"]))
@@ -1361,7 +1567,7 @@ class SymbolDrawingView(ComponentSymbolView):
         painter.drawLine(QLineF(bounds.left(), center.y(), bounds.right(), center.y()))
         painter.drawLine(QLineF(center.x(), bounds.top(), center.x(), bounds.bottom()))
 
-    def _draw_origin_datum(self, painter, center, colors):
+    def _draw_origin_datum(self, painter, guide_center, colors):
         painter.save()
         visible = self.mapToScene(self.viewport().rect()).boundingRect()
         x, y = self._origin.x(), self._origin.y()
@@ -1372,9 +1578,9 @@ class SymbolDrawingView(ComponentSymbolView):
         guides.setCosmetic(True)
         painter.setPen(guides)
         overlap = .5 / self.transform().m11()
-        if abs(y - center.y()) > overlap:
+        if guide_center is None or abs(y - guide_center.y()) > overlap:
             painter.drawLine(QLineF(visible.left(), y, visible.right(), y))
-        if abs(x - center.x()) > overlap:
+        if guide_center is None or abs(x - guide_center.x()) > overlap:
             painter.drawLine(QLineF(x, visible.top(), x, visible.bottom()))
         if self._tool == "origin" and self._hover is not None and self._pan is None:
             candidate = self._origin_candidate(self._hover)

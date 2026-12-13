@@ -961,3 +961,78 @@ Status: completed and verified. Requested by the user: understand the browser ap
 - Updated the sheet regression to check saved wire rerouting and the footprint editor regression to check the synchronized component catalog. Made the native popup contrast test wait for the exposed workspace and position the test pointer over the tooltip anchor.
 - The broad Windows run passed 983 tests and 24 subtests. The catalog check and four popup contrast checks passed on focused native reruns after the test updates. The broad run skipped 39 optional KiCad tests after the installed CLI stalled on board DRC. Four separate checks passed with KiCad 10.0.8, covering pin orientation, symbol rendering, footprint reimport, and PCB preview refresh.
 - Built and checked the Python wheel and verified that all 66 staged package files matched it. Python compilation, PowerShell syntax, and `git diff --cached --check` passed.
+
+## 2026-12-13 - Mixed artwork and pin selection in Symbol Drawing
+
+- The selection box and **Select All** select both artwork and placed terminals. Drag any selected object or pin to move the group on the shared grid. Escape cancels a move, and a drop at an occupied terminal position leaves the group in its original position.
+- Copy, Cut, Paste, Delete, and Duplicate operate on the selection. Paste duplicates artwork and repositions matching component terminals using a shared offset. A right-click on the selection opens the group commands.
+- Deleting a pin removes its graphical placement. **Place Pin** brings it back from the component's terminal list. Undo and Redo apply each group edit in one step. Saved pin placements retain the model and PCB pad mapping.
+- Verified a full grouped ESP32-S3 marquee moving its generated body, authored artwork, wire endpoints, and attached labels, with all 44 physical pin lead lengths accounted for.
+- Passed 189 Windows regression tests, followed by 58 focused tests after allowing artwork-only groups with a generated body to move freely. Verified the group context menu, movement, and Undo in the native editor. Python compilation and `git diff --check` passed.
+
+## 2026-12-13 - Hide the fixed Symbol Drawing center cross
+
+- **Edit Symbol Drawing** hides the fixed center guides by default, including in profiles saved before the visibility setting was added. The 0,0 drawing origin and its reference axes remain available.
+- **Edit → Global parameters → Symbol center guides** includes **Show on the symbol canvas**. The profile retains the guide's line style, thickness, and color for use when it is enabled.
+- Passed 88 Windows tests covering the old frame after moving the symbol, the 0,0 marker, guide visibility and style persistence, and the related drawing and selection gestures. Python compilation and `git diff --check` passed.
+
+## 2026-12-13 - Symbol drawing and pin placement defaults
+
+- New drawing geometry uses a `#A00000` stroke and width 1 in symbol drawing units, equivalent to 0.0625 mm. Drag tools preview the same stroke they save.
+- **Place Pin** fills inherited caption settings with Arial, black text, 5.76 pt names (0.08 in), and 14 pt numbers. The default lead length is 0.1969 in (5.00126 mm). The placement ghost, properties, and saved edit use the same length.
+- Per-pin settings and imported lead geometry take precedence over the placement defaults. A normal Select-mode move uses the terminal's current presentation.
+- Passed 130 Windows tests covering the requested stroke and pin properties, placement preview, existing pin styles, Undo, and a component save and reopen. Python compilation and `git diff --check` passed.
+
+## 2026-12-13 - New pin placement and canvas paste
+
+- **Place Pin** starts with **New Pin** selected, even when a terminal was highlighted. Click to add a terminal at the snapped position. Use the **Terminal** list in Place Pin mode to reposition an existing pin. The tool stays active for consecutive placements.
+- Right-click a pin and choose **Copy**. Right-click the drawing canvas and choose **Paste Pin** to add a separate pin at the snapped click location. Paste carries the name, lead length, direction, and explicit styling, and allocates a new pin number. Undo and Redo treat each placement or paste as one edit.
+- Added pins save with the component, accept schematic wires, and carry no automatic simulation or PCB pad mapping. Project-local KiCad edits preserve the SimuLab-only pins on return.
+- Passed 132 Windows editor and KiCad tests, followed by 43 focused Windows tests for pin placement, saved library variants, simulation exclusion, and PCB planning. Python compilation and `git diff --check` passed.
+
+## 2026-12-13 - Bulk properties in Symbol Drawing
+
+- Selecting multiple pins or drawing objects opens a shared Properties form. It shows fields supported by every member and displays **Mixed** for differing values. Length fields follow the editor's mm or mil setting.
+- Pin groups can update lead width, length and color, plus shared name and caption styling. Artwork groups can update shared stroke, fill, dimensions, and text properties. Mixed groups expose the fields their pins and artwork have in common.
+- A bulk edit saves to the symbol draft as one Undo step and keeps the selection active. Lead changes keep wiring endpoints fixed. Shared dimensions resize each shape from its own anchor. Pin positions and individual number labels remain editable through the selection and single-pin tools.
+- Verified native marquee selection, mixed values, unit switching, width reset, fixed wiring endpoints, common properties for mixed selections, shape resizing, and Undo/Redo. Passed 129 Windows tests. Python compilation and `git diff --check` passed.
+
+## 2026-12-13 - Drag virtual terminal captions in Symbol Drawing
+
+- In **Select** mode, drag **Debug (virtual)** or **Console (virtual)** to reposition its text. The caption moves independently of its virtual connection point and other labels.
+- The selected caption shows a **Reset caption position** action. Moves and resets are undoable, and **Apply Drawing** carries the caption positions into the component library draft.
+- Verified actual drags for both service labels, fixed endpoints, Undo/Redo, Reset, and saved-library reload. Passed 119 Windows tests. Python compilation and `git diff --check` passed.
+
+## 2026-12-13 - Live artwork moves in Symbol Drawing
+
+- While dragging a drawing object or group, the canvas renders the object at its preview position with its existing stroke, fill, text, and drawing order. Its original position clears during the drag. Valid terminal moves preview the terminal and its captions together.
+- The draft updates on mouse release. Escape restores the starting positions, and completed edits remain undoable.
+- Verified viewport rendering for single and grouped drags, including movement beyond the original symbol frame, and verified that pin graphics move before the draft changes. Passed 138 Windows tests. Python compilation and `git diff --check` passed.
+
+## 2026-12-13 - Save a component under its original library ID
+
+- The Component Editor opens an editable catalog component with its existing name and ID. After **Apply Drawing**, click **Save** to update that library entry. **Save As…** and **Save as Variant** can still create separate components.
+- Edits to eligible bundled symbols persist in the local component library under the original ID. Saving refreshes the library selectors and already placed symbols, and retains the existing model, terminal IDs, footprint assignment, and pad mapping.
+- Verified **Edit Drawing → Apply Drawing → Save** on the grouped ESP32-S3 in the native workspace, including the live placed symbol and all 44 pads after library reload. Passed 85 Windows tests. A separate check saved and reopened local overrides for all 100 eligible catalog entries. Python compilation and `git diff --check` passed.
+
+## 2026-12-13 - Save symbol drawings on close
+
+- **Close** and the window close control now save changes from **Edit Symbol Drawing**. The dialog commits focused property inputs and completes a valid open path before saving. Closing an unchanged drawing skips the library write.
+- Existing components save their drawing under the same local library ID. Other edits in the Component Editor remain in its draft. New component drawings return to the Component Editor draft for the first library **Save**.
+- A failed library write keeps the drawing open, shows the error, and allows retry. Verified the close controls, retry after failure, same-ID library reload, and live schematic refresh. Passed 146 Windows tests. Python compilation and `git diff --check` passed.
+
+## 2026-12-13 - Save while editing a symbol drawing
+
+- **Save** sits immediately before **Close**. It writes the current drawing to the library and keeps the editor and its Undo history open. **Close** and the window close control save edits made after the latest successful Save.
+- Existing components keep their library ID. Explicit **Save** can create a new component and asks for its name if needed. Repeated saves compare against the last successful save, including after Undo restores an earlier drawing.
+- Verified library reload while the drawing window was still open, repeat Save, Undo followed by Close, and adding more pins after the first Save of a new component. Passed 27 Windows component and catalog tests on the final rerun. Python compilation and `git diff --check` passed.
+
+## 2026-12-13 - Smooth pin digits at high zoom
+
+- Pin names and numbers in the symbol editor and schematic canvas render from scalable font outlines with antialiasing. The caption items retain their saved font settings, text, positions, and hit areas. PDF and print output use the native text renderer.
+- Verified that a customized pin number at 16× zoom renders with smooth edges and retains its display value, font, size, and pad mapping. Passed 159 Windows tests covering symbol editing, caption movement, and schematic output. Python compilation and `git diff --check` passed.
+
+## 2026-12-13 - Desktop symbol authoring release verification
+
+- Passed 306 Windows tests and 2 subtests covering the changed editors, library persistence, schematic output, runtime, PCB mapping, and installed KiCad round trips.
+- Built the Python wheel and verified all 27 changed source files against their packaged contents. Python compilation and the Git whitespace checks passed.

@@ -5,14 +5,15 @@ import json
 
 import pytest
 from PySide6.QtCore import QLocale, QPointF, Qt, QTimer
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QGraphicsView, QLineEdit,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QGraphicsView, QLineEdit,
                                QListWidget, QPushButton, QTabWidget, QTableWidget, QToolButton, QWidget)
 
 from simulab_desktop.components import ComponentLibrary, SYMBOL_UNITS_PER_MM, component_definition, make_component_design
 from simulab_desktop.components.design import PIN_CAPTION_OFFSET_LIMIT, PinAppearance
+from simulab_desktop.core.editing import connect
 from simulab_desktop.core.registry import create_registry
 from simulab_desktop.core.variants import GROUPED_N16R8_KIND
-from simulab_desktop.ui.canvas import ComponentItem
+from simulab_desktop.ui.canvas import CircuitScene, ComponentItem
 from simulab_desktop.ui.component_editor import ComponentEditor, ComponentEditorPanel
 from simulab_desktop.ui.editor_preferences import EditorPreferences
 
@@ -97,7 +98,7 @@ def test_replaces_component_body_with_a_resizable_custom_drawing(qtbot, tmp_path
             dialog.findChild(QToolButton, "removeSymbolShape").click()
             qtbot.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=moved)
             assert dialog.artwork == (triangle,)
-            dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Ok).click()
+            assert dialog.close()
         finally:
             if dialog.isVisible():
                 dialog.reject()
@@ -142,7 +143,7 @@ def test_body_resize_cancel_and_apply_round_trip_with_fixed_terminals(qtbot, tmp
             qtbot.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=finish)
             assert dialog.body_bounds == expected_bounds
             if accept:
-                dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Ok).click()
+                assert dialog.close()
         finally:
             if dialog.isVisible():
                 dialog.reject()
@@ -268,6 +269,43 @@ def test_pin_appearance_persists_with_original_terminal_and_pad_identity(qapp, t
         name = labels["Debug output"].mapRectToParent(labels["Debug output"].boundingRect())
         assert number.left() - inner.x() == pytest.approx(21)
         assert name.left() - number.right() == pytest.approx(17)
+
+
+def test_unplaced_pin_round_trips_and_preserves_existing_wire_anchor(qapp, tmp_path):
+    registry = create_registry()
+    template = registry.get(GROUPED_N16R8_KIND)
+    draft = make_component_design("unplaced-terminal", GROUPED_N16R8_KIND, template)
+    pin_id = "P1.4"
+    draft = replace(draft, pins=tuple(
+        replace(pin, appearance=PinAppearance(placed=False)) if pin.pin_id == pin_id else pin
+        for pin in draft.pins
+    ))
+    ComponentLibrary(tmp_path, registry).save(draft)
+
+    registry = create_registry()
+    reopened = ComponentLibrary(tmp_path, registry)
+    assert reopened.load() == []
+    assert reopened.designs[draft.kind] == draft
+    component = registry.create(draft.kind, 300, 100)
+    other = registry.create("led", 100, 120)
+    component["properties"]["showPinLabels"] = True
+    scene = CircuitScene(registry)
+    scene.set_project({**scene.project, "components": [component, other]})
+    symbol = scene.parts[component["id"]]
+    terminal = symbol.pins[pin_id]
+    anchor = terminal.scenePos()
+
+    assert not symbol.is_pin_placed(pin_id) and not terminal.isVisible()
+    assert not terminal.can_show_connection_cue() and pin_id not in symbol._leads
+    assert all(owner != pin_id for owner, _ in symbol.editable_pin_captions())
+    assert scene.attachment_at(anchor) is None
+    assert terminal.definition["padNumbers"] == ("4",)
+
+    target = {"componentId": other["id"], "pinId": "A"}
+    scene.set_project(connect(scene.project, terminal.endpoint, target, registry))
+    assert scene.pin_position(terminal.endpoint) == anchor
+    assert scene.project["wires"][0]["from"] == terminal.endpoint
+    assert len(scene.wires) == 1
 
 
 def test_pin_caption_gap_uses_visible_name_and_keeps_automatic_layout(qapp):

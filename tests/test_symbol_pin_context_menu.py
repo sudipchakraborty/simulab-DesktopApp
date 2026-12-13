@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 import pytest
-from PySide6.QtCore import QMimeData, QPoint, QTimer, Qt
+from PySide6.QtCore import QMimeData, QPoint, QPointF, QTimer, Qt
 from PySide6.QtWidgets import QApplication, QMenu, QPushButton, QToolButton
 
 from simulab_desktop.components import ComponentLibrary, component_definition, make_component_design
@@ -59,14 +59,14 @@ def _lead(dialog, pin_id):
     return dialog.view._symbol.editable_pin_lead(pin_id)
 
 
-def _context_menu(qtbot, dialog, point):
+def _context_menu(qtbot, dialog, point, *, name="symbolPinContextMenu"):
     view = dialog.view
     position = view.mapFromScene(point)
     assert view.viewport().rect().contains(position)
     qtbot.mouseClick(view.viewport(), Qt.MouseButton.RightButton, pos=position)
     qtbot.waitUntil(lambda: isinstance(QApplication.activePopupWidget(), QMenu))
     menu = QApplication.activePopupWidget()
-    assert menu.objectName() == "symbolPinContextMenu"
+    assert menu.objectName() == name
     return menu
 
 
@@ -92,10 +92,9 @@ def test_pin_caption_opens_context_menu_and_right_drag_pans(qtbot):
     assert dialog.pin_choice.currentData() == pin_id
     assert dialog.findChild(QToolButton, "symbolToolSelect").isChecked()
     assert {action.objectName() for action in menu.actions() if not action.isSeparator()} == {
-        "symbolPinCopy", "symbolPinPaste", "symbolPinFlipHorizontal", "symbolPinFlipVertical",
+        "symbolPinCopy", "symbolPinFlipHorizontal", "symbolPinFlipVertical",
         "symbolPinRotateClockwise", "symbolPinRotateCounterclockwise",
     }
-    assert not _menu_action(menu, "symbolPinPaste").isEnabled()
     qtbot.keyClick(menu, Qt.Key.Key_Escape)
     qtbot.waitUntil(lambda: QApplication.activePopupWidget() is None)
 
@@ -147,36 +146,89 @@ def test_context_transforms_rotate_or_flip_around_the_wiring_endpoint(qtbot, act
     assert _lead(dialog, pin_id) == transformed
 
 
-def test_copy_paste_applies_visual_style_and_length_without_replacing_pin_identity(qtbot):
-    model = create_registry().get(GROUPED_N16R8_KIND)
-    source, target = (_pin_id(model, pad) for pad in ("4", "40"))
-    source_style = PinAppearance(stroke="#4a9c27", width=2.5, label_size=11, number="SOURCE",
-                                 direction=(0, 1))
-    target_style = PinAppearance(number="OUT")
-    dialog, _ = _open_editor(qtbot, appearances={source: source_style, target: target_style}, lengths={source: 16})
-    target_before = _lead(dialog, target)
-    target_length = dialog.view.pin_length(target)
-    target_label = dialog.pin_labels[target]
+def _new_pin(view, original_ids):
+    new_ids = set(view.pin_ids()) - original_ids
+    assert len(new_ids) == 1
+    pin_id, = new_ids
+    assert pin_id.startswith("user-pin-")
+    return pin_id
 
-    _choose(qtbot, _context_menu(qtbot, dialog, _lead(dialog, source)[1]), "symbolPinCopy")
-    assert not dialog.undo.isEnabled()
-    _choose(qtbot, _context_menu(qtbot, dialog, target_before[1]), "symbolPinPaste")
 
-    assert dialog.pin_appearance[target] == replace(source_style, number="OUT")
-    assert dialog.pin_labels[target] == target_label
-    assert dialog.view.pin_endpoint(target) == target_before[1].toTuple()
-    assert dialog.view.pin_length(target) == 16
-    assert _lead(dialog, target)[2].toTuple() == (0, 1)
-    assert dialog.view._symbol.pins[target].endpoint["pinId"] == target
-    assert dialog.view._symbol.pins[target].definition["padNumber"] == "40"
+def test_place_pin_starts_a_new_pin_even_when_a_model_terminal_is_selected(qtbot):
+    dialog, definition = _open_editor(qtbot)
+    view = dialog.view
+    view.set_grid_spacing_mm(1.25)
+    existing = _pin_id(definition, "4")
+    initial_ids = set(view.pin_ids())
+    initial_placement = _lead(dialog, existing)
+    qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton,
+                     pos=view.mapFromScene(initial_placement[1]))
+    assert dialog.pin_choice.currentData() == existing
+
+    dialog.findChild(QToolButton, "symbolToolPin").click()
+    assert dialog.pin_choice.currentData() == ""
+    assert dialog.pin_choice.currentText() == "New Pin"
+    target = view.mapFromScene(QPointF(106, 164))
+    assert view.viewport().rect().contains(target)
+    qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=target)
+
+    added = _new_pin(view, initial_ids)
+    assert view.pin_endpoint(added) == pytest.approx((100, 160))
+    assert _lead(dialog, existing) == initial_placement
+    assert added in view.placed_pin_ids()
+    assert dialog.pin_choice.currentData() == ""
 
     dialog.undo.click()
-    assert dialog.pin_appearance[target] == target_style
-    assert dialog.view.pin_length(target) == target_length
-    assert _lead(dialog, target) == target_before
+    assert set(view.pin_ids()) == initial_ids
+    assert _lead(dialog, existing) == initial_placement
 
 
-def test_pin_context_orientation_survives_apply_drawing_and_save_to_library(qtbot, tmp_path):
+def test_copy_pin_pastes_a_new_pin_at_the_canvas_context_location(qtbot):
+    model = create_registry().get(GROUPED_N16R8_KIND)
+    source = _pin_id(model, "4")
+    source_style = PinAppearance(stroke="#4a9c27", width=2.5, label_size=11, number="SOURCE",
+                                 direction=(0, 1))
+    dialog, _ = _open_editor(qtbot, appearances={source: source_style}, lengths={source: 16})
+    view = dialog.view
+    view.set_grid_spacing_mm(1.25)
+    initial_ids = set(view.pin_ids())
+    source_geometry = _lead(dialog, source)
+    source_label = dialog.pin_labels[source]
+
+    _choose(qtbot, _context_menu(qtbot, dialog, source_geometry[1]), "symbolPinCopy")
+    assert not dialog.undo.isEnabled()
+    menu = _context_menu(qtbot, dialog, QPointF(146, 203), name="symbolCanvasContextMenu")
+    assert _menu_action(menu, "symbolPinPaste").text() == "Paste Pin"
+    _choose(qtbot, menu, "symbolPinPaste")
+
+    added = _new_pin(view, initial_ids)
+    pasted = dialog.pin_appearance[added]
+    assert pasted.stroke == source_style.stroke
+    assert pasted.width == source_style.width
+    assert pasted.label_size == source_style.label_size
+    assert dialog.pin_labels[added] == source_label
+    assert view.pin_endpoint(added) == pytest.approx((140, 200))
+    assert view.pin_length(added) == pytest.approx(16)
+    assert _lead(dialog, added)[2].toTuple() == (0, 1)
+    assert _lead(dialog, source) == source_geometry
+    assert dialog.pin_appearance[source] == source_style
+    assert view._symbol.pins[source].definition["padNumber"] == "4"
+    added_definition = view._symbol.pins[added].definition
+    assert added_definition["schematicOnly"] is True
+    assert "padNumber" not in added_definition
+    caption = next(item.text() for pin_id, role, item in view._symbol.editable_pin_caption_parts()
+                   if pin_id == added and role == "number")
+    assert caption == added_definition["symbolPinNumber"] == "45"
+    assert dialog.pin_choice.currentData() == added
+
+    dialog.undo.click()
+    assert set(view.pin_ids()) == initial_ids
+    assert _lead(dialog, source) == source_geometry
+    dialog.redo.click()
+    assert view.pin_endpoint(added) == pytest.approx((140, 200))
+
+
+def test_added_and_rotated_pins_save_with_the_component_on_drawing_close(qtbot, tmp_path):
     registry = create_registry()
     model = registry.get(GROUPED_N16R8_KIND)
     pin_id = _pin_id(model, "40")
@@ -185,33 +237,47 @@ def test_pin_context_orientation_survives_apply_drawing_and_save_to_library(qtbo
     qtbot.addWidget(panel)
     panel.show()
     transformed = []
+    added_ids = []
 
-    def rotate_and_apply():
+    def edit_and_close():
         dialog = panel.findChild(SymbolDrawingDialog)
         try:
             qtbot.waitExposed(dialog)
             outer = _lead(dialog, pin_id)[1]
             _choose(qtbot, _context_menu(qtbot, dialog, outer), "symbolPinRotateCounterclockwise")
             transformed.append(_lead(dialog, pin_id))
-            dialog.accept()
+            view = dialog.view
+            initial_ids = set(view.pin_ids())
+            view.set_grid_spacing_mm(1.25)
+            dialog.findChild(QToolButton, "symbolToolPin").click()
+            position = view.mapFromScene(QPointF(106, 164))
+            assert view.viewport().rect().contains(position)
+            qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=position)
+            added_ids.append(_new_pin(view, initial_ids))
+            assert dialog.close()
         finally:
             if dialog.isVisible():
-                dialog.reject()
+                dialog.done(dialog.DialogCode.Rejected)
 
-    QTimer.singleShot(0, rotate_and_apply)
+    QTimer.singleShot(0, edit_and_close)
     panel.findChild(QPushButton, "editComponentDrawing").click()
     assert transformed and transformed[0][2].toTuple() == (0, 1)
-    panel.name.setText("Rotated pin controller")
-    panel.kind.setText("rotated-pin-controller")
-    panel.save_button.click()
-
+    added, = added_ids
+    authored_row = panel.pin_table.rowCount() - 1
+    panel.pin_table.setCurrentCell(authored_row, 1)
+    assert panel.pin_table.item(authored_row, 0).text() == "45"
+    assert panel.pin_table.item(authored_row, 2).text() == "Drawn"
+    assert not panel.pin_position.isEnabled()
     reopened_registry = create_registry()
     reopened = ComponentLibrary(tmp_path, reopened_registry)
     assert reopened.load() == []
-    saved = reopened.designs["rotated-pin-controller"]
+    saved = reopened.designs[GROUPED_N16R8_KIND]
     assert next(pin.appearance.direction for pin in saved.pins if pin.pin_id == pin_id) == (0, 1)
+    assert any(pin.pin_id == added for pin in saved.pins)
     definition = reopened_registry.get(saved.kind)
+    assert next(pin for pin in definition["pins"] if pin["id"] == added)["schematicOnly"] is True
     placed = ComponentItem(reopened_registry.create(saved.kind), definition, None)
     assert placed.editable_pin_lead(pin_id) == transformed[0]
+    assert placed.editable_pin_lead(added)[1].toTuple() == pytest.approx((100, 160))
     original_pads = {pin["id"]: pin["padNumber"] for pin in model["pins"] if "padNumber" in pin}
     assert {pin["id"]: pin["padNumber"] for pin in definition["pins"] if "padNumber" in pin} == original_pads

@@ -86,14 +86,15 @@ def _encoded_number(numbers):
 
 def _pins(design, definition, width, height):
     rows = Counter()
-    counts = Counter(pin.side for pin in design.pins)
+    pins = [pin for pin in design.pins if not pin.schematic_only]
+    counts = Counter(pin.side for pin in pins)
     electrical = {pin["id"]: pin["electricalType"] for pin in definition["pins"]}
     freeform = design.shape == "none" and not design.body_pin_layout
     body = None
     if design.body_bounds is not None and not freeform:
         left, top, right, bottom = design.body_bounds
         body = (left * width, top * height, right * width, bottom * height)
-    for pin in design.pins:
+    for pin in pins:
         side = pin.side
         dx, dy, angle = _DIRECTIONS[side]
         if pin.kicad and pin.kicad.point is not None:
@@ -104,7 +105,8 @@ def _pins(design, definition, width, height):
                 side, rows[side], counts[side], width, height,
                 evenly_spaced=freeform or bool(design.height), edge_position=pin.edge_position,
             )
-            inner = symbol_pin_body_start(point, (dx, dy), body) if body is not None else point
+            inner = (symbol_pin_body_start(point, (dx, dy), body, lead_length=design.lead_length)
+                     if body is not None else point)
         rows[side] += 1
         connection = point[0] + design.lead_length * dx, point[1] + design.lead_length * dy
         if pin.lead_length is not None:
@@ -120,8 +122,9 @@ def _pins(design, definition, width, height):
         pin_type = pin_type if pin_type in _PIN_TYPES else _PIN_TYPE_ALIAS.get(pin_type, "passive")
         number = _encoded_number(symbol_pin_numbers(pin))
         location = _xy(_local_point(connection, width, height))
+        hidden = "hide " if pin.appearance is not None and pin.appearance.placed is False else ""
         yield (f"(pin {pin_type} line (at {location} {angle}) (length {_dimension(max(0, length))}) "
-               f"(name {_quoted(pin.label)} (effects (font (size 1.0 1.0)))) "
+               f"{hidden}(name {_quoted(pin.label)} (effects (font (size 1.0 1.0)))) "
                f"(number {_quoted(number)} (effects (font (size 0.9 0.9)))))")
 
 
@@ -132,7 +135,7 @@ def encode_kicad_symbol(design, definition: dict, name: str) -> str:
     @param name Assigned symbol name within this staged library.
     @return KiCad symbol-library text containing one editable entry.
     """
-    counts = Counter(pin.side for pin in design.pins)
+    counts = Counter(pin.side for pin in design.pins if not pin.schematic_only)
     width, height = design.width, symbol_body_height(design.height, max(counts["left"], counts["right"]))
     outline = design.outline_color or DEFAULT_SYMBOL_OUTLINE
     artwork = list(design.artwork)

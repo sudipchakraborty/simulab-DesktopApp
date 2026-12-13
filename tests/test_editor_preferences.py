@@ -11,18 +11,21 @@ def test_center_guide_profile_round_trips_and_recovers_invalid_fields():
     from simulab_desktop.ui.center_guides import CENTER_GUIDE_SETTING, CenterGuideSettings
 
     default = CenterGuideSettings()
+    assert not default.visible
     assert CenterGuideSettings.from_profile({}) == default
     assert CenterGuideSettings.from_profile({CENTER_GUIDE_SETTING: "invalid"}) == default
-    custom = CenterGuideSettings.from_profile({CENTER_GUIDE_SETTING: {
+    legacy = CenterGuideSettings.from_profile({CENTER_GUIDE_SETTING: {
         "style": "dotted", "width": 3.5, "color": "#A4BC23",
     }})
-    assert custom == CenterGuideSettings("dotted", 3.5, "#a4bc23")
+    assert legacy == CenterGuideSettings("dotted", 3.5, "#a4bc23", visible=False)
+    custom = CenterGuideSettings("dotted", 3.5, "#a4bc23", visible=True)
     persisted = json.loads(json.dumps({CENTER_GUIDE_SETTING: custom.to_profile()}))
+    assert persisted[CENTER_GUIDE_SETTING]["visible"] is True
     assert CenterGuideSettings.from_profile(persisted) == custom
 
     for width in (0, 9, True, "3", float("nan"), float("inf")):
         settings = CenterGuideSettings.from_profile({CENTER_GUIDE_SETTING: {
-            "style": "dashed", "width": width, "color": "#ff001122",
+            "style": "dashed", "width": width, "color": "#ff001122", "visible": "true",
         }})
         assert settings == CenterGuideSettings("dashed", default.width, default.color)
     assert CenterGuideSettings.from_profile({CENTER_GUIDE_SETTING: {"style": []}}) == default
@@ -53,7 +56,7 @@ def test_center_guide_change_notifies_live_editors_independently_of_cursor_and_g
     from simulab_desktop.ui.editor_preferences import EditorPreferences
 
     preferences = EditorPreferences()
-    changed = CenterGuideSettings("dotted", 4, "#aa2233")
+    changed = CenterGuideSettings("dotted", 4, "#aa2233", visible=True)
     previous_grid = preferences.schematic_grid
     with qtbot.waitSignal(preferences.center_guides_changed) as event:
         preferences.set_center_guides(changed)

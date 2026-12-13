@@ -61,21 +61,24 @@ def symbol_pin_origin(
     return 0 if side == "left" else width, y
 
 
-def symbol_pin_body_start(point: Point, outward: Point, bounds: tuple[float, float, float, float]) -> Point:
-    """@brief Connect an edge-mounted lead to the symbol's inset body.
+def symbol_pin_body_start(point: Point, outward: Point, bounds: tuple[float, float, float, float], *,
+                          lead_length: float = 0.0) -> Point:
+    """@brief Connect an edge-mounted lead to a body edge it can reach.
     @param point Natural terminal position along the drawing frame.
     @param outward Direction along the lead towards its wiring endpoint.
     @param bounds Body edges in local scene units, ordered left, top, right, bottom.
+    @param lead_length Distance from the natural terminal position to its wiring endpoint.
     @return Lead start on the body when the terminal lines up with its edge.
     """
     x, y = point
     dx, dy = outward
     left, top, right, bottom = bounds
+    edge = point
     if dx and top <= y <= bottom:
-        return (left if dx < 0 else right), y
-    if dy and left <= x <= right:
-        return x, (top if dy < 0 else bottom)
-    return point
+        edge = (left if dx < 0 else right), y
+    elif dy and left <= x <= right:
+        edge = x, (top if dy < 0 else bottom)
+    return edge if (edge[0] - x) * dx + (edge[1] - y) * dy <= lead_length else point
 
 
 def lead_length(component: dict, definition: dict) -> float:

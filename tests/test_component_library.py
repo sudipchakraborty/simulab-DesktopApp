@@ -7,6 +7,7 @@ import pytest
 from simulab_desktop.core.documents import new_workspace, parse_document, serialize_document
 from simulab_desktop.core.editing import connect
 from simulab_desktop.core.registry import create_registry
+from simulab_desktop.core.variants import GROUPED_N16R8_KIND
 
 
 def test_saved_design_wires_by_model_pin_and_reopens_with_custom_identity(tmp_path):
@@ -77,6 +78,85 @@ def test_editing_definition_preserves_placed_values_and_rejects_a_model_change(t
     fresh = ComponentLibrary(tmp_path, create_registry())
     assert not fresh.load()
     assert fresh.designs[original.kind] == edited
+
+
+@pytest.mark.parametrize(("kind", "model", "engine", "pin_id"), [
+    (GROUPED_N16R8_KIND, GROUPED_N16R8_KIND, "yd-esp32-s3", "P1.1"),
+    ("led", "led", "led", "A"),
+    ("led-red", "led", "led", "A"),
+])
+def test_stock_symbol_updates_reopen_under_existing_id_and_preserve_wires_and_footprint(
+    tmp_path, kind, model, engine, pin_id,
+):
+    from simulab_desktop.components import ComponentLibrary, PinDesign, SymbolPrimitive, make_component_design
+    from simulab_desktop.pcb.project import pcb_parts
+
+    registry = create_registry()
+    library = ComponentLibrary(tmp_path, registry)
+    before = registry.get(kind)
+    workspace = new_workspace(registry)
+    part, peer = registry.create(kind), registry.create("uno")
+    workspace["circuit"]["components"] = [part, peer]
+    workspace["circuit"] = connect(workspace["circuit"], {"componentId": part["id"], "pinId": pin_id},
+                                   {"componentId": peer["id"], "pinId": "D13"}, registry)
+    pcb_before = pcb_parts(workspace["circuit"], registry)[0]
+    runtime_before = registry.engine_project(workspace["circuit"])
+
+    draft = make_component_design(kind, model, before)
+    geometry = SymbolPrimitive("line", ((.15, .15), (.3, .25)), stroke="#8a0e28")
+    extra_pin = PinDesign("note-77", "Note", "left", drawn_position=(-1, 1),
+                          schematic_only=True, schematic_number="77")
+    changed = replace(draft, artwork=(*draft.artwork, geometry), pins=(*draft.pins, extra_pin))
+    with pytest.raises(ValueError, match="already registered"):
+        library.save(changed)
+    library.save(changed, update_stock=True)
+
+    reopened = create_registry()
+    fresh = ComponentLibrary(tmp_path, reopened)
+    assert not fresh.load()
+    assert fresh.designs[kind] == changed
+    assert reopened.stock_definitions[kind] == before
+    updated = reopened.get(kind)
+    assert updated["name"] == before["name"]
+    assert updated["defaultProperties"] == before["defaultProperties"]
+    assert updated.get("engineKind") == before.get("engineKind")
+    assert updated["symbol"]["artwork"][-1]["stroke"] == geometry.stroke
+    assert updated["pins"][-1]["schematicOnly"] is True
+    assert len(list(tmp_path.glob("*.simulab-component.json"))) == 1
+
+    circuit = parse_document(serialize_document(workspace, registry), reopened)["circuit"]
+    assert circuit["components"][0]["kind"] == kind and circuit["wires"] == workspace["circuit"]["wires"]
+    runtime = reopened.engine_project(circuit)
+    assert runtime["components"][0]["kind"] == engine
+    assert runtime["wires"] == runtime_before["wires"]
+    pcb_after = pcb_parts(circuit, reopened)[0]
+    for key in ("kind", "pins", "suggested", "catalog_binding"):
+        assert pcb_after[key] == pcb_before[key]
+
+    # Later saves of the library entry preserve ownership without another opt-in.
+    final = replace(changed, body_color="#e4e6e8")
+    fresh.save(final)
+    latest = ComponentLibrary(tmp_path, create_registry())
+    assert not latest.load()
+    assert latest.designs[kind] == final
+
+
+def test_stock_override_rejects_plugin_ids_and_electrical_changes_before_writing(tmp_path):
+    from simulab_desktop.components import ComponentLibrary, make_component_design
+    from simulab_desktop.components.design import KiCadPinPresentation
+
+    registry = create_registry()
+    registry.register("plugin-led", registry.get("led"))
+    library = ComponentLibrary(tmp_path, registry)
+    led = make_component_design("led", "led", library.models["led"])
+    with pytest.raises(ValueError, match="bundled editable"):
+        library.save(replace(led, kind="plugin-led"), update_stock=True)
+    with pytest.raises(ValueError, match="electrical model"):
+        library.save(replace(led, model="resistor"), update_stock=True)
+    changed_pad = KiCadPinPresentation(("900",), "passive", None, None, True, True)
+    with pytest.raises(ValueError, match="PCB pad mappings"):
+        library.save(replace(led, pins=(replace(led.pins[0], kicad=changed_pad), led.pins[1])), update_stock=True)
+    assert not list(tmp_path.glob("*.simulab-component.json"))
 
 
 def test_incompatible_design_leaves_builtin_and_plugin_definitions_intact(tmp_path):

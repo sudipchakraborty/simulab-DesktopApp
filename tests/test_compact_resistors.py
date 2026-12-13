@@ -3,7 +3,7 @@
 import pytest
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter
-from PySide6.QtWidgets import QComboBox, QLineEdit, QPushButton
+from PySide6.QtWidgets import QComboBox, QLineEdit
 
 from simulab_desktop.components import ComponentLibrary
 from simulab_desktop.core.registry import create_registry
@@ -71,7 +71,7 @@ def test_stock_resistor_variant_saves_editable_zigzag_with_model_pins(qtbot, tmp
     assert [pin.edge_position for pin in design.pins] == [50, 50]
 
     panel.findChild(QLineEdit, "componentDesignName").setText("My compact resistor")
-    panel.findChild(QPushButton, "saveComponentDesign").click()
+    panel.save_variant_button.click()
     reopened = create_registry()
     assert not ComponentLibrary(tmp_path, reopened).load()
     definition = reopened.get("my-compact-resistor")

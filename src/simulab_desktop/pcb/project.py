@@ -255,12 +255,16 @@ def load_pcb_project(path: str | Path) -> PcbProject:
     return load_pcb_project_snapshot(path)[0]
 
 
-def _wires_without_virtual_ports(circuit: dict, definitions: dict) -> list[dict]:
+def _physical_pin(pin: dict) -> bool:
+    return pin.get("schematicOnly") is not True and not str(pin["electricalType"]).startswith("virtual-")
+
+
+def _physical_wires(circuit: dict, definitions: dict) -> list[dict]:
     bench = {part["id"] for part in circuit["components"] if part["kind"] in BENCH_KINDS}
-    virtual = {(identity, pin["id"]) for identity, definition in definitions.items()
-               for pin in definition["pins"] if identity in bench or str(pin["electricalType"]).startswith("virtual-")}
+    nonphysical = {(identity, pin["id"]) for identity, definition in definitions.items()
+                   for pin in definition["pins"] if identity in bench or not _physical_pin(pin)}
     return [wire for wire in circuit["wires"]
-            if endpoint_key(wire["from"]) not in virtual and endpoint_key(wire["to"]) not in virtual]
+            if endpoint_key(wire["from"]) not in nonphysical and endpoint_key(wire["to"]) not in nonphysical]
 
 
 def _can_assign_footprint(model: str, definition: dict) -> bool:
@@ -279,7 +283,7 @@ def footprint_component_catalog(definitions: dict[str, dict]) -> dict[str, dict]
         properties = definition["defaultProperties"]
         template_kind = definition.get("footprintCatalogKind")
         eligible = _can_assign_footprint(model, definition)
-        pins = [pin for pin in definition["pins"] if eligible and not str(pin["electricalType"]).startswith("virtual-")]
+        pins = [pin for pin in definition["pins"] if eligible and _physical_pin(pin)]
         if eligible and not (pins or definition.get("schematicOnly")):
             eligible = catalog_footprint_for(kind, model, properties, (), template_kind=template_kind) is not None
         row = {"name": definition["name"], "category": catalog_category(definition["category"]), "pins": pins,
@@ -305,7 +309,7 @@ def _part_rows(circuit: dict, definitions: dict, physical_wires: list[dict],
             continue
         pins = [{"id": pin["id"], "label": pin.get("displayLabel", pin["label"]),
                  "used": (identity, pin["id"]) in used_pins} for pin in definition["pins"]
-                if not str(pin["electricalType"]).startswith("virtual-")]
+                if _physical_pin(pin)]
         properties = part["properties"]
         strip = model == "ws2812" and properties.get("count", 1) != 1
         template_kind = definition.get("footprintCatalogKind")
@@ -361,7 +365,7 @@ def pcb_parts(circuit: dict, registry: ComponentRegistry, *,
     @return Part rows with named pins and supported package suggestions, when available.
     """
     definitions = {part["id"]: registry.get(part["kind"]) for part in circuit["components"]}
-    return _part_rows(circuit, definitions, _wires_without_virtual_ports(circuit, definitions), default_bindings or {})
+    return _part_rows(circuit, definitions, _physical_wires(circuit, definitions), default_bindings or {})
 
 
 def catalog_assignment_candidates(parts: list[dict], bindings: Mapping[str, FootprintBinding]) -> list[dict]:
@@ -459,7 +463,7 @@ def build_board_plan(circuit: dict, registry: ComponentRegistry, pcb_project: Pc
     circuit = parse_project(json.dumps(circuit, allow_nan=False), registry)
     definitions = {part["id"]: registry.get(part["kind"]) for part in circuit["components"]}
     references = {part["id"]: part["properties"].get("designator") for part in circuit["components"]}
-    physical_wires = _wires_without_virtual_ports(circuit, definitions)
+    physical_wires = _physical_wires(circuit, definitions)
     rows = _part_rows(circuit, definitions, physical_wires, default_bindings or {})
     logical_only = {part["id"] for part in circuit["components"]
                     if part["kind"] not in BENCH_KINDS
@@ -533,7 +537,7 @@ def build_board_plan(circuit: dict, registry: ComponentRegistry, pcb_project: Pc
     _derive_board_nets(nets, parts, mappings, wired, imported_stacks, supplemental, retained_components)
     warnings.extend(power_warnings)
     if len(physical_wires) != len(circuit["wires"]):
-        warnings.append("Virtual simulator wires were left out of the PCB connections.")
+        warnings.append("Wires to virtual or schematic-only pins were left out of the PCB connections.")
     wired_ids = {wire[end]["componentId"] for wire in physical_wires for end in ("from", "to")}
     bench_wired_ids = {wire[end]["componentId"] for wire in circuit["wires"] for end in ("from", "to")}
     for part in circuit["components"]:

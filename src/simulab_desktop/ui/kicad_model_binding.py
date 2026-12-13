@@ -16,7 +16,8 @@ class KiCadModelBindingDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Assign a Simulation Model")
         self.setObjectName("kicadModelBindingDialog")
-        self._pins, self._models = pins, models
+        self._pins = [pin for pin in pins if not pin.schematic_only]
+        self._models = models
         self._fields = {}
         layout = QVBoxLayout(self)
         note = QLabel("Choose the model that implements this part. Match every KiCad terminal to its electrical pin.")
@@ -26,7 +27,7 @@ class KiCadModelBindingDialog(QDialog):
         self.selector.setObjectName("kicadSimulationModel")
         self.selector.addItem("Choose a model", "")
         for kind, definition in sorted(models.items(), key=lambda item: item[1]["name"].casefold()):
-            if len(definition["pins"]) == len(pins):
+            if len(definition["pins"]) == len(self._pins):
                 self.selector.addItem(definition["name"], kind)
         layout.addWidget(self.selector)
         scrolling = QScrollArea()

@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 import math
@@ -38,6 +38,7 @@ from .component_symbols import LATCHING_SWITCHES, paint_schematic, schematic_lay
 from .editor_preferences import editor_preferences
 from .native_part_symbols import keypad_key_at, paint_native_symbol
 from .net_flag_controls import NetFlagNameEditor, NetFlagResizeHandle
+from .pin_caption_item import PinCaptionItem
 from .led_symbol_artwork import (LED_HALO_SCALE, LED_LENS_DEFAULT, LED_LENS_RADIUS, LED_LENS_WIDTH,
                                  LED_OFF_FILL, LED_OFF_STROKE, paint_addressable_pixels)
 from .port_symbols import (POWER_PORT_HEIGHT, net_flag_font, net_flag_resize_point, net_flag_text_rect,
@@ -69,7 +70,7 @@ def _pin_caption_parts(definition: dict) -> list[tuple[str, str, float]]:
     name = _pin_caption(definition) if style.get("show_name", definition.get("showPinName", True)) else ""
     number = ""
     if style.get("show_number", "number" in style or definition.get("showPinNumber", False)):
-        pads = definition.get("padNumbers", (definition.get("padNumber", definition["id"]),))
+        pads = definition.get("padNumbers", (definition.get("symbolPinNumber", definition.get("padNumber", definition["id"])),))
         number = style.get("number", ", ".join(pads))
     name_size = style.get("label_size", PIN_TEXT_DEFAULT_SIZE)
     number_size = style.get("number_size", PIN_TEXT_DEFAULT_SIZE)
@@ -155,10 +156,11 @@ class PinItem(QGraphicsEllipseItem):
             self.setAcceptHoverEvents(True)
         self._last_level = None
         caption = _pin_caption(definition)
-        number = ", ".join(definition.get("padNumbers", (definition["id"],)))
+        number = ", ".join(definition.get("padNumbers", (definition.get("symbolPinNumber", definition["id"]),)))
         if "displayLabel" in definition and caption != number:
             caption = f"{caption} ({number})"
-        self._tooltip = f"{component['label']} · {caption}\n{definition.get('electricalType', 'passive')}\nClick or drag to another pin or wire. Escape cancels."
+        pin_type = "Schematic-only pin" if definition.get("schematicOnly") is True else definition.get("electricalType", "passive")
+        self._tooltip = f"{component['label']} · {caption}\n{pin_type}\nClick or drag to another pin or wire. Escape cancels."
         self.setToolTip(self._tooltip)
         self.set_no_connect(definition["id"] in component.get(NO_CONNECT_PINS, ()))
 
@@ -206,7 +208,7 @@ class PinItem(QGraphicsEllipseItem):
 
     def can_show_connection_cue(self) -> bool:
         """@return Whether the terminal can show a temporary wire targeting cue."""
-        return self._wire_ends == 0 or (self._junction and self._wire_ends < 3)
+        return self.isVisible() and (self._wire_ends == 0 or (self._junction and self._wire_ends < 3))
 
     def set_connection_cue(self, visible: bool) -> None:
         """@brief Change the targeting artwork without changing the terminal's hit area.
@@ -405,6 +407,12 @@ class ComponentItem(QGraphicsItem):
         self._freeform_pin_layout = self._bodyless and not style.get("bodyPinLayout")
         artwork = style.get("artwork", ())
         self._artwork = artwork if isinstance(artwork, (list, tuple)) else ()
+        self._preview_artwork: tuple[Mapping, ...] | None = None
+        self._preview_body: QRectF | None = None
+        self._preview_bounds = QRectF()
+        self._preview_cache_mode: QGraphicsItem.CacheMode | None = None
+        self._preview_pin_offsets: dict[str, QPointF] = {}
+        self._preview_pin_transforms: dict[QGraphicsItem, QTransform] = {}
         authored_height = style.get("height")
         self._explicit_height = type(authored_height) is int and SYMBOL_DIMENSION_MIN <= authored_height <= SYMBOL_DIMENSION_MAX
         self._lead_color = _style_color(style, "leadColor")
@@ -415,7 +423,8 @@ class ComponentItem(QGraphicsItem):
         self._lead_width = _style_width(style, "leadWidth", 1.8)
         if self._symbol:
             self.width = self._symbol["width"]
-            row_count = max(sum(pin["side"] == side for pin in pins) for side in ("left", "right"))
+            row_count = max(sum(pin["side"] == side and pin.get("schematicOnly") is not True for pin in pins)
+                            for side in ("left", "right"))
             self.height = symbol_body_height(authored_height if self._explicit_height else 0, row_count)
             self._body_color = _style_color(style, "bodyColor") or self._body_color
             if self._body_color.lightnessF() > 0.58:
@@ -442,12 +451,15 @@ class ComponentItem(QGraphicsItem):
                 self._body_rect.adjust(10, 0, -10, 0)
         self._inset_body = self._body_rect != QRectF(0, 0, self.width, self.height)
         frame = QRectF(0, 0, self.width, self.height)
-        self._artwork_bounds = symbol_artwork_extent(frame, self._artwork)
+        self._drawing_bounds = symbol_artwork_extent(frame, self._artwork)
+        if not self._bodyless and not self.port_kind:
+            margin = self._outline_width / 2
+            self._drawing_bounds = self._drawing_bounds.united(self._body_rect.adjusted(-margin, -margin, margin, margin))
         if scene is not None:
             self.setFlags(QGraphicsItem.GraphicsItemFlag.ItemIsMovable | QGraphicsItem.GraphicsItemFlag.ItemIsSelectable
                           | QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges)
-        # Render outlying artwork directly to avoid a pixmap covering the intervening empty area.
-        if self._artwork_bounds.isEmpty() or frame.adjusted(-8, -8, 8, 8).contains(self._artwork_bounds):
+        # Render outlying geometry directly to avoid a pixmap covering the intervening empty area.
+        if self._drawing_bounds.isEmpty() or frame.adjusted(-8, -8, 8, 8).contains(self._drawing_bounds):
             self.setCacheMode(QGraphicsItem.CacheMode.DeviceCoordinateCache)
         # Retain the compact flag pivot so resizing rotated flags leaves their wire anchors in place.
         pivot_width = NET_FLAG_MIN_WIDTH if self._is_net_flag else self.width
@@ -493,8 +505,9 @@ class ComponentItem(QGraphicsItem):
         if not self.captions:
             return
         bounds = self.boundingRect()
-        for pin in self.pins.values():
-            bounds = bounds.united(pin.mapRectToParent(pin.boundingRect()))
+        for pin_id, pin in self.pins.items():
+            if self.is_pin_placed(pin_id):
+                bounds = bounds.united(pin.mapRectToParent(pin.boundingRect()))
         frame = self.mapRectToScene(bounds)
         legend, value = component_captions(self.component, self.definition)
         properties = self.component["properties"]
@@ -535,16 +548,15 @@ class ComponentItem(QGraphicsItem):
 
     def editable_pin_captions(self) -> Iterable[tuple[str, QGraphicsSimpleTextItem]]:
         """@brief Expose the live geometry used to display editable terminal captions.
-        @return Visible caption items paired with their electrical pin IDs.
+        @return Visible caption items paired with their physical or virtual terminal IDs.
         """
         for label, pin_id in self._pin_labels.items():
-            definition = self.pins[pin_id].definition
-            if label.isVisible() and label.text() and not definition.get("electricalType", "").startswith("virtual"):
+            if label.isVisible() and label.text():
                 yield pin_id, label
 
     def editable_pin_caption_parts(self) -> Iterable[tuple[str, str, QGraphicsSimpleTextItem]]:
         """@brief Identify the individual number and name items rendered for terminal editing.
-        @return Triples of electrical pin ID, caption role (number or name), and visible text item.
+        @return Triples of terminal ID, caption role (number or name), and visible text item.
         """
         for pin_id, label in self.editable_pin_captions():
             if role := self._pin_caption_roles.get(label):
@@ -595,9 +607,7 @@ class ComponentItem(QGraphicsItem):
             font.setPointSizeF(size)
             if available is not None and not (family or "label_size" in style or "number_size" in style):
                 text = QFontMetrics(font).elidedText(text, Qt.TextElideMode.ElideRight, available)
-            label = QGraphicsSimpleTextItem(text, self)
-            label.setFont(font)
-            label.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+            label = PinCaptionItem(text, font, self)
             if role:
                 self._pin_caption_roles[label] = role
             if color is not None:
@@ -624,13 +634,16 @@ class ComponentItem(QGraphicsItem):
         pins = self.definition.get("pins", [])
         midpoint = math.ceil(len(pins) / 2)
         sides = [pin["side"] for pin in pins] if self._symbol else ["left"] * midpoint + ["right"] * (len(pins) - midpoint)
-        counts = {side: sides.count(side) for side in _PIN_SIDES}
+        counts = {side: sum(side == assigned and pin.get("schematicOnly") is not True for pin, assigned in zip(pins, sides))
+                  for side in _PIN_SIDES}
         rows = dict.fromkeys(_PIN_SIDES, 0)
         freeform = self._freeform_pin_layout
         for definition, side in zip(pins, sides):
+            style = definition.get(PIN_APPEARANCE_KEY, {})
+            placed = style.get("placed") is not False
             pin = PinItem(self.component, definition, self, wireable=self.host_scene is not None,
                           compact=self.port_kind in LABELED_PORT_KINDS, junction=self.render_kind == "junction")
-            style = definition.get(PIN_APPEARANCE_KEY, {})
+            pin.setVisible(placed)
             color = _style_color(style, "stroke") or self._lead_color
             width = style.get("width", self._lead_width)
             if color is not None or width != 1.8:
@@ -642,6 +655,8 @@ class ComponentItem(QGraphicsItem):
             if self.port_kind:
                 origin = QPointF(*port_layout(self.port_kind)[2:])
                 self._pin_origins[definition["id"]] = origin
+                if not placed:
+                    continue
                 if self._uses_individual_pin_captions(style):
                     labels, spacing = self._create_pin_labels(definition, None)
                     height = max((label.boundingRect().height() for label in labels), default=0)
@@ -649,9 +664,7 @@ class ComponentItem(QGraphicsItem):
                     self._place_horizontal_pin_captions(labels, style, position, height, spacing)
                     self._outside_labels.extend(labels)
                 else:
-                    label = QGraphicsSimpleTextItem(_pin_caption(definition), self)
-                    label.setFont(QFont(DEFAULT_PIN_FONT_FAMILY, 8))
-                    label.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+                    label = PinCaptionItem(_pin_caption(definition), QFont(DEFAULT_PIN_FONT_FAMILY, 8), self)
                     label.setPos(origin.x() + 8, origin.y() - label.boundingRect().height())
                     self._pin_labels[label] = definition["id"]
                     self._outside_labels.append(label)
@@ -659,8 +672,10 @@ class ComponentItem(QGraphicsItem):
             if self.render_kind == "junction":
                 self._pin_origins[definition["id"]] = QPointF()
                 continue
-            row = rows[side]
-            rows[side] += 1
+            schematic_only = definition.get("schematicOnly") is True
+            row, side_count = (0, 1) if schematic_only else (rows[side], counts[side])
+            if not schematic_only:
+                rows[side] += 1
             vertical_lead = side in ("top", "bottom")
             pin_id = definition["id"]
             point = definition.get("pinPoint") if self._symbol else None
@@ -670,24 +685,26 @@ class ComponentItem(QGraphicsItem):
                 self._imported_lead_starts[pin_id] = QPointF(inner[0] * self.width, inner[1] * self.height)
             else:
                 origin = QPointF(*symbol_pin_origin(
-                    side, row, counts[side], self.width, self.height,
+                    side, row, side_count, self.width, self.height,
                     evenly_spaced=freeform or self._explicit_height,
                     edge_position=definition.get("edgePosition") if self._symbol else None,
                 ))
             self._pin_origins[pin_id] = origin
+            if not placed:
+                continue
             virtual = definition.get("electricalType", "").startswith("virtual")
             direction = style.get("direction")
             redirected = not virtual and direction is not None and QPointF(*direction) != self.pin_baseline_direction(pin_id)
             available = None
-            if self._symbol and not redirected:
-                available = (max(12, int(self.width / (counts[side] + 1)) - 7) if vertical_lead
+            if self._symbol and not redirected and not schematic_only:
+                available = (max(12, int(self.width / (side_count + 1)) - 7) if vertical_lead
                              else max(24, self.width // 2 - 42))
             labels, spacing = self._create_pin_labels(definition, available)
             if not labels:
                 continue
-            if not virtual and ("lead_gap" in style or redirected):
+            if not virtual and (schematic_only or "lead_gap" in style or redirected):
                 self._lead_captions[pin_id] = labels
-                if point is not None or freeform or vertical_lead or redirected:
+                if point is not None or freeform or vertical_lead or redirected or schematic_only:
                     self._outside_labels.extend(labels)
                 continue
             label_width = sum(label.boundingRect().width() for label in labels) + spacing * (len(labels) - 1)
@@ -711,9 +728,8 @@ class ComponentItem(QGraphicsItem):
                     x = origin.x() - label_width - 7 if side == "left" else origin.x() + 7
                     position = QPointF(x, origin.y() - label_height - 2)
             else:
-                left, right = (self._body_rect.left(), self._body_rect.right()) if (
-                    self._body_rect.top() <= origin.y() <= self._body_rect.bottom()) else (0, self.width)
-                x = left + 12 if side == "left" else right - label_width - 12
+                edge = self._pin_caption_body_edge(origin.y(), side, self._body_rect)
+                x = edge + 12 if side == "left" else edge - label_width - 12
                 offset = label_height / 2 if "label_size" in style or "number_size" in style else 8
                 position = QPointF(x, origin.y() - offset)
             translated = self._drawn_pin_endpoint(definition)
@@ -723,6 +739,35 @@ class ComponentItem(QGraphicsItem):
                 natural_end = origin + lead_length(self.component, self.definition) * self._pin_lead_direction(pin_id, origin)
                 position += translated - natural_end
             self._place_horizontal_pin_captions(labels, style, position, label_height, spacing)
+
+    def _pin_caption_body_edge(self, y, side, bounds):
+        if bounds.top() <= y <= bounds.bottom():
+            return bounds.left() if side == "left" else bounds.right()
+        return 0.0 if side == "left" else self.width
+
+    def pin_caption_body_shift(self, pin_id: str, body_bounds) -> float:
+        """@brief Measure the horizontal effect of moving only the generated body on a terminal caption.
+        @param pin_id Stable registry pin ID.
+        @param body_bounds Destination body bounds in normalized drawing coordinates, or None for the frame.
+        @return Signed change of the automatic caption anchor in symbol units.
+        """
+        pin = self.pins.get(pin_id)
+        if (pin is None or pin.definition.get("schematicOnly") is True
+                or self._symbol is None or self.port_kind or self._freeform_pin_layout
+                or pin_id in self._imported_lead_starts):
+            return 0.0
+        side = pin.definition["side"]
+        if side not in ("left", "right"):
+            return 0.0
+        if not pin.definition.get("electricalType", "").startswith("virtual"):
+            style = pin.definition.get(PIN_APPEARANCE_KEY, {})
+            direction = style.get("direction")
+            if "lead_gap" in style or (direction is not None and QPointF(*direction) != self.pin_baseline_direction(pin_id)):
+                return 0.0
+        left, top, right, bottom = body_bounds or DEFAULT_SYMBOL_BODY_BOUNDS
+        bounds = QRectF(left * self.width, top * self.height, (right - left) * self.width, (bottom - top) * self.height)
+        y = self._pin_origins[pin_id].y()
+        return self._pin_caption_body_edge(y, side, bounds) - self._pin_caption_body_edge(y, side, self._body_rect)
 
     def _lead_direction(self, origin: QPointF) -> QPointF:
         if self.render_kind == "junction":
@@ -751,8 +796,10 @@ class ComponentItem(QGraphicsItem):
                 continue
             start, end, inward = self._pin_lead_geometry(pin_id, origin, length)
             pin.setPos(end)
+            if not self.is_pin_placed(pin_id):
+                continue
             if labels := self._lead_captions.get(pin_id):
-                self._place_lead_captions(pin.definition[PIN_APPEARANCE_KEY], labels, start, inward)
+                self._place_lead_captions(pin.definition.get(PIN_APPEARANCE_KEY, {}), labels, start, inward)
             lead = self._leads.get(pin_id)
             visible = start != end
             if visible and lead is None:
@@ -785,7 +832,7 @@ class ComponentItem(QGraphicsItem):
         elif self._inset_body:
             body = self._body_rect
             bounds = (body.left(), body.top(), body.right(), body.bottom())
-            start = QPointF(*symbol_pin_body_start(origin.toTuple(), direction.toTuple(), bounds))
+            start = QPointF(*symbol_pin_body_start(origin.toTuple(), direction.toTuple(), bounds, lead_length=length))
         else:
             start = origin
         end = origin + length * direction
@@ -805,6 +852,14 @@ class ComponentItem(QGraphicsItem):
             end = translated
         return start, end, inward
 
+    def is_pin_placed(self, pin_id: str) -> bool:
+        """@brief Check whether an electrical terminal has a visible symbol placement.
+        @param pin_id Stable registry pin ID.
+        @return True for a placed terminal.
+        """
+        pin = self.pins.get(pin_id)
+        return pin is not None and pin.definition.get(PIN_APPEARANCE_KEY, {}).get("placed") is not False
+
     def pin_baseline_direction(self, pin_id: str) -> QPointF | None:
         """@brief Return a terminal's original inward direction for clearing an authored orientation.
         @param pin_id Stable registry pin ID.
@@ -815,6 +870,7 @@ class ComponentItem(QGraphicsItem):
 
     def editable_pin_lead(self, pin_id, *, use_baseline=False):
         """@brief Return the local inner end, fixed wiring end, and inward direction of a lead.
+        Retains the endpoint and geometry of a terminal with no visible placement.
         @param pin_id Stable registry pin ID.
         @param use_baseline Ignore any authored change to the direction.
         @return Geometry tuple, or None for a virtual or unknown pin.
@@ -879,7 +935,56 @@ class ComponentItem(QGraphicsItem):
     def boundingRect(self):
         if self.render_kind == "junction" and not self.port_kind:
             return QRectF(-10, -10, 20, 20)
-        return QRectF(-8, -8, self.width + 16, self.height + 16).united(self._artwork_bounds)
+        frame = QRectF(-8, -8, self.width + 16, self.height + 16)
+        return frame.united(self._drawing_bounds).united(self._preview_bounds)
+
+    def set_symbol_drawing_preview(self, artwork: Mapping[int, Mapping] | None = None, *,
+                                   body_rect: QRectF | None = None,
+                                   pin_offsets: Mapping[str, QPointF] | None = None) -> None:
+        """@brief Paint a transient symbol edit using the current renderer and layer order.
+
+        Calling with no arguments restores the committed preview. Electrical pin positions
+        and definitions remain available while their graphics are translated.
+
+        @param artwork Replacement geometry by original artwork index.
+        @param body_rect Temporary generated body bounds in local scene units.
+        @param pin_offsets Temporary translations by terminal ID in local scene units.
+        """
+        edited_artwork = tuple(artwork.get(index, shape) for index, shape in enumerate(self._artwork)) if artwork else None
+        edited_body = body_rect.normalized() if body_rect is not None else None
+        if edited_artwork != self._preview_artwork or edited_body != self._preview_body:
+            frame = QRectF(0, 0, self.width, self.height)
+            bounds = symbol_artwork_extent(frame, artwork.values()) if artwork else QRectF()
+            if edited_body is not None:
+                margin = self._outline_width / 2
+                bounds = bounds.united(edited_body.adjusted(-margin, -margin, margin, margin))
+            if bounds != self._preview_bounds:
+                self.prepareGeometryChange()
+            self._preview_artwork, self._preview_body, self._preview_bounds = edited_artwork, edited_body, bounds
+            if artwork or edited_body is not None:
+                if self._preview_cache_mode is None:
+                    self._preview_cache_mode = self.cacheMode()
+                    self.setCacheMode(QGraphicsItem.CacheMode.NoCache)
+            elif self._preview_cache_mode is not None:
+                self.setCacheMode(self._preview_cache_mode)
+                self._preview_cache_mode = None
+            self.update()
+        self._preview_translated_pins(pin_offsets or {})
+
+    def _preview_translated_pins(self, offsets: Mapping[str, QPointF]) -> None:
+        if offsets == self._preview_pin_offsets:
+            return
+        items = {item: offset for item, pin_id in self._pin_labels.items() if (offset := offsets.get(pin_id)) is not None}
+        items.update((self.pins[pin_id], offset) for pin_id, offset in offsets.items() if pin_id in self.pins)
+        items.update((self._leads[pin_id], offset) for pin_id, offset in offsets.items() if pin_id in self._leads)
+        for item in self._preview_pin_transforms.keys() - items.keys():
+            item.setTransform(self._preview_pin_transforms.pop(item))
+        for item, offset in items.items():
+            if item not in self._preview_pin_transforms:
+                self._preview_pin_transforms[item] = item.transform()
+            translation = QTransform.fromTranslate(offset.x(), offset.y())
+            item.setTransform(self._preview_pin_transforms[item] * translation)
+        self._preview_pin_offsets = dict(offsets)
 
     def paint(self, painter, _option, _widget=None):
         kind = self.render_kind
@@ -903,19 +1008,21 @@ class ComponentItem(QGraphicsItem):
             return
         drawing = QRectF(0, 0, self.width, self.height)
         if not self._bodyless:
+            body = self._body_rect if self._preview_body is None else self._preview_body
             if self._symbol and self._symbol["shape"] == "rectangle":
-                painter.drawRect(self._body_rect)
+                painter.drawRect(body)
             else:
-                painter.drawRoundedRect(self._body_rect, 10, 10)
+                painter.drawRoundedRect(body, 10, 10)
             painter.save()
-            if self._inset_body:
-                painter.setClipRect(self._body_rect, Qt.ClipOperation.IntersectClip)
-                painter.translate(self._body_rect.topLeft())
-            self._paint_body_contents(painter, kind, self._body_rect.width(), self._body_rect.height())
+            if body != drawing:
+                painter.setClipRect(body, Qt.ClipOperation.IntersectClip)
+                painter.translate(body.topLeft())
+            self._paint_body_contents(painter, kind, body.width(), body.height())
             painter.restore()
-        if self._artwork:
+        artwork = self._artwork if self._preview_artwork is None else self._preview_artwork
+        if artwork:
             outline = self._artwork_outline or self._symbol_ink()
-            paint_symbol_artwork(painter, drawing, self._artwork, outline, values=self.state.get("values"),
+            paint_symbol_artwork(painter, drawing, artwork, outline, values=self.state.get("values"),
                                  led_lit=self._single_led_is_lit(), selection_ink=selection,
                                  transparent_body=self._schematic_presentation)
         if kind == VOLTAGE_PROBE_KIND:

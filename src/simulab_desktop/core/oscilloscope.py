@@ -58,7 +58,8 @@ def available_probes(project: dict, expanded: dict, pins) -> list[tuple[str, Pro
                 endpoint_aliases[identity, pin + "2"] = (row["follower"], pin)
 
     def physical(part):
-        return [pin for pin in pins(part["kind"]) if not pin["electricalType"].startswith("virtual-")]
+        return [pin for pin in pins(part["kind"])
+                if pin.get("schematicOnly") is not True and not pin["electricalType"].startswith("virtual-")]
 
     engine_pins = {identity: {pin["id"] for pin in physical(part)} for identity, part in parts.items()}
     outputs, terminals = [], []

@@ -24,11 +24,13 @@ class CenterGuideSettings:
     @param style Stable line style ID from CENTER_GUIDE_STYLES.
     @param width Line width in logical pixels, independent of zoom.
     @param color Six-digit RGB color, or an empty string for theme-derived ink.
+    @param visible Draw the fixed center guides in the symbol editor when enabled.
     """
 
     style: str = _DEFAULT_STYLE
     width: float = _DEFAULT_WIDTH
     color: str = ""
+    visible: bool = False
 
     def __post_init__(self):
         style = self.style if isinstance(self.style, str) and self.style in CENTER_GUIDE_STYLES else _DEFAULT_STYLE
@@ -38,6 +40,7 @@ class CenterGuideSettings:
         object.__setattr__(self, "style", style)
         object.__setattr__(self, "width", width)
         object.__setattr__(self, "color", color)
+        object.__setattr__(self, "visible", self.visible is True)
 
     @classmethod
     def from_profile(cls, profile: Mapping) -> "CenterGuideSettings":
@@ -48,13 +51,14 @@ class CenterGuideSettings:
         values = profile.get(CENTER_GUIDE_SETTING) if isinstance(profile, Mapping) else None
         if not isinstance(values, Mapping):
             return cls()
-        return cls(style=values.get("style"), width=values.get("width"), color=values.get("color"))
+        return cls(style=values.get("style"), width=values.get("width"), color=values.get("color"),
+                   visible=values.get("visible", False))
 
-    def to_profile(self) -> dict[str, str | float]:
+    def to_profile(self) -> dict[str, str | float | bool]:
         """@brief Encode a detached entry for CENTER_GUIDE_SETTING in the local profile.
-        @return JSON-ready style, width and color mapping.
+        @return JSON-ready visibility, style, width and color mapping.
         """
-        return {"style": self.style, "width": self.width, "color": self.color}
+        return {"style": self.style, "width": self.width, "color": self.color, "visible": self.visible}
 
     def resolved_color(self, theme_ink: QColor | str) -> QColor:
         """@brief Resolve automatic color using the current canvas palette.

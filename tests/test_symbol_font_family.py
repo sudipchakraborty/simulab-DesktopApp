@@ -1,11 +1,12 @@
 """Exercise saved font families in native symbol artwork and terminal captions."""
 
 from dataclasses import replace
+from math import ceil
 
 import pytest
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QFontDatabase
-from PySide6.QtWidgets import QFontComboBox, QScrollArea, QToolButton
+from PySide6.QtGui import QFontDatabase, QImage, QPainter
+from PySide6.QtWidgets import QFontComboBox, QScrollArea, QStyleOptionGraphicsItem, QToolButton
 
 from simulab_desktop.components import ComponentLibrary, make_component_design
 from simulab_desktop.components.artwork import SymbolPrimitive
@@ -55,6 +56,56 @@ def test_symbol_fonts_reopen_in_the_normal_component_renderer(qapp, tmp_path):
         alternate = symbol_artwork_path(bounds, {**drawing, "font_family": number_family})
         assert not actual.isEmpty()
         assert actual != alternate
+
+
+def test_custom_pin_number_renders_as_a_smooth_outline_at_high_zoom(qapp):
+    registry = create_registry()
+    model = registry.get(GROUPED_N16R8_KIND)
+    design = make_component_design("smooth-caption", GROUPED_N16R8_KIND, model)
+    terminal = next(pin["id"] for pin in model["pins"] if pin.get("padNumber") == "44")
+    style = PinAppearance(number="89", number_font_family="Courier New", number_size=8.5,
+                          name_font_family="Georgia", name_offset=(6, 0))
+    design = replace(design, pins=tuple(replace(pin, appearance=style) if pin.pin_id == terminal else pin
+                                       for pin in design.pins))
+    part = registry.create(GROUPED_N16R8_KIND)
+    part["properties"]["showPinLabels"] = True
+    item = ComponentItem(part, component_definition(design, model), None, split_pin_captions=True)
+    captions = {role: label for owner, role, label in item.editable_pin_caption_parts() if owner == terminal}
+    number = captions["number"]
+    assert number.text() == "89"
+    assert number.font().family() == "Courier New"
+    assert number.font().pointSizeF() == 8.5
+    assert captions["name"].font().family() == "Georgia"
+    assert item.pins[terminal].definition["padNumber"] == "44"
+
+    outlines = []
+
+    class OutlinePainter(QPainter):
+        def drawPath(self, path):
+            outlines.append(path)
+            super().drawPath(path)
+
+        def fillPath(self, path, brush):
+            outlines.append(path)
+            super().fillPath(path, brush)
+
+    zoom = 16
+    bounds = number.boundingRect().adjusted(-2, -2, 2, 2)
+    image = QImage(ceil(bounds.width() * zoom), ceil(bounds.height() * zoom), QImage.Format.Format_ARGB32)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = OutlinePainter(image)
+    try:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.scale(zoom, zoom)
+        painter.translate(-bounds.left(), -bounds.top())
+        number.paint(painter, QStyleOptionGraphicsItem())
+    finally:
+        painter.end()
+
+    assert any(not path.isEmpty() for path in outlines)
+    alpha = {image.pixelColor(x, y).alpha() for y in range(image.height()) for x in range(image.width())}
+    assert {0, 255} <= alpha
+    assert any(0 < value < 255 for value in alpha)
 
 
 def test_drawing_font_picker_commits_a_choice_and_restores_default(qtbot):

@@ -76,6 +76,14 @@ def test_schematic_body_keeps_the_grid_visible_when_selected(qapp, kind):
     assert selected.pixelColor(80, 40) != regular.pixelColor(80, 40)
 
 
+def test_shifted_generated_body_renders_past_the_nominal_frame(qapp):
+    scene, component_id = _scene({"shape": "rectangle", "bodyBounds": [-.1, .05, .9, 1.05],
+                                  "bodyOutlineColor": "#126868", "outlineWidth": 4}, [])
+    symbol = scene.parts[component_id]
+    assert symbol.boundingRect().left() <= -22
+    assert _render(scene).pixelColor(5, 80) == QColor("#126868")
+
+
 def test_schematic_matrix_shows_grid_under_inactive_pixels(qapp):
     registry = create_registry()
     scene = CircuitScene(registry)

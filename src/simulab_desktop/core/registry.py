@@ -41,6 +41,7 @@ class ComponentRegistry:
         for kind, definition in (additional_definitions or {}).items():
             self.register(kind, definition)
         self._builtins = frozenset(self._definitions)
+        self._stock_definitions = deepcopy(self._definitions)
         self._editable_definitions: set[str] = set()
         self.loaded_plugins: list[str] = []
 
@@ -52,7 +53,12 @@ class ComponentRegistry:
     @property
     def builtin_definitions(self) -> dict[str, dict]:
         """@brief Return detached definitions for original bundled model kinds."""
-        return {kind: deepcopy(definition) for kind, definition in self._definitions.items() if kind in self._builtins}
+        return {kind: deepcopy(definition) for kind, definition in self._stock_definitions.items() if kind in self._builtins}
+
+    @property
+    def stock_definitions(self) -> dict[str, dict]:
+        """@brief Return original catalog entries including bundled layouts and presets."""
+        return deepcopy(self._stock_definitions)
 
     def register(self, kind: str, definition: dict) -> None:
         """@brief Register one independent definition; duplicate kinds never silently override.
@@ -64,34 +70,63 @@ class ComponentRegistry:
             raise ValueError(f"Component kind already registered: {kind}")
         self._definitions[kind] = self._prepare_definition(kind, definition)
 
-    def install_component_design(self, kind: str, definition: dict, *, replace: bool = False) -> None:
+    def install_component_design(self, kind: str, definition: dict, *, replace: bool = False,
+                                 stock_override: bool = False) -> None:
         """@brief Register a data-only editor design or replace an editor-owned definition.
 
         @param kind Stable component type used in saved projects.
         @param definition Validated editor definition for a modeled or schematic/PCB-only component.
         @param replace Allow replacement only for a previously registered editor definition.
+        @param stock_override Require the original bundled definition's electrical and pad identity.
+        """
+        self._definitions[kind] = self.prepare_component_design(kind, definition, replace=replace,
+                                                                stock_override=stock_override)
+        self._editable_definitions.add(kind)
+
+    def prepare_component_design(self, kind: str, definition: dict, *, replace: bool = False,
+                                 stock_override: bool = False) -> dict:
+        """@brief Validate a detached editor definition before writing its library file.
+        @param kind Target catalog ID.
+        @param definition Candidate instance and pin metadata.
+        @param replace Whether this library already owns the installed editor definition.
+        @param stock_override Require a compatible definition for a bundled catalog ID.
+        @return Validated definition independent of the installed catalog.
         """
         item = self._prepare_definition(kind, definition)
         model = item.get("engineKind")
+        if stock_override:
+            stock = self._stock_definitions.get(kind)
+            if stock is None or kind == "junction" or kind not in self._definitions:
+                raise ValueError(f"Component '{kind}' is not a bundled model that can be updated.")
+            expected = stock.get("engineKind", kind)
+            if item.get("engineKind", kind) != expected or expected not in self._builtins or item.get("schematicOnly"):
+                raise ValueError("The electrical model cannot change for a bundled component.")
+            if _model_pin_bindings(item) != _model_pin_bindings(stock):
+                raise ValueError("A bundled component must keep its original pin IDs and PCB pad mappings.")
+            if kind in self._editable_definitions and not replace:
+                raise ValueError(f"Component kind already registered: {kind}")
+            if "engineKind" not in stock:
+                item.pop("engineKind", None)
+            return item
         if item.get("schematicOnly") is True:
             if model is not None or item["defaultProperties"] or not isinstance(item.get("symbol"), dict):
                 raise ValueError(f"Invalid schematic-only definition for '{kind}'.")
         else:
             if not isinstance(model, str) or model not in self._builtins or model == "junction":
                 raise ValueError(f"Unknown electrical model for component '{kind}'.")
-            model_pins = {pin["id"]: pin["electricalType"] for pin in self._definitions[model]["pins"]}
-            targets = [(pin.get("enginePinId", pin["id"]), pin["electricalType"]) for pin in item["pins"]]
+            model_pins = {pin["id"]: pin["electricalType"] for pin in self._stock_definitions[model]["pins"]}
+            targets = [(pin.get("enginePinId", pin["id"]), pin["electricalType"]) for pin in item["pins"]
+                       if pin.get("schematicOnly") is not True]
             if (any(not isinstance(target, str) or model_pins.get(target) != electrical_type
                     for target, electrical_type in targets) or {target for target, _ in targets} != model_pins.keys()):
                 raise ValueError(f"Pins for component '{kind}' do not match its electrical model.")
         if kind in self._definitions:
-            if not replace or kind not in self._editable_definitions:
+            if not replace or kind not in self._editable_definitions or kind in self._stock_definitions:
                 raise ValueError(f"Component kind already registered: {kind}")
             previous = self._definitions[kind]
             if previous.get("engineKind") != model or previous.get("schematicOnly") != item.get("schematicOnly"):
                 raise ValueError("The electrical model cannot change for a saved component.")
-        self._definitions[kind] = item
-        self._editable_definitions.add(kind)
+        return item
 
     @staticmethod
     def _prepare_definition(kind: str, definition: dict) -> dict:
@@ -108,6 +143,13 @@ class ComponentRegistry:
                 raise ValueError(f"Invalid pin identifier for {kind}")
             if pin["id"] in seen:
                 raise ValueError(f"Duplicate pin identifier for {kind}")
+            if "schematicOnly" in pin and type(pin["schematicOnly"]) is not bool:
+                raise ValueError(f"Invalid schematic-only pin flag for {kind}")
+            if pin.get("schematicOnly") is True and (
+                {"enginePinId", "padNumber", "padNumbers"} & pin.keys()
+                or pin.get("electricalType", "passive") != "passive"
+            ):
+                raise ValueError(f"A schematic-only pin cannot supply a model or pad mapping for {kind}")
             seen.add(pin["id"])
         defaults = definition.get("defaultProperties", {})
         if not isinstance(defaults, dict):
@@ -133,7 +175,7 @@ class ComponentRegistry:
         return deepcopy(self._definitions[kind])
 
     def pins(self, kind: str) -> list[dict]:
-        """@brief Return physical and explicitly virtual terminals for a registered kind."""
+        """@brief Return all schematic terminals for a registered kind."""
         return self.get(kind)["pins"]
 
     def category(self, kind: str) -> str:
@@ -204,6 +246,8 @@ class ComponentRegistry:
             definition = self._definitions[part["kind"]]
             if definition.get("schematicOnly") is True or any("enginePinId" in pin for pin in definition["pins"]):
                 raise ValueError(f"Browser export cannot represent the KiCad symbol '{definition['name']}'. Save a SimuLab workspace.")
+            if any(pin.get("schematicOnly") is True for pin in definition["pins"]):
+                raise ValueError(f"Browser export cannot represent the schematic-only pins on '{definition['name']}'. Save a SimuLab workspace.")
         portable_variants(mapped, self.get)
         for part in mapped["components"]:
             kind = self._definitions[part["kind"]].get("engineKind", part["kind"])
@@ -225,7 +269,7 @@ class ComponentRegistry:
 
         mapped = parse_project(json.dumps(project, allow_nan=False), self)
         if for_simulation:
-            mapped = simulation_circuit(mapped)
+            mapped = simulation_circuit(mapped, self.pins)
         else:
             for component in mapped["components"]:
                 component["properties"].pop(EXCLUDE_FROM_SIMULATION, None)
@@ -270,8 +314,9 @@ class ComponentRegistry:
             alias = definition.get("engineKind")
             if not isinstance(alias, str) or alias not in self._builtins:
                 raise ValueError(f"Component '{kind}' has no supported execution model; configure engineKind")
-            pin_map = {p["id"]: p.get("enginePinId", p["id"]) for p in definition["pins"]}
-            model_pins = {p["id"] for p in self.pins(alias)}
+            pin_map = {p["id"]: p.get("enginePinId", p["id"]) for p in definition["pins"]
+                       if p.get("schematicOnly") is not True}
+            model_pins = {p["id"] for p in self._stock_definitions[alias]["pins"]}
             if any(not isinstance(target, str) for target in pin_map.values()) or set(pin_map.values()) != model_pins:
                 raise ValueError(f"Component '{kind}' pins do not match engineKind '{alias}'")
             if any(source != target for source, target in pin_map.items()):
@@ -296,6 +341,12 @@ class ComponentRegistry:
         return mapped
 
 
+def _model_pin_bindings(definition: dict) -> dict:
+    return {pin["id"]: (pin["electricalType"], pin.get("enginePinId", pin["id"]),
+                        tuple(pin.get("padNumbers", (pin.get("padNumber", pin["id"]),))))
+            for pin in definition["pins"] if pin.get("schematicOnly") is not True}
+
+
 def create_registry(plugin_paths: Iterable[str | Path] = ()) -> ComponentRegistry:
     """@brief Load installed resources and caller-selected plugins; no project-root assumptions."""
     from ..components.zs042 import DS3231_MODULE_KIND, ds3231_module_definition
@@ -318,5 +369,6 @@ def create_registry(plugin_paths: Iterable[str | Path] = ()) -> ComponentRegistr
         registry.register(kind, definition)
     for kind, definition in inline_tool_definitions().items():
         registry.register(kind, definition)
+    registry._stock_definitions = deepcopy(registry._definitions)
     registry.load_plugins(plugin_paths)
     return registry

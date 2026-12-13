@@ -2,7 +2,7 @@
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, QTimer, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QWheelEvent
-from PySide6.QtWidgets import (QApplication, QColorDialog, QComboBox, QDoubleSpinBox, QGraphicsView, QInputDialog, QLineEdit,
+from PySide6.QtWidgets import (QApplication, QColorDialog, QComboBox, QDialog, QDoubleSpinBox, QGraphicsView, QInputDialog, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QTableWidget, QToolButton, QVBoxLayout, QWidget)
 
 
@@ -61,20 +61,156 @@ def _preview_center(panel):
     return image.pixelColor(int(bounds.center().x()), max(85, int(bounds.center().y() + 12)))
 
 
-def _apply_drawing_edit(panel, edit):
+def _edit_and_close_drawing(panel, edit):
     from simulab_desktop.ui.symbol_drawing import SymbolDrawingDialog
 
-    def apply():
+    def close_drawing():
         dialog = panel.findChild(SymbolDrawingDialog)
         try:
             edit(dialog)
-            dialog.accept()
+            if dialog.isVisible():
+                assert dialog.close()
         finally:
             if dialog.isVisible():
-                dialog.reject()
+                dialog.done(QDialog.DialogCode.Rejected)
 
-    QTimer.singleShot(0, apply)
+    QTimer.singleShot(0, close_drawing)
     panel.findChild(QPushButton, "editComponentDrawing").click()
+
+
+def test_save_drawing_without_closing_and_close_after_undo(qtbot, tmp_path, monkeypatch):
+    from simulab_desktop.components import ComponentLibrary, SymbolPrimitive, make_component_design
+    from simulab_desktop.core.registry import create_registry
+    from simulab_desktop.ui.component_editor import ComponentEditorPanel
+
+    registry = create_registry()
+    library = ComponentLibrary(tmp_path, registry)
+    original = make_component_design("checkpoint-led", "led", registry.get("led"))
+    library.save(original)
+    panel = ComponentEditorPanel(library, initial_kind=original.kind)
+    qtbot.addWidget(panel)
+    panel.name.setText("Unsaved name edit")
+    library_save = library.save
+    checkpoints = []
+
+    def track_save(draft, **kwargs):
+        library_save(draft, **kwargs)
+        checkpoints.append(draft.artwork)
+
+    monkeypatch.setattr(library, "save", track_save)
+    line = SymbolPrimitive("line", ((.2, .25), (.5, .25)))
+
+    def edit(dialog):
+        opening_artwork = dialog.artwork
+        save = dialog.findChild(QPushButton, "symbolDrawingSave")
+        close = dialog.findChild(QPushButton, "symbolDrawingClose")
+        assert save.text() == "Save"
+        assert save.geometry().right() < close.geometry().left()
+        dialog.view.placed.emit(line)
+        qtbot.mouseClick(save, Qt.MouseButton.LeftButton)
+        assert dialog.isVisible()
+
+        reopened = ComponentLibrary(tmp_path, create_registry())
+        assert reopened.load() == []
+        assert reopened.designs[original.kind].artwork == (*original.artwork, line)
+        assert reopened.designs[original.kind].name == original.name
+        qtbot.mouseClick(save, Qt.MouseButton.LeftButton)
+        assert len(checkpoints) == 1
+
+        dialog.undo.click()
+        assert dialog.artwork == opening_artwork
+
+    _edit_and_close_drawing(panel, edit)
+    assert checkpoints == [(*original.artwork, line), original.artwork]
+    assert panel.name.text() == "Unsaved name edit"
+    reopened = ComponentLibrary(tmp_path, create_registry())
+    assert reopened.load() == []
+    assert reopened.designs[original.kind].artwork == original.artwork
+
+
+def test_save_new_named_symbol_mid_edit_and_continue_adding_pins(qtbot, tmp_path):
+    from simulab_desktop.components import ComponentLibrary
+    from simulab_desktop.core.registry import create_registry
+    from simulab_desktop.ui.component_editor import ComponentEditorPanel
+
+    library = ComponentLibrary(tmp_path, create_registry())
+    panel = ComponentEditorPanel(library, initial_kind="led")
+    qtbot.addWidget(panel)
+    panel.name.setText("Checkpoint symbol")
+    kind = panel.kind.text()
+    pin_ids = tuple(pin.pin_id for pin in panel.design().pins)
+
+    def edit(dialog):
+        save = dialog.findChild(QPushButton, "symbolDrawingSave")
+        assert not library.designs
+        dialog.view.new_pin_placed.emit(QPointF(34, 45))
+        first_pin, = dialog.added_pins
+        qtbot.mouseClick(save, Qt.MouseButton.LeftButton)
+        assert dialog.isVisible()
+        reopened = ComponentLibrary(tmp_path, create_registry())
+        assert reopened.load() == []
+        assert set(reopened.designs) == {kind}
+        assert tuple(pin.pin_id for pin in reopened.designs[kind].pins) == (*pin_ids, first_pin.pin_id)
+
+        dialog.view.new_pin_placed.emit(QPointF(55, 62))
+        assert len(dialog.added_pins) == 2
+
+    _edit_and_close_drawing(panel, edit)
+    reopened = ComponentLibrary(tmp_path, create_registry())
+    assert reopened.load() == []
+    assert set(reopened.designs) == {kind}
+    pins = reopened.designs[kind].pins
+    assert tuple(pin.pin_id for pin in pins[:len(pin_ids)]) == pin_ids
+    assert len(pins) == len({pin.pin_id for pin in pins}) == len(pin_ids) + 2
+
+
+def test_drawing_close_retries_failed_save_and_keeps_unrelated_draft_changes(qtbot, tmp_path, monkeypatch):
+    from simulab_desktop.components import ComponentLibrary, SymbolPrimitive, make_component_design
+    from simulab_desktop.core.registry import create_registry
+    from simulab_desktop.ui.component_editor import ComponentEditorPanel
+
+    registry = create_registry()
+    library = ComponentLibrary(tmp_path, registry)
+    original = make_component_design("panel-led", "led", registry.get("led"))
+    library.save(original)
+    panel = ComponentEditorPanel(library, initial_kind=original.kind)
+    qtbot.addWidget(panel)
+    panel.name.setText("Renamed panel LED")
+    panel.description.setText("A pending description edit")
+    save = library.save
+    attempts = []
+
+    def save_with_failure(draft, **kwargs):
+        attempts.append(draft.kind)
+        if len(attempts) == 1:
+            raise OSError("Test library write failure")
+        return save(draft, **kwargs)
+
+    monkeypatch.setattr(library, "save", save_with_failure)
+    line = SymbolPrimitive("line", ((.2, .25), (.5, .25)))
+
+    def edit(dialog):
+        dialog.view.placed.emit(line)
+        assert not dialog.close()
+        assert dialog.isVisible() and line in dialog.artwork
+        assert library.designs[original.kind] == original
+        error = dialog.findChild(QLabel, "symbolDrawingSaveError")
+        assert error.isVisible() and "Test library write failure" in error.text()
+        close = dialog.findChild(QPushButton, "symbolDrawingClose")
+        assert close.text() == "Close"
+        qtbot.mouseClick(close, Qt.MouseButton.LeftButton)
+        assert not dialog.isVisible()
+
+    _edit_and_close_drawing(panel, edit)
+    assert attempts == [original.kind, original.kind]
+    assert panel.name.text() == "Renamed panel LED"
+    assert panel.description.text() == "A pending description edit"
+    assert panel.design().artwork == (*original.artwork, line)
+    reopened = ComponentLibrary(tmp_path, create_registry())
+    assert reopened.load() == []
+    stored = reopened.designs[original.kind]
+    assert (stored.name, stored.description) == (original.name, original.description)
+    assert stored.artwork == (*original.artwork, line)
 
 
 def test_rebuild_component_from_geometry_and_save_to_library(qtbot, tmp_path):
@@ -129,7 +265,8 @@ def test_rebuild_component_from_geometry_and_save_to_library(qtbot, tmp_path):
             selected_families.append(picker.currentFont().family())
             assert dialog.artwork[-1].font_family == selected_families[-1]
 
-    _apply_drawing_edit(panel, edit)
+    _edit_and_close_drawing(panel, edit)
+    assert not panel.library.designs
     panel.name.setText("Geometry LED")
     panel.kind.setText("geometry-led")
     panel.save_button.click()
@@ -167,11 +304,10 @@ def test_adding_drawing_overlay_keeps_native_glyph_after_save_and_reopen(qtbot, 
             qtbot.mouseMove(view.viewport(), pos=end)
             qtbot.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=end)
 
-    _apply_drawing_edit(panel, draw)
+    _edit_and_close_drawing(panel, draw)
     assert not panel.design().replace_model_glyph
     assert [shape.kind for shape in panel.design().artwork] == ["line", "rectangle"]
     assert _preview_center(panel) == before
-    panel.save_button.click()
     reopened = ComponentLibrary(tmp_path, create_registry())
     assert reopened.load() == []
     editor = ComponentEditorPanel(reopened, initial_kind=original.kind)
@@ -195,7 +331,7 @@ def test_symbol_drawing_pin_length_is_applied_to_the_saved_component(qtbot, tmp_
         pins.setCurrentIndex(pins.findData("A"))
         dialog.findChild(QDoubleSpinBox, "symbolPinLength").setValue(1.25)
 
-    _apply_drawing_edit(panel, resize_pin)
+    _edit_and_close_drawing(panel, resize_pin)
     panel.save_button.click()
     reopened = ComponentLibrary(tmp_path, create_registry())
     assert reopened.load() == []
@@ -256,10 +392,10 @@ def test_grouped_controller_drawing_edits_pin_caption_without_remapping_pcb_pads
         dialog.undo.click()
         assert dialog.pin_appearance[pin_id].name_offset == caption_offsets["name"]
 
-    _apply_drawing_edit(panel, edit_pin)
+    _edit_and_close_drawing(panel, edit_pin)
     panel.name.setText("Grouped styled copy")
     panel.kind.setText("grouped-styled-copy")
-    panel.save_button.click()
+    panel.save_variant_button.click()
     reloaded_registry = create_registry()
     reopened = ComponentLibrary(tmp_path, reloaded_registry)
     assert reopened.load() == []
@@ -289,6 +425,47 @@ def test_grouped_controller_drawing_edits_pin_caption_without_remapping_pcb_pads
     exported = export_scene.parts[component["id"]]
     assert {role: item.sceneBoundingRect() for key, role, item in exported.editable_pin_caption_parts()
             if key == pin_id} == {role: item.sceneBoundingRect() for role, item in captions.items()}
+
+
+def test_virtual_pin_caption_offsets_survive_drawing_close_and_library_reload(qtbot, tmp_path):
+    from simulab_desktop.components import ComponentLibrary
+    from simulab_desktop.core.registry import create_registry
+    from simulab_desktop.core.variants import GROUPED_N16R8_KIND
+    from simulab_desktop.ui.canvas import ComponentItem
+    from simulab_desktop.ui.component_editor import ComponentEditorPanel
+
+    registry = create_registry()
+    library = ComponentLibrary(tmp_path, registry)
+    panel = ComponentEditorPanel(library, initial_kind=GROUPED_N16R8_KIND)
+    qtbot.addWidget(panel)
+    offsets = {"DEBUG": (-18.5, 12.0), "CONSOLE": (23.0, -7.5)}
+
+    def edit_captions(dialog):
+        for pin_id, offset in offsets.items():
+            dialog.view.pin_caption_moved.emit(pin_id, "name", offset)
+
+    _edit_and_close_drawing(panel, edit_captions)
+
+    reloaded_registry = create_registry()
+    reopened = ComponentLibrary(tmp_path, reloaded_registry)
+    assert reopened.load() == []
+    design = reopened.designs[GROUPED_N16R8_KIND]
+    assert {pin.pin_id: pin.appearance.name_offset for pin in design.pins if pin.pin_id in offsets} == offsets
+
+    def rendered(source):
+        component = source.create(GROUPED_N16R8_KIND)
+        component["properties"]["showPinLabels"] = True
+        return ComponentItem(component, source.get(GROUPED_N16R8_KIND), None, split_pin_captions=True)
+
+    original, saved = rendered(create_registry()), rendered(reloaded_registry)
+    for pin_id, offset in offsets.items():
+        assert saved.pins[pin_id].pos() == original.pins[pin_id].pos()
+        assert saved.pins[pin_id].definition["electricalType"] == original.pins[pin_id].definition["electricalType"]
+        old_position, new_position = (
+            next(caption.scenePos() for identity, role, caption in part.editable_pin_caption_parts()
+                 if identity == pin_id and role == "name") for part in (original, saved)
+        )
+        assert new_position == old_position + QPointF(*offset)
 
 
 def test_grouped_controller_outline_and_group_line_have_independent_visible_colors(qtbot, tmp_path, monkeypatch):
@@ -346,10 +523,10 @@ def test_grouped_controller_outline_and_group_line_have_independent_visible_colo
         assert dialog.artwork[index].stroke == group_color.name()
         assert dialog.body_style["bodyOutlineColor"] == body_color.name()
 
-    _apply_drawing_edit(panel, color_lines)
+    _edit_and_close_drawing(panel, color_lines)
     panel.name.setText("Grouped outline colors")
     panel.kind.setText("grouped-outline-colors")
-    panel.save_button.click()
+    panel.save_variant_button.click()
 
     reloaded = create_registry()
     assert ComponentLibrary(tmp_path, reloaded).load() == []
@@ -399,7 +576,7 @@ def test_dragging_a_pin_on_unnamed_drawing_saves_its_position_and_electrical_ide
         assert not dialog.pin_positions
         dialog.redo.click()
 
-    _apply_drawing_edit(panel, move_terminal)
+    _edit_and_close_drawing(panel, move_terminal)
     panel.name.setText("Moved terminal")
     panel.save_button.click()
     registry = create_registry()
@@ -433,10 +610,10 @@ def test_expanded_controller_symbol_body_round_trips_at_60_by_80_mm(qtbot, tmp_p
         dialog.findChild(QDoubleSpinBox, "symbolShapeHeight").setValue(80)
         assert dialog.frame_size == (1000, 1360)
 
-    _apply_drawing_edit(panel, resize)
+    _edit_and_close_drawing(panel, resize)
     panel.name.setText("Expanded grouped symbol")
     panel.kind.setText("expanded-grouped-symbol")
-    panel.save_button.click()
+    panel.save_variant_button.click()
 
     restored_registry = create_registry()
     reopened = ComponentLibrary(tmp_path, restored_registry)
@@ -506,10 +683,10 @@ def test_boxed_controller_pins_save_as_one_move_without_remapping_pads(qtbot, tm
         dialog.redo.click()
         assert dialog.pin_positions == moved
 
-    _apply_drawing_edit(panel, edit)
+    _edit_and_close_drawing(panel, edit)
     panel.name.setText("Grouped shifted pins")
     panel.kind.setText("grouped-shifted-pins")
-    panel.save_button.click()
+    panel.save_variant_button.click()
 
     new_registry = create_registry()
     reopened = ComponentLibrary(tmp_path, new_registry)
@@ -522,6 +699,8 @@ def test_boxed_controller_pins_save_as_one_move_without_remapping_pads(qtbot, tm
 
 def test_symbol_origin_pin_placement_and_typed_positions_round_trip(qtbot, tmp_path):
     from simulab_desktop.components import ComponentLibrary
+    from simulab_desktop.components.design import PinAppearance
+    from simulab_desktop.components.symbol_defaults import NEW_PIN_LEAD_LENGTH, new_pin_appearance
     from simulab_desktop.core.registry import create_registry
     from simulab_desktop.core.variants import GROUPED_N16R8_KIND
     from simulab_desktop.ui.component_editor import ComponentEditorPanel
@@ -597,10 +776,10 @@ def test_symbol_origin_pin_placement_and_typed_positions_round_trip(qtbot, tmp_p
             assert abs((after.points[1][axis] - after.points[0][axis]) -
                        (before.points[1][axis] - before.points[0][axis])) < .000002
 
-    _apply_drawing_edit(panel, edit_drawing)
+    _edit_and_close_drawing(panel, edit_drawing)
     panel.name.setText("Grouped layout datum")
     panel.kind.setText("grouped-layout-datum")
-    panel.save_button.click()
+    panel.save_variant_button.click()
 
     restored_registry = create_registry()
     reopened = ComponentLibrary(tmp_path, restored_registry)
@@ -609,6 +788,8 @@ def test_symbol_origin_pin_placement_and_typed_positions_round_trip(qtbot, tmp_p
     symbol = restored_registry.get(saved.kind)["symbol"]
     assert symbol["drawingOrigin"] == saved.drawing_origin == (round(160 / saved.width, 8), round(160 / saved.height, 8))
     pin = next(pin for pin in saved.pins if pin.pin_id == pin_id)
+    assert pin.lead_length == NEW_PIN_LEAD_LENGTH
+    assert pin.appearance == new_pin_appearance(PinAppearance())
     pin_x, pin_y = pin.drawn_position
     assert abs(pin_x * saved.width - 96) < .001 and abs(pin_y * saved.height - 112) < .001
     text_x, text_y = saved.artwork[-1].points[0]
@@ -640,7 +821,8 @@ def test_component_selection_tracks_real_parts_and_builtin_edits_save_as_variant
     entries = panel.findChild(QComboBox, "componentDesignEntry")
     entries.setCurrentIndex(entries.findData("resistor"))
     assert entries.currentData() == "resistor" and not models.isEnabled()
-    assert panel.findChild(QPushButton, "saveComponentDesign").text() == "Save as Variant"
+    assert panel.save_button.text() == "Save"
+    assert panel.save_variant_button.text() == "Save as Variant"
     name.setText("Panel resistor")
     number = panel.findChild(QLineEdit, "componentDesignProperty_resistanceOhms")
     number.setText("680")
@@ -648,7 +830,7 @@ def test_component_selection_tracks_real_parts_and_builtin_edits_save_as_variant
     events = []
     panel.saved.connect(lambda kind: events.append(("saved", kind)))
     panel.selection_changed.connect(lambda kind: events.append(("selected", kind)))
-    panel.findChild(QPushButton, "saveComponentDesign").click()
+    panel.save_variant_button.click()
     assert panel.selected_kind == "panel-resistor"
     assert events == [("saved", "panel-resistor"), ("selected", "panel-resistor")]
     assert registry.get("resistor") == built_in
@@ -661,7 +843,7 @@ def test_component_selection_tracks_real_parts_and_builtin_edits_save_as_variant
 
     entries.setCurrentIndex(entries.findData("resistor"))
     name.setText("Panel resistor")
-    panel.findChild(QPushButton, "saveComponentDesign").click()
+    panel.save_variant_button.click()
     assert panel.selected_kind == "resistor"
     assert registry.get("panel-resistor")["name"] == "Updated panel resistor"
     assert "already saved" in panel.status.text()
@@ -794,7 +976,7 @@ def test_led_variant_parameters_have_units_and_are_reloaded(qtbot, tmp_path):
         field.setText(str(value))
 
     panel.findChild(QLineEdit, "componentDesignName").setText("Test LED")
-    panel.findChild(QPushButton, "saveComponentDesign").click()
+    panel.save_variant_button.click()
     assert registry.create("test-led")["properties"] == library.designs["test-led"].properties
 
     reloaded_registry = create_registry()

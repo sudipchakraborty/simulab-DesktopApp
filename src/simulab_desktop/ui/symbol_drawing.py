@@ -1,12 +1,15 @@
 """@brief Detached schematic symbol editing workspace."""
 
+from __future__ import annotations
+
+from collections.abc import Callable
 from dataclasses import replace
 from math import ceil
 
 from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPainterPath, QPalette, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QButtonGroup, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
+    QAbstractItemView, QApplication, QButtonGroup, QColorDialog, QComboBox, QDialog, QFormLayout,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton, QScrollArea, QSizePolicy, QSplitter,
     QStackedWidget, QToolBar, QToolButton, QVBoxLayout, QWidget,
 )
@@ -17,17 +20,22 @@ from ..components.artwork import (DEFAULT_SYMBOL_BODY_BOUNDS, DEFAULT_SYMBOL_TEX
                                   SYMBOL_PATH_MAX_POINTS,
                                   SYMBOL_TEXT_MAX_LENGTH, move_symbol_control_point, normalize_symbol_body,
                                   symbol_control_points, translate_symbol_primitive)
-from ..components.design import (PIN_APPEARANCE_KEY, PIN_POSITION_MAX, PIN_POSITION_MIN, SYMBOL_DIMENSION_MAX,
-                                 PinAppearance, normalize_symbol_origin)
+from ..components.design import (PIN_APPEARANCE_KEY, PIN_CAPTION_OFFSET_LIMIT, PIN_NUMBER_MAX_LENGTH, PIN_POSITION_MAX,
+                                 PIN_POSITION_MIN, SYMBOL_DIMENSION_MAX, SYMBOL_PIN_LIMIT, PinAppearance, PinDesign,
+                                 authored_pin_definition, normalize_symbol_origin)
+from ..components.symbol_defaults import NEW_PIN_LEAD_LENGTH, new_pin_appearance
 from ..core.history import History
 from ..core.physics_parameters import LED_CHANNEL_LABELS, led_channels
 from ..core.schematic_geometry import LEAD_LENGTH_MAX
+from .bulk_properties import BulkPropertiesPanel
 from .editor_grid import EditorGridControls, EditorGridSettings, LengthSpinBox
 from .editor_icons import set_editor_icon
+from .symbol_bulk_properties import BulkPin, BulkShape, symbol_bulk_fields
 from .symbol_shape_dimensions import rebase_shape, resize_shape_dimension, shape_dimensions
 from .symbol_drawing_view import SymbolDrawingView
 from .symbol_font_family import SymbolFontFamilyControl
-from .symbol_pin_clipboard import copy_pin_appearance, read_pin_appearance
+from .symbol_pin_clipboard import CopiedPin, copy_pin_appearance, read_pin_appearance
+from .symbol_selection_clipboard import CopiedSymbolSelection, CopiedTerminal, copy_symbol_selection, read_symbol_selection
 from .symbol_terminal_properties import SymbolTerminalProperties
 from .theme import canvas_colors
 from .value_entry import bind_enter_commit
@@ -46,7 +54,11 @@ _PIN_FLIPS = (("Flip Horizontal", "symbolPinFlipHorizontal", (-1, 0, 0, 1)),
 _PIN_ROTATIONS = (("Rotate 90° Clockwise", "symbolPinRotateClockwise", (0, -1, 1, 0)),
                   ("Rotate 90° Counterclockwise", "symbolPinRotateCounterclockwise", (0, 1, -1, 0)))
 _EMPTY_PROPERTIES = "Select or draw an object to edit its properties."
-_PIN_GROUP_HELP = "Drag any highlighted pin to move the group."
+_PIN_SIDE_BY_DIRECTION = {(-1, 0): "right", (0, 1): "top", (0, -1): "bottom"}
+_BULK_SHAPE_STYLE = {"stroke_width": "width", "stroke_color": "stroke", "text_color": "stroke"}
+_BULK_BODY_STYLE = {"stroke_width": "outlineWidth", "stroke_color": "bodyOutlineColor", "fill": "bodyColor"}
+_BULK_PIN_STYLE = {"stroke_width": "width", "stroke_color": "stroke", "display_number": "number"}
+_SHAPE_DIMENSIONS = ("width", "height", "length", "text_size")
 
 
 def _tool_icon(kind, palette):
@@ -136,11 +148,15 @@ class SymbolDrawingDialog(QDialog):
     @param grid_settings Optional shared display-unit and grid settings from the editor.
     @param pin_lengths Optional explicit pin lengths in schematic units, keyed by pin ID.
     @param initial_object Optional initial row in the detached drawing object list.
+    @param save_drawing Optional callback that receives the drawing and whether it is closing.
+        Return None for success or an error message to keep the dialog open.
     """
 
     def __init__(self, component, definition, artwork, parent=None, *, grid_settings=None, pin_lengths=None,
-                 initial_object=None):
+                 initial_object=None, save_drawing: Callable[[SymbolDrawingDialog, bool], str | None] | None = None):
         super().__init__(parent)
+        self._save_drawing = save_drawing
+        self._saving_drawing = False
         self.setObjectName("symbolDrawingDialog")
         self.setWindowTitle("Edit Symbol Drawing")
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint)
@@ -157,17 +173,23 @@ class SymbolDrawingDialog(QDialog):
         self._pin_positions = {
             pin["id"]: tuple(pin["drawnPinPosition"]) for pin in definition.get("pins", ()) if "drawnPinPosition" in pin
         }
-        self._pins = {pin["id"]: pin for pin in definition.get("pins", ())
+        self._original_pin_definitions = tuple(definition.get("pins", ()))
+        self._added_pins: tuple[PinDesign, ...] = ()
+        self._pin_paste_point: QPointF | None = None
+        self._pins = {pin["id"]: pin for pin in self._original_pin_definitions
                       if not pin.get("electricalType", "").startswith("virtual")}
+        self._virtual_pins = {pin["id"]: pin for pin in self._original_pin_definitions if pin["id"] not in self._pins}
         self._pin_labels = {key: pin.get("displayLabel", pin.get("label", key)) for key, pin in self._pins.items()}
-        self._pin_appearance = {key: PinAppearance(**pin[PIN_APPEARANCE_KEY]) for key, pin in self._pins.items()
-                                if PIN_APPEARANCE_KEY in pin}
+        self._pin_appearance = {pin["id"]: PinAppearance(**pin[PIN_APPEARANCE_KEY])
+                                for pin in definition.get("pins", ()) if PIN_APPEARANCE_KEY in pin}
         self._body_style = {"shape": style.get("shape", "none"),
                             "bodyPinLayout": style.get("bodyPinLayout", False),
                             "bodyOutlineColor": style.get("bodyOutlineColor", ""),
                             "outlineWidth": style.get("outlineWidth", 1.2),
                             "bodyColor": style.get("bodyColor", "#1d2c3a")}
         self._default_body_color = self._body_style["bodyColor"]
+        self._default_pin_width = style.get("leadWidth", 1.8)
+        self._bulk_fields = {}
         self._pin_colors = {"stroke": style.get("leadColor") or canvas_colors()["ink"],
                             "text_color": style.get("textColor") or canvas_colors()["ink"]}
         self._pin_id = ""
@@ -214,14 +236,28 @@ class SymbolDrawingDialog(QDialog):
         workspace.addWidget(split, 1)
         layout.addLayout(workspace, 1)
 
+        self._save_error = QLabel()
+        self._save_error.setObjectName("symbolDrawingSaveError")
+        self._save_error.setTextFormat(Qt.TextFormat.PlainText)
+        self._save_error.setWordWrap(True)
+        self._save_error.hide()
+        layout.addWidget(self._save_error)
         footer = QHBoxLayout()
         footer.addWidget(self.status, 1)
         footer.addWidget(self.coordinates)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Apply Drawing")
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        footer.addWidget(buttons)
+        save_button = QPushButton("Save")
+        save_button.setObjectName("symbolDrawingSave")
+        save_button.setAutoDefault(False)
+        save_button.setEnabled(save_drawing is not None)
+        save_button.setToolTip("Save drawing changes and keep editing")
+        set_editor_icon(save_button, "save")
+        save_button.clicked.connect(lambda: self._save(closing=False))
+        footer.addWidget(save_button)
+        close_button = QPushButton("Close")
+        close_button.setObjectName("symbolDrawingClose")
+        close_button.setAutoDefault(False)
+        close_button.clicked.connect(self.close)
+        footer.addWidget(close_button)
         layout.addLayout(footer)
 
         self.view.selected.connect(self._select)
@@ -229,13 +265,20 @@ class SymbolDrawingDialog(QDialog):
         self.view.moved.connect(self._change_shape)
         self.view.selection_boxed.connect(self._select_group)
         self.view.group_moved.connect(self._change_group)
+        self.view.mixed_selection_boxed.connect(self._select_mixed_group)
+        self.view.mixed_group_moved.connect(self._change_mixed_group)
         self.view.pin_selected.connect(self._select_pin)
         self.view.pin_selection_boxed.connect(self._select_pins)
         self.view.pin_resized.connect(self._change_pin_length)
         self.view.pin_position_moved.connect(self._change_pin_position)
         self.view.pin_caption_moved.connect(self._change_pin_caption_position)
+        self.view.new_pin_placed.connect(self._add_new_pin)
         self._pin_menu = self._make_pin_menu()
         self.view.pin_context_requested.connect(self._open_pin_menu)
+        self._canvas_menu = self._make_canvas_menu()
+        self.view.canvas_context_requested.connect(self._open_canvas_menu)
+        self._selection_menu = self._make_selection_menu()
+        self.view.selection_context_requested.connect(self._open_selection_menu)
         self.view.pins_moved.connect(self._change_pin_group_positions)
         self.view.origin_changed.connect(self._change_origin)
         self.view.point_selected.connect(self.vertex.setCurrentIndex)
@@ -256,9 +299,12 @@ class SymbolDrawingDialog(QDialog):
         _shortcut(self.view, QKeySequence.StandardKey.SelectAll, self._select_all_objects)
         for widget in (self.view, self.shapes):
             _shortcut(widget, Qt.Key.Key_Delete, self._remove_shape)
+            _shortcut(widget, QKeySequence.StandardKey.Copy, self._copy_selection)
+            _shortcut(widget, QKeySequence.StandardKey.Cut, self._cut_selection)
+            _shortcut(widget, QKeySequence.StandardKey.Paste, self._paste_selection)
             for kind, _, key in _TOOLS:
                 _shortcut(widget, key, lambda kind=kind: self._activate_tool(kind))
-        self._activate_tool("select" if self._active >= 0 or self._pins else "line")
+        self._activate_tool("select" if self._active >= 0 or self._pins or self._virtual_pins else "line")
         self._refresh()
 
     @property
@@ -302,6 +348,11 @@ class SymbolDrawingDialog(QDialog):
         return dict(self._pin_appearance)
 
     @property
+    def added_pins(self) -> tuple[PinDesign, ...]:
+        """@brief Return the independent terminals added during this drawing session."""
+        return self._added_pins
+
+    @property
     def body_style(self):
         """@brief Return the generated body shape, pin layout option, and paint style."""
         return dict(self._body_style)
@@ -331,10 +382,14 @@ class SymbolDrawingDialog(QDialog):
         self.redo = self._tool_button("Redo", "symbolRedo", lambda: self._restore(self._history.redo()),
                                       hint="Redo (Ctrl+Y)", icon="redo", icon_only=True)
         self.duplicate = self._tool_button("Duplicate", "symbolDuplicate", self._duplicate_shape,
-                                           hint="Duplicate the selected shape (Ctrl+D)", icon="duplicate", icon_only=True)
+                                           hint="Duplicate the selection (Ctrl+D)", icon="duplicate", icon_only=True)
+        self.copy_selection = self._tool_button("Copy", "symbolCopySelection", self._copy_selection,
+                                                hint="Copy the selection (Ctrl+C)")
+        self.paste_selection = self._tool_button("Paste", "symbolPasteSelection", self._paste_selection,
+                                                 hint="Paste artwork and matching terminals (Ctrl+V)")
         self.remove = self._tool_button("Delete", "removeSymbolShape", self._remove_shape,
-                                        hint="Delete selected drawing objects (Delete)", icon="delete", icon_only=True)
-        for button in (self.undo, self.redo, self.duplicate, self.remove):
+                                        hint="Delete the selection (Delete)", icon="delete", icon_only=True)
+        for button in (self.undo, self.redo, self.copy_selection, self.paste_selection, self.duplicate, self.remove):
             bar.addWidget(button)
         bar.addSeparator()
         bar.addWidget(self._tool_button("Grid", "symbolGrid", self.view.set_grid_visible, checked=True,
@@ -400,7 +455,7 @@ class SymbolDrawingDialog(QDialog):
         heading.addWidget(_section("Objects"))
         heading.addStretch()
         self.select_all = self._tool_button("Select All", "symbolSelectAll", self._select_all_objects,
-                                           hint="Select all drawing objects (Ctrl+A)")
+                                           hint="Select all artwork and placed pins (Ctrl+A)")
         heading.addWidget(self.select_all)
         object_layout.addLayout(heading)
         self.shapes = QListWidget()
@@ -417,12 +472,11 @@ class SymbolDrawingDialog(QDialog):
         layer.addWidget(self.raise_)
         layer.addStretch()
         object_layout.addLayout(layer)
-        pin_form = QFormLayout()
+        self._pin_form = pin_form = QFormLayout()
         self.pin_choice = QComboBox()
         self.pin_choice.setObjectName("symbolPinChoice")
         self.pin_choice.addItem("Select a terminal…", "")
-        for pin_id in self._pins:
-            self.pin_choice.addItem(self._pin_choice_label(pin_id), pin_id)
+        self.pin_choice.setToolTip("Select an existing terminal to move it with Place Pin")
         self.pin_choice.currentIndexChanged.connect(lambda _: self._select_pin(self.pin_choice.currentData()))
         self.pin_length = self._number_field("symbolPinLength", 0, LEAD_LENGTH_MAX, 1)
         self.pin_length.setToolTip("Length from the fixed electrical connection to the inner end of the lead")
@@ -430,17 +484,12 @@ class SymbolDrawingDialog(QDialog):
             lambda length: self._change_pin_length(self._pin_id, length * SYMBOL_UNITS_PER_MM))
         self.pin_reset = self._tool_button("Reset", "symbolPinLengthReset", self._reset_pin_length,
                                            hint="Restore the original lead length")
-        pin_controls = QHBoxLayout()
+        self._pin_length_row = pin_controls = QHBoxLayout()
         pin_controls.addWidget(self.pin_length, 1)
         pin_controls.addWidget(self.pin_reset)
-        if self._pins:
-            pin_form.addRow("Terminal", self.pin_choice)
-            pin_form.addRow("Length", pin_controls)
-            object_layout.addLayout(pin_form)
-        else:
-            for field in (self.pin_choice, self.pin_length, self.pin_reset):
-                field.setParent(objects)
-                field.hide()
+        pin_form.addRow("Terminal", self.pin_choice)
+        pin_form.addRow("Length", pin_controls)
+        object_layout.addLayout(pin_form)
         column.addWidget(objects)
         column.addWidget(self._inspector(definition))
         column.setSizes([190, 330])
@@ -452,8 +501,6 @@ class SymbolDrawingDialog(QDialog):
         menu = QMenu(self)
         menu.setObjectName("symbolPinContextMenu")
         menu.addAction("Copy", self._copy_pin).setObjectName("symbolPinCopy")
-        self._paste_pin_action = menu.addAction("Paste", self._paste_pin)
-        self._paste_pin_action.setObjectName("symbolPinPaste")
         for transforms in (_PIN_FLIPS, _PIN_ROTATIONS):
             menu.addSeparator()
             for label, name, matrix in transforms:
@@ -464,8 +511,34 @@ class SymbolDrawingDialog(QDialog):
     def _open_pin_menu(self, pin_id, global_position):
         if pin_id in self._pins:
             self._select_pin(pin_id)
-            self._paste_pin_action.setEnabled(read_pin_appearance(QApplication.clipboard()) is not None)
             self._pin_menu.popup(global_position)
+
+    def _make_canvas_menu(self):
+        menu = QMenu(self)
+        menu.setObjectName("symbolCanvasContextMenu")
+        self._paste_pin_action = menu.addAction("Paste Pin", self._paste_pin)
+        self._paste_pin_action.setObjectName("symbolPinPaste")
+        return menu
+
+    def _open_canvas_menu(self, global_position, point):
+        self._pin_paste_point = QPointF(point)
+        self._paste_pin_action.setEnabled(self._can_add_new_pin(point)
+                                          and read_pin_appearance(QApplication.clipboard()) is not None)
+        self._canvas_menu.popup(global_position)
+
+    def _make_selection_menu(self):
+        menu = QMenu(self)
+        menu.setObjectName("symbolSelectionContextMenu")
+        menu.addAction("Copy", self._copy_selection)
+        menu.addAction("Cut", self._cut_selection)
+        self._paste_group_action = menu.addAction("Paste", self._paste_selection)
+        menu.addSeparator()
+        menu.addAction("Delete", self._remove_shape)
+        return menu
+
+    def _open_selection_menu(self, global_position):
+        self._paste_group_action.setEnabled(read_symbol_selection(QApplication.clipboard()) is not None)
+        self._selection_menu.popup(global_position)
 
     def _inspector(self, definition):
         panel = QWidget()
@@ -519,6 +592,19 @@ class SymbolDrawingDialog(QDialog):
         self.terminal_properties.position_changed.connect(self._change_pin_coordinate)
         self.terminal_properties.position_reset.connect(self._reset_pin_position)
         self.inspector_stack.addWidget(self.terminal_properties)
+        self.bulk_properties = BulkPropertiesPanel()
+        self.bulk_properties.property_changed.connect(self._apply_bulk_property)
+        self.inspector_stack.addWidget(self.bulk_properties)
+        self.virtual_caption_properties = QWidget()
+        caption_layout = QVBoxLayout(self.virtual_caption_properties)
+        caption_layout.setContentsMargins(8, 8, 8, 0)
+        self.reset_virtual_caption = QPushButton("Reset caption position")
+        self.reset_virtual_caption.setObjectName("symbolResetVirtualCaption")
+        self.reset_virtual_caption.setAutoDefault(False)
+        self.reset_virtual_caption.clicked.connect(self._reset_virtual_caption_position)
+        caption_layout.addWidget(self.reset_virtual_caption, alignment=Qt.AlignmentFlag.AlignLeft)
+        caption_layout.addStretch()
+        self.inspector_stack.addWidget(self.virtual_caption_properties)
 
         self.vertex = QComboBox()
         self.vertex.setObjectName("symbolPointChoice")
@@ -596,6 +682,7 @@ class SymbolDrawingDialog(QDialog):
         for field in (self.x, self.y, self.stroke_width, self.pin_length, *self._dimension_fields.values()):
             field.set_unit(unit)
         self.terminal_properties.set_unit(unit)
+        self.bulk_properties.set_unit(unit)
         self.view.set_display_unit(unit)
 
     @staticmethod
@@ -615,12 +702,19 @@ class SymbolDrawingDialog(QDialog):
 
     def _activate_tool(self, tool):
         button = self._tool_buttons[tool]
-        if button.isEnabled() and (tool != "pin" or self._pins):
+        if button.isEnabled():
+            was_placing_pin = self._tool == "pin"
             self._tool = tool
             button.setChecked(True)
             self.view.set_tool(tool)
-            if tool == "pin" and not self._pin_id:
-                self._select_pin(next(iter(self._pins)))
+            self.pin_choice.setItemText(0, "New Pin" if tool == "pin" else "Select a terminal…")
+            if tool == "pin":
+                self._select(-1)
+            elif was_placing_pin and self._pin_id:
+                self._show_pin_length()
+                self._show_pin_properties()
+            elif was_placing_pin:
+                self._select(-1)
             self._update_status()
 
     def _update_status(self):
@@ -633,26 +727,58 @@ class SymbolDrawingDialog(QDialog):
     def _cancel_tool(self):
         self._activate_tool("select")
 
-    def accept(self):
-        self.view.finish_path()
-        super().accept()
+    def accept(self) -> None:
+        """@brief Save the edited drawing before accepting the dialog."""
+        self._save(closing=True)
+
+    def closeEvent(self, event) -> None:
+        """@brief Save the drawing when the window or Close button requests closure."""
+        event.setAccepted(not self.isVisible() or self._save(closing=True))
+
+    def _save(self, *, closing: bool) -> bool:
+        if self._saving_drawing:
+            return False
+        self._saving_drawing = True
+        try:
+            if (focused := self.focusWidget()) is not None:
+                focused.clearFocus()
+            self.view.finish_path()
+            error = self._save_drawing(self, closing) if self._save_drawing is not None else None
+            if error is not None:
+                self.status.clear()
+                self._save_error.setText(f"Could not save drawing. {error}")
+                self._save_error.show()
+                return False
+            self._save_error.hide()
+            if closing:
+                super().accept()
+            else:
+                self.status.setText("Drawing saved.")
+            return True
+        finally:
+            self._saving_drawing = False
 
     def _refresh(self):
         selection, pin_id, pin_group = self._selection, self._pin_id, self._pin_group
+        pin_definitions = (*self._original_pin_definitions,
+                           *(authored_pin_definition(pin) for pin in self._added_pins))
+        self._pins = {pin["id"]: pin for pin in pin_definitions
+                      if not pin.get("electricalType", "").startswith("virtual")}
         self.view.set_artwork(self.artwork, self._active, body_bounds=self.body_bounds,
                               pin_lengths=self._pin_lengths, pin_positions=self._pin_positions,
                               pin_appearance=self._pin_appearance, pin_labels=self._pin_labels,
-                              body_style=self.body_style, frame_size=self._frame_size)
+                              body_style=self.body_style, frame_size=self._frame_size,
+                              pin_definitions=pin_definitions)
         with QSignalBlocker(self.shapes):
             self.shapes.clear()
             for index, shape in enumerate(self.artwork, start=1):
                 self.shapes.addItem(QListWidgetItem(self._icons[shape.kind], f"{index}   {shape.kind.title()}"))
             if self.view.has_body:
                 self.shapes.addItem(QListWidgetItem(self._icons["rectangle"], "Symbol body"))
-        self.select_all.setEnabled(self.shapes.count() > 0)
+        self.select_all.setEnabled(bool(self.shapes.count() or self.view.placed_pin_ids()))
         full = len(self.artwork) >= SYMBOL_ARTWORK_MAX
         for tool, button in self._tool_buttons.items():
-            button.setEnabled(bool(self._pins) if tool == "pin" else tool in ("select", "measure", "origin") or not full)
+            button.setEnabled(tool in ("select", "measure", "origin", "pin") or not full)
         if not self._tool_buttons[self._tool].isEnabled():
             self._activate_tool("select")
         self.undo.setEnabled(self._history.can_undo)
@@ -662,11 +788,15 @@ class SymbolDrawingDialog(QDialog):
         self.view.set_origin(QPointF(origin_x * size.width(), origin_y * size.height()))
         self.reset_origin.setEnabled(self._drawing_origin is not None)
         with QSignalBlocker(self.pin_choice):
-            for index in range(1, self.pin_choice.count()):
-                self.pin_choice.setItemText(index, self._pin_choice_label(self.pin_choice.itemData(index)))
-        if pin_group:
+            self.pin_choice.clear()
+            self.pin_choice.addItem("New Pin" if self._tool == "pin" else "Select a terminal…", "")
+            for key in self._pins:
+                self.pin_choice.addItem(self._pin_choice_label(key), key)
+        if selection and pin_group:
+            self._select_mixed_group(selection, pin_group)
+        elif pin_group:
             self._select_pins(pin_group)
-        elif pin_id:
+        elif pin_id in self._pins or pin_id in self._virtual_pins:
             self._select_pin(pin_id)
         else:
             self._select_group(selection)
@@ -678,32 +808,58 @@ class SymbolDrawingDialog(QDialog):
 
     def _select_all_objects(self):
         self._activate_tool("select")
-        self._select_group(tuple(range(self.shapes.count())))
+        self._select_mixed_group(tuple(range(self.shapes.count())), self.view.placed_pin_ids())
+
+    def _selected_pin_ids(self):
+        placed = set(self.view.placed_pin_ids())
+        selected = self._pin_group or ((self._pin_id,) if self._pin_id else ())
+        return tuple(pin_id for pin_id in selected if pin_id in placed)
+
+    def _update_selection_commands(self):
+        count = len(self._selection)
+        selected = bool(count or self._selected_pin_ids())
+        self.copy_selection.setEnabled(selected)
+        self.remove.setEnabled(selected)
+        self.duplicate.setEnabled(selected and len(self.artwork) + count <= SYMBOL_ARTWORK_MAX)
 
     def _select_group(self, indices):
-        if len(indices) < 2:
+        self._select_mixed_group(indices, ())
+
+    def _select_mixed_group(self, indices, pin_ids):
+        indices = tuple(index for index in indices if self.view.object_at(index) is not None)
+        pin_ids = tuple(pin_id for pin_id in pin_ids if pin_id in self._pins)
+        if not indices and pin_ids:
+            self._select_pins(pin_ids)
+            return
+        if not pin_ids and len(indices) < 2:
             self._select(indices[0] if indices else -1)
             return
-        self._select(-1)
-        self._selection = tuple(index for index in indices if self.view.object_at(index) is not None)
-        if len(self._selection) == 1:
-            self._select(self._selection[0])
-            return
+        self._select(-1, updating_group=True)
+        self._selection = indices
+        self._pin_group = pin_ids
         with QSignalBlocker(self.shapes):
             for index in self._selection:
                 self.shapes.item(index).setSelected(True)
-        self.remove.setEnabled(bool(self._selection))
-        self.properties.setText(f"{len(self._selection)} objects selected")
-        self.view.select_group(self._selection)
+        if pin_ids:
+            objects = "object" if len(indices) == 1 else "objects"
+            pins = "pin" if len(pin_ids) == 1 else "pins"
+            self.properties.setText(f"{len(indices)} {objects} and {len(pin_ids)} {pins} selected")
+            self.view.select_mixed_group(indices, pin_ids)
+        else:
+            self.properties.setText(f"{len(indices)} objects selected")
+            self.view.select_group(indices)
+        self._show_bulk_properties()
+        self._update_selection_commands()
         self._update_status()
 
-    def _select(self, index):
+    def _select(self, index, *, updating_group=False):
         point_index = self.vertex.currentIndex() if index == self._active else 0
         self._active = index
         self._selection = (index,) if index >= 0 else ()
         self._pin_id = ""
         self._pin_group = ()
-        self._empty_properties.setText(_EMPTY_PROPERTIES)
+        self._empty_properties.setText("Click the canvas to place a new pin." if self._tool == "pin"
+                                       else _EMPTY_PROPERTIES)
         self._show_pin_length()
         shape = self.view.object_at(index)
         editable_shape = 0 <= index < len(self.artwork)
@@ -729,10 +885,10 @@ class SymbolDrawingDialog(QDialog):
             self.text.setText(shape.text if is_text else "")
         title = shape.kind.title() if editable_shape else "Symbol body"
         self.properties.setText(f"{title} properties" if shape else "Properties")
-        self.inspector_stack.setCurrentIndex(1 if shape else 0)
+        if not updating_group:
+            self.inspector_stack.setCurrentIndex(1 if shape else 0)
         self.inspector.setEnabled(shape is not None)
-        self.remove.setEnabled(shape is not None)
-        self.duplicate.setEnabled(editable_shape and len(self.artwork) < SYMBOL_ARTWORK_MAX)
+        self._update_selection_commands()
         self.lower.setEnabled(editable_shape and index > 0)
         self.raise_.setEnabled(0 <= index < len(self.artwork) - 1)
         self.stroke_width.setEnabled(shape is not None)
@@ -763,7 +919,7 @@ class SymbolDrawingDialog(QDialog):
         self._update_status()
 
     def _select_pin(self, pin_id):
-        if self._tool not in ("select", "pin"):
+        if self._tool not in ("select", "pin") or (self._tool == "pin" and pin_id in self._virtual_pins):
             self._activate_tool("select")
         if not pin_id or self._selection or self._pin_group:
             self._select(-1)
@@ -772,6 +928,7 @@ class SymbolDrawingDialog(QDialog):
             self.view.select_pin(pin_id)
             self._show_pin_length()
             self._show_pin_properties()
+            self._update_selection_commands()
             self._update_status()
 
     def _select_pins(self, pin_ids):
@@ -781,21 +938,130 @@ class SymbolDrawingDialog(QDialog):
             return
         if self._tool != "select":
             self._activate_tool("select")
-        self._select(-1)
+        self._select(-1, updating_group=True)
         self._pin_group = pin_group
         self.view.select_pins(pin_group)
         self.properties.setText(f"{len(pin_group)} pins selected")
-        self._empty_properties.setText(_PIN_GROUP_HELP)
+        self._show_bulk_properties()
+        self._update_selection_commands()
         self._update_status()
+
+    def _show_bulk_properties(self):
+        shapes = []
+        for index in self._selection:
+            shape = self.view.object_at(index)
+            is_body = index == len(self.artwork)
+            if is_body:
+                shape = replace(shape, stroke=self._body_style["bodyOutlineColor"])
+            shapes.append(BulkShape(shape, self._shape_coordinate_limits(index), is_body=is_body))
+        pins = tuple(BulkPin(self._pin_labels[pin_id], self._pin_appearance.get(pin_id, PinAppearance()),
+                             self.view.pin_length(pin_id), pin_id in self._pin_lengths)
+                     for pin_id in self._selected_pin_ids())
+        channels = tuple((self.channel.itemText(index), self.channel.itemData(index))
+                         for index in range(1, self.channel.count()))
+        size = self.view.symbol_size()
+        fields = symbol_bulk_fields(shapes, pins, (size.width(), size.height()),
+                                    pin_width=self._default_pin_width, channels=channels)
+        self._bulk_fields = {field.key: field for field in fields}
+        self.bulk_properties.show_fields(fields)
+        self.inspector_stack.setCurrentWidget(self.bulk_properties)
+
+    def _apply_bulk_property(self, key, value):
+        """@brief Validate a shared edit and apply it to the selection in one undo step."""
+        if self.inspector_stack.currentWidget() is not self.bulk_properties or key not in self._bulk_fields:
+            return
+        field = self._bulk_fields[key]
+        if field.kind == "length" and value is not None:
+            value = round(value * SYMBOL_UNITS_PER_MM, 8)
+        if key in ("pin_name", "text"):
+            value = value.strip()
+            if not value or not value.isprintable():
+                self._show_bulk_properties()
+                return
+
+        selection, pins = self._selection, self._selected_pin_ids()
+        try:
+            artwork, bounds, body_styles = self._bulk_shape_edits(selection, key, value)
+            appearances = self._bulk_pin_appearances(pins, key, value)
+        except ValueError:
+            self._show_bulk_properties()
+            return
+
+        changed_length = key == "lead_length" and any(self._pin_lengths.get(pin) != value for pin in pins)
+        changed_name = key == "pin_name" and any(self._pin_labels[pin] != value for pin in pins)
+        changed_shapes = (artwork, bounds) != (self.artwork, self.body_bounds) or bool(body_styles)
+        if not (changed_length or changed_name or changed_shapes or appearances):
+            return
+
+        self._history.replace_current(self._draft_state(self.artwork, self.body_bounds, selection))
+        if bounds != self.body_bounds:
+            self._preserve_pin_leads(bounds)
+        self._body_style.update(body_styles)
+        for pin_id, appearance in appearances.items():
+            self._store_pin_appearance(pin_id, appearance)
+        if changed_length:
+            for pin_id in pins:
+                if value is None:
+                    self._pin_lengths.pop(pin_id, None)
+                else:
+                    self._pin_lengths[pin_id] = value
+        if changed_name:
+            self._pin_labels.update(dict.fromkeys(pins, value))
+        self._commit_state(artwork, bounds, selection)
+
+    def _bulk_shape_edits(self, indices, key, value):
+        artwork, bounds, body_styles = list(self.artwork), self.body_bounds, {}
+        size = self.view.symbol_size()
+        for index in indices:
+            shape = self.view.object_at(index)
+            if key in _SHAPE_DIMENSIONS:
+                limits = self._shape_coordinate_limits(index)
+                changed = resize_shape_dimension(shape, size.width(), size.height(), key, value,
+                                                 coordinate_limits=limits)
+                if index < len(artwork):
+                    artwork[index] = changed
+                elif changed != shape:
+                    bounds = normalize_symbol_body((*changed.points[0], *changed.points[1]))
+            elif index < len(artwork):
+                attr = _BULK_SHAPE_STYLE.get(key, key)
+                artwork[index] = replace(shape, **{attr: value})
+            else:
+                attr = _BULK_BODY_STYLE[key]
+                new_value = self._default_body_color if key == "fill" and not value else value
+                if self._body_style[attr] != new_value:
+                    body_styles[attr] = new_value
+        return tuple(artwork), bounds, body_styles
+
+    def _bulk_pin_appearances(self, pin_ids, key, value):
+        if key in ("lead_length", "pin_name"):
+            return {}
+        attr = _BULK_PIN_STYLE.get(key, key)
+        appearances = {}
+        for pin_id in pin_ids:
+            original = self._pin_appearance.get(pin_id, PinAppearance())
+            changed = replace(original, **{attr: value})
+            if changed != original:
+                appearances[pin_id] = changed
+        return appearances
 
     def _pin_choice_label(self, pin_id):
         label = self._pin_labels.get(pin_id) or pin_id
-        return f"{pin_id} · {label}" if pin_id != label else label
+        identifier = self._pins[pin_id].get("symbolPinNumber", pin_id)
+        title = f"{identifier} · {label}" if identifier != label else label
+        appearance = self._pin_appearance.get(pin_id)
+        return f"{title} (unplaced)" if appearance is not None and appearance.placed is False else title
 
     def _show_pin_properties(self):
         pin_id = self._pin_id
+        appearance = self._pin_appearance.get(pin_id, PinAppearance())
+        if pin_id in self._virtual_pins:
+            pin = self._virtual_pins[pin_id]
+            self.properties.setText(pin.get("displayLabel", pin.get("label", pin_id)))
+            self.reset_virtual_caption.setEnabled(appearance.name_offset is not None or appearance.number_offset is not None)
+            self.inspector_stack.setCurrentWidget(self.virtual_caption_properties)
+            return
         pin = self._pins[pin_id]
-        pads = pin.get("padNumbers", (pin.get("padNumber", pin_id),))
+        pads = pin.get("padNumbers", (pin.get("padNumber", pin.get("symbolPinNumber", pin_id)),))
         size = self.view.symbol_size()
         endpoint = self.view.pin_endpoint(pin_id)
         origin = self.view.origin
@@ -806,16 +1072,21 @@ class SymbolDrawingDialog(QDialog):
         ranges = tuple((lower - offset, upper - offset) for (lower, upper), offset in zip(limits, offsets, strict=True))
         self.properties.setText("Terminal properties")
         self.inspector_stack.setCurrentIndex(2)
+        if self._tool == "pin":
+            appearance = new_pin_appearance(appearance)
         self.terminal_properties.show_pin(
-            self._pin_labels[pin_id], self._pin_appearance.get(pin_id, PinAppearance()),
+            self._pin_labels[pin_id], appearance,
             number=", ".join(map(str, pads)), endpoint=relative, limits=ranges,
-            can_reset_position=pin_id in self._pin_positions, colors=self._pin_colors,
+            can_reset_position=pin_id in self._pin_positions and not pin.get("schematicOnly"), colors=self._pin_colors,
             font_sizes=self.view.pin_font_sizes(pin_id),
         )
 
-    def _shape_coordinate_limits(self):
-        if self.view.has_body and self._active == len(self.artwork):
-            return 0.0, 1.0
+    def _shape_coordinate_limits(self, index=None):
+        if index is None:
+            index = self._active
+        if self.view.has_body and index == len(self.artwork):
+            if self.body_bounds is None or all(0 <= coordinate <= 1 for coordinate in self.body_bounds):
+                return 0.0, 1.0
         return SYMBOL_ARTWORK_COORDINATE_MIN, SYMBOL_ARTWORK_COORDINATE_MAX
 
     def _show_dimensions(self, shape):
@@ -878,11 +1149,15 @@ class SymbolDrawingDialog(QDialog):
         self._frame_size = frame
 
     def _show_pin_length(self):
+        has_lead = self._pin_id in self._pins
         with QSignalBlocker(self.pin_choice):
-            self.pin_choice.setCurrentIndex(self.pin_choice.findData(self._pin_id))
-        self.pin_length.setEnabled(bool(self._pin_id))
-        self.pin_reset.setEnabled(self._pin_id in self._pin_lengths)
-        self.pin_length.set_value_mm(self.view.pin_length(self._pin_id) / SYMBOL_UNITS_PER_MM)
+            self.pin_choice.setCurrentIndex(self.pin_choice.findData(self._pin_id if has_lead else ""))
+        self._pin_form.setRowVisible(self._pin_length_row, has_lead or self._tool == "pin")
+        self.pin_length.setEnabled(has_lead)
+        self.pin_reset.setEnabled(has_lead and self._pin_id in self._pin_lengths)
+        length = (self.view.pin_placement_length(self._pin_id) if self._tool == "pin"
+                  else self.view.pin_length(self._pin_id))
+        self.pin_length.set_value_mm(length / SYMBOL_UNITS_PER_MM)
 
     def _show_point(self):
         point = self.vertex.currentIndex()
@@ -958,7 +1233,7 @@ class SymbolDrawingDialog(QDialog):
     def _restore(self, state):
         if state is not None:
             (self._artwork, self._body_bounds, self._selection, lengths, positions, labels, appearances,
-             body_style, selected_pin, self._drawing_origin, self._pin_group, self._frame_size) = state
+             body_style, selected_pin, self._drawing_origin, self._pin_group, self._frame_size, self._added_pins) = state
             self._pin_lengths = dict(lengths)
             self._pin_positions = dict(positions)
             self._pin_labels = dict(labels)
@@ -972,7 +1247,7 @@ class SymbolDrawingDialog(QDialog):
         return (artwork, bounds, selection, tuple(sorted(self._pin_lengths.items())),
                 tuple(sorted(self._pin_positions.items())), tuple(sorted(self._pin_labels.items())),
                 tuple(sorted(self._pin_appearance.items())), tuple(sorted(self._body_style.items())), self._pin_id,
-                self._drawing_origin, self._pin_group, self._frame_size)
+                self._drawing_origin, self._pin_group, self._frame_size, self._added_pins)
 
     def _commit_state(self, artwork, bounds, selection):
         self._restore(self._history.commit(self._draft_state(artwork, bounds, selection)))
@@ -1008,10 +1283,22 @@ class SymbolDrawingDialog(QDialog):
 
     def _change_pin_position(self, pin_id, point):
         position = self._normalized_pin_position(point)
-        if position is not None and position != self._pin_positions.get(pin_id):
-            self._pin_id = pin_id
-            self._pin_positions[pin_id] = position
-            self._commit_state(self.artwork, self.body_bounds, ())
+        if position is None:
+            return
+        appearance = self._pin_appearance.get(pin_id, PinAppearance())
+        placed = new_pin_appearance(appearance) if self._tool == "pin" else appearance
+        if placed.placed is False:
+            placed = replace(placed, placed=None)
+        current_length = self.view.pin_length(pin_id)
+        length = self.view.pin_placement_length(pin_id) if self._tool == "pin" else current_length
+        if position == self._pin_positions.get(pin_id) and placed == appearance and length == current_length:
+            return
+        self._pin_id = pin_id
+        self._pin_positions[pin_id] = position
+        self._store_pin_appearance(pin_id, placed)
+        if length != current_length:
+            self._pin_lengths[pin_id] = length
+        self._commit_state(self.artwork, self.body_bounds, ())
 
     def _change_pin_group_positions(self, points):
         if len(self._pin_group) < 2 or points.keys() != set(self._pin_group):
@@ -1038,7 +1325,7 @@ class SymbolDrawingDialog(QDialog):
             self._show_pin_properties()
 
     def _reset_pin_position(self):
-        if self._pin_id in self._pin_positions:
+        if self._pin_id in self._pin_positions and not self._pins[self._pin_id].get("schematicOnly"):
             del self._pin_positions[self._pin_id]
             self._commit_state(self.artwork, self.body_bounds, ())
 
@@ -1058,20 +1345,70 @@ class SymbolDrawingDialog(QDialog):
         if role in ("name", "number"):
             self._set_pin_appearance(pin_id, {f"{role}_offset": offset})
 
+    def _reset_virtual_caption_position(self):
+        if self._pin_id in self._virtual_pins:
+            self._set_pin_appearance(self._pin_id, {"name_offset": None, "number_offset": None})
+
     def _copy_pin(self):
         if (direction := self.view.pin_direction(self._pin_id)) is not None:
             appearance = self._pin_appearance.get(self._pin_id, PinAppearance())
             copy_pin_appearance(QApplication.clipboard(), replace(appearance, direction=_pin_axis(direction)),
-                                self.view.pin_length(self._pin_id))
+                                self.view.pin_length(self._pin_id), label=self._pin_labels[self._pin_id])
 
     def _paste_pin(self):
-        pin_id = self._pin_id
+        point, self._pin_paste_point = self._pin_paste_point, None
         copied = read_pin_appearance(QApplication.clipboard())
-        if pin_id in self._pins and copied is not None:
-            appearance, length = copied
-            number = self._pin_appearance.get(pin_id, PinAppearance()).number
-            direction = self._pin_direction_override(pin_id, appearance.direction)
-            self._apply_pin_appearance(pin_id, replace(appearance, number=number, direction=direction), length=length)
+        if point is not None and copied is not None:
+            self._add_new_pin(point, copied=copied)
+
+    def _can_add_new_pin(self, point: QPointF) -> bool:
+        return (len(self._original_pin_definitions) + len(self._added_pins) < SYMBOL_PIN_LIMIT
+                and self.view.new_pin_position_available(point))
+
+    def _next_pin_number(self) -> str:
+        """@brief Allocate a default label number outside the existing pad and display numbers."""
+        numbers = set()
+        for pin_id, pin in self._pins.items():
+            appearance = self._pin_appearance.get(pin_id)
+            values = (pin_id, pin.get("padNumber"), pin.get("symbolPinNumber"),
+                      appearance.number if appearance else None, *pin.get("padNumbers", ()))
+            for value in values:
+                digits = str(value)
+                if digits.isascii() and digits.isdecimal() and len(digits) <= PIN_NUMBER_MAX_LENGTH:
+                    numbers.add(int(digits))
+        number = max(numbers, default=0) + 1
+        if len(str(number)) > PIN_NUMBER_MAX_LENGTH:
+            number = 1
+        while number in numbers or f"user-pin-{number}" in self._pins:
+            number += 1
+        return str(number)
+
+    def _add_new_pin(self, point: QPointF, *, copied: CopiedPin | None = None):
+        """@brief Start an independent terminal at the snapped position and keep it in drawing history."""
+        if not self._can_add_new_pin(point):
+            return
+        position = self._normalized_pin_position(point.toTuple())
+        if position is None:
+            return
+        number = self._next_pin_number()
+        pin_id = f"user-pin-{number}"
+        default_label = f"Pin {number}" if len(number) <= 44 else number
+        label = copied.label if copied and copied.label else default_label
+        appearance = copied.appearance if copied else new_pin_appearance(PinAppearance())
+        length = copied.length if copied and copied.length is not None else NEW_PIN_LEAD_LENGTH
+        side = _PIN_SIDE_BY_DIRECTION.get(appearance.direction, "left")
+        pin = PinDesign(pin_id, label, side, lead_length=length, drawn_position=position,
+                        appearance=appearance, schematic_only=True, schematic_number=number)
+
+        self._history.replace_current(self._draft_state(self.artwork, self.body_bounds, self._selection))
+        self._added_pins += (pin,)
+        self._pin_positions[pin_id] = position
+        self._pin_lengths[pin_id] = length
+        self._pin_labels[pin_id] = label
+        self._store_pin_appearance(pin_id, appearance)
+        self._pin_id = pin_id if copied else ""
+        self._pin_group = ()
+        self._commit_state(self.artwork, self.body_bounds, ())
 
     def _transform_pin(self, matrix):
         pin_id = self._pin_id
@@ -1090,7 +1427,8 @@ class SymbolDrawingDialog(QDialog):
         return None if baseline is not None and baseline.toTuple() == direction else direction
 
     def _set_pin_appearance(self, pin_id, style):
-        if pin_id not in self._pins:
+        caption_only = pin_id in self._virtual_pins and style.keys() <= {"name_offset", "number_offset"}
+        if pin_id not in self._pins and not caption_only:
             return
         try:
             appearance = replace(self._pin_appearance.get(pin_id, PinAppearance()), **style)
@@ -1106,11 +1444,14 @@ class SymbolDrawingDialog(QDialog):
             return
         if length_changed:
             self._pin_lengths[pin_id] = length
+        self._store_pin_appearance(pin_id, appearance)
+        self._commit_state(self.artwork, self.body_bounds, ())
+
+    def _store_pin_appearance(self, pin_id, appearance):
         if appearance.overrides():
             self._pin_appearance[pin_id] = appearance
         else:
             self._pin_appearance.pop(pin_id, None)
-        self._commit_state(self.artwork, self.body_bounds, ())
 
     def _reset_pin_length(self):
         if self._pin_id in self._pin_lengths:
@@ -1122,25 +1463,118 @@ class SymbolDrawingDialog(QDialog):
             self._commit((*self.artwork, shape), len(self.artwork))
 
     def _remove_shape(self):
-        if not self._selection:
+        pins = self._selected_pin_ids()
+        if not self._selection and not pins:
             return
         members = set(self._selection)
         artwork = tuple(shape for index, shape in enumerate(self.artwork) if index not in members)
         removing_body = self.view.has_body and len(self.artwork) in members
+        if removing_body or pins:
+            self._history.replace_current(self._draft_state(self.artwork, self.body_bounds, self._selection))
         if removing_body:
             self._body_style.update(shape="none", bodyPinLayout=True)
+        if pins:
+            for pin_id in pins:
+                appearance = self._pin_appearance.get(pin_id, PinAppearance())
+                self._store_pin_appearance(pin_id, replace(appearance, placed=False))
+            self._pin_id = ""
+            self._pin_group = ()
+        if removing_body or pins:
             self._commit_state(artwork, self.body_bounds, ())
         else:
             selected = min(self._active, len(artwork) - 1) if len(members) == 1 else -1
             self._commit(artwork, selected)
 
     def _duplicate_shape(self):
-        if not 0 <= self._active < len(self.artwork) or len(self.artwork) >= SYMBOL_ARTWORK_MAX:
+        if not self.duplicate.isEnabled():
+            return
+        if not 0 <= self._active < len(self.artwork):
+            self._paste_layout(self._capture_selection())
             return
         shape = self.artwork[self._active]
         delta = tuple(.05 if max(values) <= SYMBOL_ARTWORK_COORDINATE_MAX - .05 else -.05
                       for values in zip(*shape.points, strict=True))
         self._add_shape(translate_symbol_primitive(shape, delta))
+
+    def _capture_selection(self):
+        frame = self.view.symbol_size()
+        shapes = tuple(self.view.object_at(index) for index in self._selection)
+        pins = {}
+        for pin_id in self._selected_pin_ids():
+            direction = self.view.pin_direction(pin_id)
+            appearance = self._pin_appearance.get(pin_id, PinAppearance())
+            if direction is not None:
+                appearance = replace(appearance, direction=_pin_axis(direction))
+            length = self.view.pin_length(pin_id)
+            pins[pin_id] = CopiedTerminal(self.view.pin_endpoint(pin_id),
+                                          length if length <= LEAD_LENGTH_MAX else None,
+                                          replace(appearance, number=None, placed=None))
+        return CopiedSymbolSelection((frame.width(), frame.height()), shapes, pins)
+
+    def _copy_selection(self):
+        selection = self._capture_selection()
+        if len(selection.artwork) > SYMBOL_ARTWORK_MAX:
+            self.status.setText("The selection contains too many drawing objects to copy.")
+            return False
+        if not selection.artwork and not selection.terminals:
+            return False
+        copy_symbol_selection(QApplication.clipboard(), selection)
+        return True
+
+    def _cut_selection(self):
+        if self._copy_selection():
+            self._remove_shape()
+
+    def _paste_selection(self):
+        selection = read_symbol_selection(QApplication.clipboard())
+        if selection is not None:
+            self._paste_layout(selection)
+
+    def _paste_layout(self, selection):
+        if len(self.artwork) + len(selection.artwork) > SYMBOL_ARTWORK_MAX:
+            self.status.setText("There is no room for all copied drawing objects.")
+            return
+        terminals = {key: item for key, item in selection.terminals.items() if key in self._pins}
+        if not selection.artwork and not terminals:
+            self.status.setText("There are no matching terminals in this symbol.")
+            return
+        frame = self.view.symbol_size()
+        old_width, old_height = selection.size
+        step_x, step_y = self.view.selection_paste_delta()
+        for step in range(1, 9):
+            dx, dy = step_x * step, step_y * step
+            points = {key: (item.position[0] + dx, item.position[1] + dy) for key, item in terminals.items()}
+            if not self.view.pin_positions_available(points):
+                continue
+            normalized = {key: self._normalized_pin_position(point) for key, point in points.items()}
+            if None in normalized.values():
+                continue
+            try:
+                artwork = tuple(replace(shape, points=tuple(
+                    ((x * old_width + dx) / frame.width(), (y * old_height + dy) / frame.height())
+                    for x, y in shape.points)) for shape in selection.artwork)
+            except ValueError:
+                break
+            if artwork and all(shape in self.artwork for shape in artwork):
+                continue
+            self._apply_pasted_layout(artwork, normalized, terminals)
+            return
+        self.status.setText("The copied selection does not fit near its original position.")
+
+    def _apply_pasted_layout(self, artwork, positions, terminals):
+        self._history.replace_current(self._draft_state(self.artwork, self.body_bounds, self._selection))
+        self._pin_positions.update(positions)
+        for pin_id, item in terminals.items():
+            previous = self._pin_appearance.get(pin_id, PinAppearance())
+            direction = self._pin_direction_override(pin_id, item.appearance.direction)
+            appearance = replace(item.appearance, number=previous.number, direction=direction, placed=None)
+            self._store_pin_appearance(pin_id, appearance)
+            if item.length is not None:
+                self._pin_lengths[pin_id] = item.length
+        selection = tuple(range(len(self.artwork), len(self.artwork) + len(artwork)))
+        self._pin_id = next(iter(terminals)) if len(terminals) == 1 and not selection else ""
+        self._pin_group = () if self._pin_id else tuple(terminals)
+        self._commit_state((*self.artwork, *artwork), self.body_bounds, selection)
 
     def _reorder(self, offset):
         destination = self._active + offset
@@ -1162,7 +1596,47 @@ class SymbolDrawingDialog(QDialog):
         body = changes.get(len(self.artwork))
         bounds = normalize_symbol_body((*body.points[0], *body.points[1])) if body is not None else self.body_bounds
         if (artwork, bounds) != (self.artwork, self.body_bounds):
+            self._history.replace_current(self._draft_state(self.artwork, self.body_bounds, self._selection))
+            if bounds != self.body_bounds:
+                self._preserve_pin_leads(bounds)
             self._commit_state(artwork, bounds, tuple(changes))
+
+    def _change_mixed_group(self, changes, points):
+        if not points or changes.keys() != set(self._selection) or points.keys() != set(self._pin_group):
+            return
+        if len(changes) == self.shapes.count() and points.keys() == set(self.view.placed_pin_ids()):
+            points = self.view.carry_virtual_pin_positions(points)
+        positions = {pin_id: self._normalized_pin_position(point) for pin_id, point in points.items()}
+        if None in positions.values():
+            return
+        artwork = tuple(changes.get(index, shape) for index, shape in enumerate(self.artwork))
+        body = changes.get(len(self.artwork))
+        bounds = normalize_symbol_body((*body.points[0], *body.points[1])) if body is not None else self.body_bounds
+        self._history.replace_current(self._draft_state(self.artwork, self.body_bounds, self._selection))
+        if bounds != self.body_bounds:
+            self._preserve_pin_leads(bounds)
+        self._pin_positions.update(positions)
+        self._commit_state(artwork, bounds, self._selection)
+
+    def _preserve_pin_leads(self, bounds):
+        for pin_id in self.view.placed_pin_ids():
+            length = self.view.pin_length(pin_id)
+            direction = self.view.pin_direction(pin_id)
+            if length <= LEAD_LENGTH_MAX and direction is not None:
+                self._pin_lengths[pin_id] = length
+                appearance = self._pin_appearance.get(pin_id, PinAppearance())
+                self._store_pin_appearance(pin_id, replace(appearance, direction=_pin_axis(direction)))
+        for pin_id in self.view.pin_ids():
+            shift = self.view.pin_caption_body_shift(pin_id, bounds)
+            if not shift:
+                continue
+            appearance = self._pin_appearance.get(pin_id, PinAppearance())
+            offsets = {}
+            for key in ("name_offset", "number_offset"):
+                x, y = getattr(appearance, key) or (0.0, 0.0)
+                limit = PIN_CAPTION_OFFSET_LIMIT
+                offsets[key] = (min(limit, max(-limit, x - shift)), y)
+            self._store_pin_appearance(pin_id, replace(appearance, **offsets))
 
     def _update_style(self, **style):
         if 0 <= self._active < len(self.artwork):

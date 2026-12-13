@@ -2,7 +2,7 @@
 
 from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter
-from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QGraphicsView, QLineEdit, QListWidget, QPushButton, QToolButton
+from PySide6.QtWidgets import QComboBox, QDialog, QGraphicsView, QLineEdit, QListWidget, QPushButton, QToolButton
 
 from simulab_desktop.components import ComponentLibrary
 from simulab_desktop.components.artwork import encode_symbol_artwork
@@ -66,7 +66,7 @@ def test_stock_led_diode_is_selectable_and_its_removal_survives_reload(qtbot, tm
             assert drawings.currentRow() == dialog.artwork.index(diode)
             dialog.findChild(QToolButton, "removeSymbolShape").click()
             assert diode not in dialog.artwork
-            dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Ok).click()
+            assert dialog.close()
         finally:
             if dialog.isVisible():
                 dialog.reject()
@@ -76,7 +76,7 @@ def test_stock_led_diode_is_selectable_and_its_removal_survives_reload(qtbot, tm
     assert panel.design().replace_model_glyph
     assert panel.design().artwork
     assert all(shape.kind != "polygon" for shape in panel.design().artwork)
-    panel.findChild(QPushButton, "saveComponentDesign").click()
+    panel.save_variant_button.click()
     reopened = create_registry()
     assert not ComponentLibrary(tmp_path, reopened).load()
     definition = reopened.get("led-without-a-diode")
@@ -92,7 +92,7 @@ def test_saved_compact_led_still_indicates_current(qtbot, tmp_path):
     panel = ComponentEditorPanel(library, initial_kind="led-blue", compact=True)
     qtbot.addWidget(panel)
     panel.findChild(QLineEdit, "componentDesignName").setText("Compact blue indicator")
-    panel.findChild(QPushButton, "saveComponentDesign").click()
+    panel.save_variant_button.click()
 
     reopened = create_registry()
     assert not ComponentLibrary(tmp_path, reopened).load()

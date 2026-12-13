@@ -32,6 +32,7 @@ PIN_CAPTION_GAP_MAX = 1000.0
 PIN_CAPTION_OFFSET_LIMIT = 4 * SYMBOL_DIMENSION_MAX
 PIN_POSITION_MIN, PIN_POSITION_MAX = -4.0, 5.0
 PIN_NUMBER_MAX_LENGTH = 48
+SYMBOL_PIN_LIMIT = 200
 _KIND = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 _DEVICE = re.compile(r"con|prn|aux|nul|com[0-9]|lpt[0-9]")
 _COLOR = re.compile(r"#[0-9a-fA-F]{6}")
@@ -133,6 +134,7 @@ class PinAppearance:
     @param number_font_family Font family for the number, or empty to inherit the default.
     @param name_font_family Font family for the name, or empty to inherit the default.
     @param direction Optional cardinal direction from the wiring endpoint toward the inner lead in local scene axes.
+    @param placed Whether to draw the terminal, or None for the default placed state.
     """
 
     stroke: str = ""
@@ -150,6 +152,7 @@ class PinAppearance:
     number_font_family: str = ""
     name_font_family: str = ""
     direction: tuple[int, int] | None = None
+    placed: bool | None = None
 
     def __post_init__(self):
         for color, name in ((self.stroke, "Pin lead color"), (self.text_color, "Pin text color")):
@@ -169,6 +172,8 @@ class PinAppearance:
         for visibility in (self.show_name, self.show_number):
             if visibility is not None and type(visibility) is not bool:
                 raise ValueError("Pin caption visibility must be a boolean.")
+        if self.placed is not None and type(self.placed) is not bool:
+            raise ValueError("Pin placement visibility must be a boolean.")
         validate_symbol_font_family(self.number_font_family)
         validate_symbol_font_family(self.name_font_family)
         if self.direction is not None:
@@ -199,9 +204,9 @@ class PinAppearance:
 
 @dataclass(frozen=True)
 class PinDesign:
-    """@brief Change the appearance of a terminal without changing its connection identity.
+    """@brief Store the editable geometry and stable identity of a symbol terminal.
 
-    @param pin_id Stable pin ID supplied by the electrical model.
+    @param pin_id Stable pin ID for schematic connections.
     @param label Display text on the component.
     @param side Symbol edge, either left, right, top, or bottom.
     @param edge_position Optional percent from the top or left of the symbol edge.
@@ -210,6 +215,8 @@ class PinDesign:
     @param lead_length Optional drawn lead length in scene units, keeping the terminal fixed.
     @param drawn_position Optional free terminal position normalized to the symbol bounds.
     @param appearance Optional cosmetic lead and pin caption overrides.
+    @param schematic_only Whether the terminal has no simulation model or PCB pad mapping.
+    @param schematic_number Stable display number assigned to a schematic-only terminal.
     """
 
     pin_id: str
@@ -221,6 +228,8 @@ class PinDesign:
     lead_length: float | None = None
     drawn_position: tuple[float, float] | None = None
     appearance: PinAppearance | None = None
+    schematic_only: bool = False
+    schematic_number: str = ""
 
 
 @dataclass(frozen=True)
@@ -296,7 +305,7 @@ def make_component_design(kind: str, model: str, model_definition: dict) -> Comp
     @return A new draft with copied defaults and independent pin presentations.
     """
     pins = model_definition["pins"]
-    midpoint = (len(pins) + 1) // 2
+    midpoint = (sum(pin.get("schematicOnly") is not True for pin in pins) + 1) // 2
     symbol = model_definition.get("symbol", {})
     default_width = 240 if model_definition.get("category") == "Microcontroller" else 220
     return ComponentDesign(
@@ -312,6 +321,8 @@ def make_component_design(kind: str, model: str, model_definition: dict) -> Comp
                 lead_length=pin.get("drawnLeadLength"),
                 drawn_position=pin.get("drawnPinPosition"),
                 appearance=PinAppearance(**pin[PIN_APPEARANCE_KEY]) if PIN_APPEARANCE_KEY in pin else None,
+                schematic_only=pin.get("schematicOnly") is True,
+                schematic_number=pin.get("symbolPinNumber", ""),
             )
             for index, pin in enumerate(pins)
         ),
@@ -391,7 +402,7 @@ def _typed_defaults(model: str, values: dict, model_definition: dict) -> dict:
 
 
 def _check_pin_positions(design, definitions):
-    counts = Counter(pin.side for pin in design.pins)
+    counts = Counter(pin.side for pin in design.pins if not pin.schematic_only)
     rows = Counter()
     height = symbol_body_height(design.height, max(counts["left"], counts["right"]))
     positions = {}
@@ -414,7 +425,8 @@ def _check_pin_positions(design, definitions):
         if point in positions:
             raise ValueError(f"Pins {positions[point]} and {pin.pin_id} occupy the same position.")
         positions[point] = pin.pin_id
-        rows[pin.side] += 1
+        if not pin.schematic_only:
+            rows[pin.side] += 1
 
 
 def _kicad_pin_definition(pin: PinDesign) -> dict:
@@ -440,6 +452,53 @@ def _kicad_pin_definition(pin: PinDesign) -> dict:
             "padNumber": imported.numbers[0], "padNumbers": imported.numbers,
             "pinPoint": imported.point, "pinInnerPoint": imported.inner_point,
             "showPinName": imported.show_name, "showPinNumber": imported.show_number}
+
+
+def _apply_pin_drawing(pin: PinDesign, definition: dict) -> dict:
+    _text(pin.label, "Pin label", 48)
+    if pin.side not in PIN_SIDES:
+        raise ValueError("Pin side must be left, right, top, or bottom.")
+    definition = {**definition, "displayLabel": pin.label, "side": pin.side}
+    for key in ("edgePosition", "drawnLeadLength", "drawnPinPosition", PIN_APPEARANCE_KEY):
+        definition.pop(key, None)
+    if pin.edge_position is not None:
+        if type(pin.edge_position) not in (int, float) or not .01 <= pin.edge_position <= 99.99:
+            raise ValueError(f"Position of pin {pin.pin_id} must be Auto or 0.01–99.99%.")
+        definition["edgePosition"] = pin.edge_position
+    if pin.lead_length is not None:
+        if type(pin.lead_length) not in (int, float) or not LEAD_LENGTH_MIN <= pin.lead_length <= LEAD_LENGTH_MAX:
+            raise ValueError(f"Lead length of pin {pin.pin_id} must be {LEAD_LENGTH_MIN:g}–{LEAD_LENGTH_MAX:g}.")
+        definition["drawnLeadLength"] = pin.lead_length
+    if pin.drawn_position is not None:
+        point = pin.drawn_position
+        if not isinstance(point, tuple) or len(point) != 2 or any(
+            type(value) not in (int, float) or not PIN_POSITION_MIN <= value <= PIN_POSITION_MAX for value in point
+        ):
+            raise ValueError(f"Position of pin {pin.pin_id} is outside the supported symbol drawing area.")
+        definition["drawnPinPosition"] = point
+    if pin.appearance is not None:
+        if not isinstance(pin.appearance, PinAppearance):
+            raise ValueError("Invalid pin appearance.")
+        if appearance := pin.appearance.overrides():
+            definition[PIN_APPEARANCE_KEY] = appearance
+    return definition
+
+
+def authored_pin_definition(pin: PinDesign) -> dict:
+    """@brief Render an independent terminal without assigning a model pin or PCB pad.
+    @param pin Schematic-only terminal with an explicit position and stable number.
+    @return A detached pin definition for the authoring preview and the component registry.
+    """
+    if (pin.schematic_only is not True or pin.kicad is not None or pin.model_pin_id != ""
+            or pin.drawn_position is None or pin.edge_position is not None):
+        raise ValueError("A schematic-only terminal requires a drawn position and no model or KiCad mapping.")
+    if not isinstance(pin.pin_id, str) or not re.fullmatch(r"[\w.-]{1,100}", pin.pin_id, re.ASCII):
+        raise ValueError("Symbol pin IDs must be valid and unique.")
+    _text(pin.schematic_number, "Symbol pin number", PIN_NUMBER_MAX_LENGTH)
+    return _apply_pin_drawing(pin, {
+        "id": pin.pin_id, "label": pin.label, "electricalType": "passive", "schematicOnly": True,
+        "symbolPinNumber": pin.schematic_number, "showPinNumber": True,
+    })
 
 
 def component_definition(design: ComponentDesign, model_definition: dict | None) -> dict:
@@ -501,21 +560,26 @@ def component_definition(design: ComponentDesign, model_definition: dict | None)
     if imported and (design.model != "" or design.properties != {}):
         raise ValueError("An imported KiCad symbol cannot supply simulation properties.")
     model_pins = {} if imported else {pin["id"]: pin for pin in model_definition["pins"]}
-    if not isinstance(design.pins, tuple) or len(design.pins) > 200:
-        raise ValueError("A symbol can contain up to 200 pins.")
+    if not isinstance(design.pins, tuple) or len(design.pins) > SYMBOL_PIN_LIMIT:
+        raise ValueError(f"A symbol can contain up to {SYMBOL_PIN_LIMIT} pins.")
     pins, seen, model_groups = [], set(), {}
     for pin in design.pins:
         if (not isinstance(pin, PinDesign) or not isinstance(pin.pin_id, str)
                 or not re.fullmatch(r"[\w.-]{1,100}", pin.pin_id, re.ASCII) or pin.pin_id in seen):
             raise ValueError("Symbol pin IDs must be valid and unique.")
+        seen.add(pin.pin_id)
+        if type(pin.schematic_only) is not bool:
+            raise ValueError("Schematic-only pin participation must be boolean.")
+        if pin.schematic_only:
+            pins.append(authored_pin_definition(pin))
+            continue
+        if pin.schematic_number != "":
+            raise ValueError("Only a schematic-only terminal can have a schematic pin number.")
         target = pin.model_pin_id or pin.pin_id
         if not isinstance(pin.model_pin_id, str) or (pin.model_pin_id and (imported or pin.kicad is None)):
             raise ValueError("Only a modeled KiCad terminal can redirect a model pin.")
         if not imported and target not in model_pins:
             raise ValueError("Every terminal must use a pin from the selected model.")
-        _text(pin.label, "Pin label", 48)
-        if pin.side not in PIN_SIDES:
-            raise ValueError("Pin side must be left, right, top, or bottom.")
         native_pin = {} if imported else deepcopy(model_pins[target])
         if imported or pin.kicad is not None:
             presentation = _kicad_pin_definition(pin)
@@ -523,38 +587,20 @@ def component_definition(design: ComponentDesign, model_definition: dict | None)
                 # A drawing import may move a terminal but never changes its electrical type.
                 presentation.pop("electricalType")
             native_pin.update(presentation)
-        definition = {**native_pin, "displayLabel": pin.label, "side": pin.side}
         if not imported:
-            definition["id"] = pin.pin_id
+            native_pin["id"] = pin.pin_id
             model_groups.setdefault(target, []).append(pin.pin_id)
             if target != pin.pin_id:
-                definition["enginePinId"] = target
-        definition.pop("edgePosition", None)
-        if pin.edge_position is not None:
-            if type(pin.edge_position) not in (int, float) or not .01 <= pin.edge_position <= 99.99:
-                raise ValueError(f"Position of pin {pin.pin_id} must be Auto or 0.01–99.99%.")
-            definition["edgePosition"] = pin.edge_position
-        definition.pop("drawnLeadLength", None)
-        if pin.lead_length is not None:
-            if type(pin.lead_length) not in (int, float) or not LEAD_LENGTH_MIN <= pin.lead_length <= LEAD_LENGTH_MAX:
-                raise ValueError(f"Lead length of pin {pin.pin_id} must be {LEAD_LENGTH_MIN:g}–{LEAD_LENGTH_MAX:g}.")
-            definition["drawnLeadLength"] = pin.lead_length
-        definition.pop("drawnPinPosition", None)
-        if pin.drawn_position is not None:
-            point = pin.drawn_position
-            if not isinstance(point, tuple) or len(point) != 2 or any(
-                type(value) not in (int, float) or not PIN_POSITION_MIN <= value <= PIN_POSITION_MAX for value in point
-            ):
-                raise ValueError(f"Position of pin {pin.pin_id} is outside the supported symbol drawing area.")
-            definition["drawnPinPosition"] = point
-        definition.pop(PIN_APPEARANCE_KEY, None)
-        if pin.appearance is not None:
-            if not isinstance(pin.appearance, PinAppearance):
-                raise ValueError("Invalid pin appearance.")
-            if appearance := pin.appearance.overrides():
-                definition[PIN_APPEARANCE_KEY] = appearance
-        pins.append(definition)
-        seen.add(pin.pin_id)
+                native_pin["enginePinId"] = target
+        pins.append(_apply_pin_drawing(pin, native_pin))
+    numbers = {number.casefold() for pin in pins if pin.get("schematicOnly") is not True
+               for number in pin.get("padNumbers", (pin.get("padNumber", pin["id"]),))}
+    for pin in pins:
+        if pin.get("schematicOnly") is True:
+            number = pin["symbolPinNumber"].casefold()
+            if number in numbers:
+                raise ValueError(f"Symbol pin number {pin['symbolPinNumber']} is already in use.")
+            numbers.add(number)
     if imported or any(pin.kicad is not None or pin.edge_position is not None or pin.drawn_position is not None
                        for pin in design.pins):
         _check_pin_positions(design, pins)

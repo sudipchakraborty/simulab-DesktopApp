@@ -8,10 +8,11 @@ class ControllerIslands:
     """@brief Partition the included components without losing implicit wire connectivity.
     @param project Circuit with unique component IDs and valid wire endpoints.
     @param targets Mapping from controller instance ID to its supported firmware target.
+    @param pins Optional catalogue lookup to exclude schematic-only terminals.
     """
 
-    def __init__(self, project: dict, targets: dict[str, str]):
-        self.project = simulation_circuit(project)
+    def __init__(self, project: dict, targets: dict[str, str], pins=None):
+        self.project = simulation_circuit(project, pins)
         self._parts = {part["id"]: part for part in self.project["components"]}
         self.targets = {identity: target for identity, target in targets.items() if identity in self._parts}
         self._neighbors = {identity: set() for identity in self._parts}

@@ -1,13 +1,14 @@
 """Check that the three desktop component selectors use the same catalog."""
 
 import pytest
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFileDialog, QMessageBox
+from PySide6.QtCore import QTimer, Qt
+from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QPushButton
 
 from simulab_desktop.components import ComponentDesign, ComponentLibrary
 from simulab_desktop.core.documents import new_workspace
 from simulab_desktop.core.registry import create_registry
 from simulab_desktop.ui.main_window import MainWindow
+from simulab_desktop.ui.symbol_drawing import SymbolDrawingDialog
 
 
 _N16R8 = "yd-esp32-s3-n16r8"
@@ -137,13 +138,68 @@ def test_both_n16r8_symbols_and_real_44_pad_footprints_follow_editor_selection(c
     variant = "grouped-controller-copy"
     workspace.component.name.setText("Grouped controller copy")
     workspace.component.kind.setText(variant)
-    workspace.component.save_button.click()
+    workspace.component.save_variant_button.click()
     check_controller(variant)
     _assert_catalog_parity(window, workspace)
     circuit = new_workspace(window.registry, variant)["circuit"]
     projected = window.registry.engine_project(circuit)["components"][0]
     assert projected["kind"] == "yd-esp32-s3"
     assert projected["properties"]["memoryVariant"] == "N16R8"
+
+
+def test_closing_drawing_saves_the_original_grouped_controller_and_its_placed_symbol(catalog_window, qtbot, tmp_path):
+    window = catalog_window
+    workspace = _open_on_canvas_part(window, _GROUPED_N16R8)
+    panel = workspace.component
+    definition = window.registry.get(_GROUPED_N16R8)
+    original_name = definition["name"]
+    artwork_index = 0
+    pad_mapping = {pin["id"]: pin["padNumber"] for pin in definition["pins"] if "padNumber" in pin}
+    placed_id = window.project["components"][-1]["id"]
+    catalog_kinds = set(window.registry.definitions)
+    assert panel.save_button.text() == "Save"
+    assert panel.name.text() == original_name and panel.kind.text() == _GROUPED_N16R8
+    assert len(pad_mapping) == 44
+
+    def close_drawing(edit):
+        dialog = panel.findChild(SymbolDrawingDialog)
+        try:
+            assert not any(button.text() == "Apply Drawing" for button in dialog.findChildren(QPushButton))
+            if edit:
+                dialog.shapes.setCurrentRow(artwork_index)
+                assert dialog.stroke_width.isEnabled()
+                dialog.stroke_width.set_unit("mm")
+                dialog.stroke_width.setValue(.25)
+                assert dialog.artwork[artwork_index].width == 4
+            assert dialog.close()
+        finally:
+            if dialog.isVisible():
+                dialog.done(QDialog.DialogCode.Rejected)
+
+    QTimer.singleShot(0, lambda: close_drawing(False))
+    panel.edit_drawing_button.click()
+    assert _GROUPED_N16R8 not in window.component_library.designs
+    QTimer.singleShot(0, lambda: close_drawing(True))
+    panel.edit_drawing_button.click()
+    assert panel.design().artwork[artwork_index].width == 4
+
+    stored = window.component_library.designs[_GROUPED_N16R8]
+    assert stored.name == original_name and stored.kind == _GROUPED_N16R8
+    assert stored.artwork[artwork_index].width == 4
+    assert window.scene.parts[placed_id].definition["symbol"]["artwork"][artwork_index]["width"] == 4
+    assert panel.selected_kind == panel.entry.currentData() == workspace.footprint.component.currentData() == _GROUPED_N16R8
+    assert set(window.registry.definitions) == catalog_kinds
+    _assert_catalog_parity(window, workspace)
+    qtbot.waitUntil(lambda: len(workspace.footprint.footprint().pads) == 44, timeout=5000)
+    assert {pad.pin_id: pad.number for pad in workspace.footprint.footprint().pads} == pad_mapping
+
+    reloaded_registry = create_registry()
+    reloaded = ComponentLibrary(tmp_path / "components", reloaded_registry)
+    assert reloaded.load() == []
+    assert reloaded.designs[_GROUPED_N16R8] == stored
+    reloaded_definition = reloaded_registry.get(_GROUPED_N16R8)
+    assert reloaded_definition["name"] == original_name
+    assert {pin["id"]: pin["padNumber"] for pin in reloaded_definition["pins"] if "padNumber" in pin} == pad_mapping
 
 
 def test_nonphysical_parts_are_selectable_in_both_editors_without_fake_footprints(catalog_window):

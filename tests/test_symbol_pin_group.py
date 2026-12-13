@@ -83,7 +83,12 @@ def test_box_selected_pins_move_together_with_one_undo(grouped_symbol, qtbot, sh
     target = anchor + QPointF(4, -step - 4)
     qtbot.mousePress(viewport, Qt.MouseButton.LeftButton, pos=_pixel(view, anchor))
     _move(view, target)
-    assert _positions(view) == before and not dialog.undo.isEnabled()
+    preview = {pin_id: point + expected_offset if pin_id in pin_ids else point for pin_id, point in before.items()}
+    assert _positions(view) == preview
+    assert {pin_id: view.pin_endpoint(pin_id) for pin_id in before} == {
+        pin_id: point.toTuple() for pin_id, point in before.items()
+    }
+    assert not dialog.pin_positions and not dialog.undo.isEnabled()
     assert view._pending_pins_delta == expected_offset
     with qtbot.waitSignal(view.pins_moved) as moved:
         qtbot.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=_pixel(view, target))

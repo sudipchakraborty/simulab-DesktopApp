@@ -740,7 +740,7 @@ class MainWindow(QMainWindow):
         self.scene.set_project(self.project)
         self.scene.set_sheet(project_sheets(self.project)[0]["id"])
         self._refresh_sheets(reset_properties=True)
-        self.instruments.set_project(simulation_circuit(self.project))
+        self.instruments.set_project(simulation_circuit(self.project, self.registry.pins))
         self.scene.clear_projection()
         self.firmware_label.setText("Source: no firmware")
         self.firmware_label.setToolTip("")
@@ -811,7 +811,7 @@ class MainWindow(QMainWindow):
         self._refresh_scope_sources()
         self._loaded_key = None
         self.scene.clear_projection()
-        self.instruments.set_project(simulation_circuit(self.project))
+        self.instruments.set_project(simulation_circuit(self.project, self.registry.pins))
         self.state_label.setText("No firmware loaded")
         self.time_label.setText("0.000 s")
         self.firmware_label.setText("Source: no firmware")
@@ -1257,8 +1257,8 @@ class MainWindow(QMainWindow):
         before = self._circuit_content(self.project)
         after = self._circuit_content(project)
         design_changed = after != before
-        before = simulation_circuit(before)
-        after = simulation_circuit(after)
+        before = simulation_circuit(before, self.registry.pins)
+        after = simulation_circuit(after, self.registry.pins)
         circuit_changed = after != before
         flags_changed = ({part["id"]: part["noConnectPins"] for part in self.project["components"] if part.get("noConnectPins")}
                          != {part["id"]: part["noConnectPins"] for part in project["components"] if part.get("noConnectPins")})
@@ -1884,7 +1884,7 @@ class MainWindow(QMainWindow):
     def _source_key(self):
         self._sync_sources()
         data = {"board": self.document["board"], "files": self.document["files"],
-                "circuit": simulation_circuit(self._circuit_content(self.project))}
+                "circuit": simulation_circuit(self._circuit_content(self.project), self.registry.pins)}
         return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
     @staticmethod
@@ -1952,12 +1952,12 @@ class MainWindow(QMainWindow):
         if len(targets) == 1 and self.runtime_owner != "controllers":
             self._load_image(image.data, image.image_format, "manual", image.filename)
             return
-        project, members = self._controller_projection(ControllerIslands(self.project, targets), identifier)
+        project, members = self._controller_projection(ControllerIslands(self.project, targets, self.registry.pins), identifier)
         self._cancel_pending()
         if self.runtime_owner != "controllers":
             self.runtime.invalidate()
             self.scene.clear_projection()
-            self.instruments.set_project(simulation_circuit(self.project))
+            self.instruments.set_project(simulation_circuit(self.project, self.registry.pins))
         self.runtime_owner = "controllers"
         self._loaded_key = None
         self.controller_runtime.remember(identifier, image)
@@ -2030,7 +2030,7 @@ class MainWindow(QMainWindow):
                       if state == "error"]
             if failed:
                 raise ValueError("Reload firmware for the controllers that reported errors: " + ", ".join(failed))
-            islands = ControllerIslands(self.project, targets)
+            islands = ControllerIslands(self.project, targets, self.registry.pins)
             prepared = self.controller_runtime.states()
             projects = {identity: self._controller_projection(islands, identity) for identity in targets
                         if identity not in prepared}

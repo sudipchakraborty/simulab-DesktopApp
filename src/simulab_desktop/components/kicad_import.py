@@ -43,19 +43,20 @@ def bind_kicad_model(design: ComponentDesign, model: str, model_definition: dict
     @param design New schematic draft with original KiCad geometry and physical pad numbers.
     @param model Built-in model selected for this new component.
     @param model_definition Detached definition supplied by the host registry.
-    @param pin_map Complete mapping from draft pin IDs to model pin IDs.
+    @param pin_map Complete mapping from the KiCad terminals to model pin IDs.
     @param shared_terminals Retain distinct physical terminals that share the same model pin.
     @return Modeled draft with stable model IDs and the same physical pin metadata.
     """
-    if design.model or any(pin.kicad is None for pin in design.pins):
+    kicad_pins = [pin for pin in design.pins if not pin.schematic_only]
+    if design.model or any(pin.kicad is None for pin in kicad_pins):
         raise ValueError("Choose a KiCad drawing without a simulation model.")
     model_pins = {pin["id"] for pin in model_definition["pins"]}
-    if (pin_map.keys() != {pin.pin_id for pin in design.pins} or set(pin_map.values()) != model_pins
+    if (pin_map.keys() != {pin.pin_id for pin in kicad_pins} or set(pin_map.values()) != model_pins
             or (not shared_terminals and len(pin_map) != len(model_pins))):
         raise ValueError("Map all KiCad terminals to every simulation pin.")
     seed = make_component_design(design.kind, model, model_definition)
     if shared_terminals:
-        pins = tuple(replace(pin, model_pin_id=pin_map[pin.pin_id]) for pin in design.pins)
+        pins = tuple(pin if pin.schematic_only else replace(pin, model_pin_id=pin_map[pin.pin_id]) for pin in design.pins)
     else:
-        pins = tuple(replace(pin, pin_id=pin_map[pin.pin_id]) for pin in design.pins)
+        pins = tuple(pin if pin.schematic_only else replace(pin, pin_id=pin_map[pin.pin_id]) for pin in design.pins)
     return replace(design, model=model, properties=seed.properties, pins=pins)

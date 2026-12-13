@@ -108,6 +108,21 @@ def test_rotated_terminal_exports_with_fixed_wiring_point_and_accepts_kicad_orie
     assert imported.kicad.inner_point[1] < imported.kicad.point[1]
 
 
+def test_exterior_body_and_unplaced_pin_are_exported_without_losing_the_pin(tmp_path):
+    original, _ = _led_draft()
+    native = replace(original.pins[0], appearance=PinAppearance(placed=False))
+    draft = replace(original, body_bounds=(-.15, -.1, .85, .9), pins=(native, original.pins[1]))
+    model = create_registry().get("led")
+    edit = stage_symbol_edit(tmp_path, draft, component_definition(draft, model))
+    document = KiCadSymbolLibrary.load(edit.item_file).symbol(edit.item_name)
+    source = edit.item_file.read_text(encoding="utf-8")
+    assert [(pin.number, pin.hidden) for pin in document.pins] == [(native.pin_id, True), ("K", False)]
+
+    edit.item_file.write_text(source.replace("hide (name", "(name"), encoding="utf-8")
+    restored = apply_symbol_edit(edit, draft).pins[0]
+    assert restored.pin_id == native.pin_id and restored.appearance is None
+
+
 def test_kicad_round_trip_preserves_native_body_and_separate_drawing_overlays(tmp_path):
     original, _ = _led_draft()
     default_outline = "#768956"

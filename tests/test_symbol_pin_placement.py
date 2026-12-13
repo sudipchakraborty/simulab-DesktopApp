@@ -1,4 +1,4 @@
-"""@brief Exercise point placement of existing model terminals in the symbol view."""
+"""@brief Exercise point placement of symbol pins in the drawing view."""
 
 import pytest
 from PySide6.QtCore import QEvent, QPointF, Qt
@@ -43,14 +43,25 @@ def test_place_pin_snaps_selected_terminal_on_release(pin_canvas, qtbot):
     assert target == (100, 60)
 
 
-def test_no_drop_without_selection_or_at_occupied_endpoint(pin_canvas, qtbot):
+def test_new_pin_drop_snaps_and_rejects_an_occupied_endpoint(pin_canvas, qtbot):
     view = pin_canvas
     viewport = view.viewport()
     occupied = view.mapFromScene(QPointF(*view.pin_endpoint("K")))
+    with qtbot.assertNotEmitted(view.new_pin_placed):
+        qtbot.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=occupied)
+
     blank = view.mapFromScene(QPointF(106, 64))
-    with qtbot.assertNotEmitted(view.pin_position_moved):
+    with qtbot.assertNotEmitted(view.pin_position_moved), qtbot.waitSignal(view.new_pin_placed) as placed:
         qtbot.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=blank)
-        view.select_pin("A")
+    assert placed.args == [QPointF(100, 60)]
+
+
+def test_moving_selected_terminal_rejects_occupied_or_unchanged_endpoint(pin_canvas, qtbot):
+    view = pin_canvas
+    viewport = view.viewport()
+    occupied = view.mapFromScene(QPointF(*view.pin_endpoint("K")))
+    view.select_pin("A")
+    with qtbot.assertNotEmitted(view.pin_position_moved):
         hover = QMouseEvent(QEvent.Type.MouseMove, QPointF(occupied), QPointF(viewport.mapToGlobal(occupied)),
                             Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)
         QApplication.sendEvent(viewport, hover)

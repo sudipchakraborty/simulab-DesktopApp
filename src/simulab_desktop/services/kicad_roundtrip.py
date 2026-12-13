@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory, mkdtemp
 
-from ..components.design import DEFAULT_SYMBOL_OUTLINE, KiCadPinPresentation
+from ..components.design import DEFAULT_SYMBOL_OUTLINE, KiCadPinPresentation, PinAppearance
 from ..components.kicad_symbol_export import encode_kicad_symbol, symbol_pin_numbers
 from ..components.kicad_symbols import KiCadSymbolLibrary
 from ..footprints import export_kicad_footprint
@@ -151,19 +151,22 @@ def apply_symbol_edit(edit: KiCadEditProject, original):
         symbol = library.symbol(edit.item_name)
         if symbol.unit_count != 1 or symbol.alternate_style:
             raise ValueError("Keep a single unit and body style in this edit copy.")
-    expected = {frozenset(symbol_pin_numbers(pin)) for pin in original.pins}
+    expected = {frozenset(symbol_pin_numbers(pin)) for pin in original.pins if not pin.schematic_only}
     observed = {frozenset(pin.pad_numbers): pin for pin in symbol.pins}
     if expected != observed.keys():
         raise ValueError("Keep the original pin numbers and pin stacks when editing this component in KiCad.")
 
     pins = []
     for native in original.pins:
+        if native.schematic_only:
+            pins.append(native)
+            continue
         source_numbers = symbol_pin_numbers(native)
         imported = observed[frozenset(source_numbers)]
         label = " ".join(imported.name.split())[:48] or native.label
         appearance = native.appearance
-        if appearance is not None and appearance.direction is not None:
-            appearance = replace(appearance, direction=None)
+        if appearance is not None or imported.hidden:
+            appearance = replace(appearance or PinAppearance(), direction=None, placed=False if imported.hidden else None)
             if not appearance.overrides():
                 appearance = None
         pins.append(replace(native, label=label, side=imported.side, edge_position=None, lead_length=None,

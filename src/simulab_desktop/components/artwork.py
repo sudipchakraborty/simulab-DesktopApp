@@ -88,16 +88,17 @@ def validate_symbol_font_family(family: str) -> None:
 
 
 def normalize_symbol_body(bounds) -> tuple[float, float, float, float] | None:
-    """@brief Validate optional normalized body bounds with positive width and height.
-    @param bounds Left, top, right and bottom fractions of the symbol canvas, or None.
+    """@brief Validate body bounds in the same coordinate space as symbol artwork.
+    @param bounds Left, top, right and bottom coordinates relative to the symbol frame, or None.
     @return Tuple for a resized body, or None for the default rectangle.
     """
     if bounds is None:
         return None
     if (not isinstance(bounds, (tuple, list)) or len(bounds) != 4
-            or any(type(value) not in (int, float) or not 0 <= value <= 1 for value in bounds)
+            or any(type(value) not in (int, float) or not SYMBOL_ARTWORK_COORDINATE_MIN <= value <= SYMBOL_ARTWORK_COORDINATE_MAX
+                   for value in bounds)
             or not (bounds[0] < bounds[2] and bounds[1] < bounds[3])):
-        raise ValueError("Symbol body bounds must enclose an area inside the symbol canvas.")
+        raise ValueError("Symbol body bounds must enclose an area within the symbol drawing limits.")
     return tuple(bounds) if tuple(bounds) != DEFAULT_SYMBOL_BODY_BOUNDS else None
 
 

@@ -114,7 +114,7 @@ class SymbolTerminalProperties(QWidget):
             field.setObjectName(name)
             field.setRange(PIN_TEXT_MIN, PIN_TEXT_MAX)
             field.setSuffix(" pt")
-            field.setDecimals(1)
+            field.setDecimals(2)
             field.setKeyboardTracking(False)
             bind_enter_commit(field)
             field.valueChanged.connect(lambda value, key=key: self.appearance_changed.emit({key: value}))

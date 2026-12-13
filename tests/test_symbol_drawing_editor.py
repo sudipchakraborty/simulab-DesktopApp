@@ -4,8 +4,8 @@ from dataclasses import replace
 
 import pytest
 from PySide6.QtCore import QEvent, QLineF, QLocale, QPoint, QPointF, Qt
-from PySide6.QtGui import QMouseEvent, QWheelEvent
-from PySide6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox, QLineEdit, QToolButton
+from PySide6.QtGui import QColor, QMouseEvent, QWheelEvent
+from PySide6.QtWidgets import QAbstractButton, QApplication, QComboBox, QDoubleSpinBox, QLineEdit, QToolButton
 
 from simulab_desktop.components import SYMBOL_UNITS_PER_MM, SymbolPrimitive, component_definition, make_component_design
 from simulab_desktop.components.artwork import decode_symbol_artwork
@@ -252,9 +252,74 @@ def test_drag_box_moves_two_objects_with_one_undo(editor, qtbot):
     assert editor.artwork == originals
 
 
+@pytest.mark.parametrize(("grouped", "destination_y"), ((False, .65), (True, .65), (False, 1.15)),
+                         ids=("single", "group", "outside-original-frame"))
+def test_drag_paints_artwork_only_at_its_preview_position(qtbot, grouped, destination_y):
+    artwork = (
+        SymbolPrimitive("rectangle", ((.18, .18), (.32, .32)), fill="#8038e9"),
+        SymbolPrimitive("ellipse", ((.48, .18), (.62, .32)), fill="#ba3786"),
+    )
+    dialog = _make_editor(qtbot, artwork)
+    qtbot.waitExposed(dialog)
+    view = dialog.view
+    viewport = view.viewport()
+    view.set_grid_spacing_mm(None)
+    view.set_snap(True)
+    if destination_y > 1:
+        size = view.symbol_size()
+        view.zoom_by(.75)
+        view.centerOn(QPointF(size.width() / 2, size.height() * .68))
+    if grouped:
+        dialog._select_group((0, 1))
+
+    def pixel_colors(*points):
+        screenshot = viewport.grab()
+        image = screenshot.toImage()
+        scale = screenshot.devicePixelRatio()
+        pixels = [_point(dialog, *point) for point in points]
+        assert all(viewport.rect().contains(pixel) for pixel in pixels)
+        return tuple(image.pixelColor(round(pixel.x() * scale), round(pixel.y() * scale)) for pixel in pixels)
+
+    sources = ((.25, .25), (.55, .25))
+    destinations = ((.25, destination_y), (.55, destination_y))
+    fills = tuple(QColor(shape.fill) for shape in artwork)
+    assert pixel_colors(*sources) == fills
+    background = pixel_colors(*destinations)
+    assert all(pixel not in fills for pixel in background)
+
+    def begin_drag():
+        start, finish = (_point(dialog, *point) for point in (sources[0], destinations[0]))
+        qtbot.mousePress(viewport, Qt.MouseButton.LeftButton, pos=start)
+        move = QMouseEvent(QEvent.Type.MouseMove, QPointF(finish), QPointF(viewport.mapToGlobal(finish)),
+                           Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(viewport, move)
+        return finish
+
+    finish = begin_drag()
+    source_pixels = pixel_colors(*sources)
+    assert source_pixels[0] != fills[0]
+    assert (source_pixels[1] != fills[1]) is grouped
+    assert pixel_colors(*destinations) == (fills[0], fills[1] if grouped else background[1])
+    assert dialog.artwork == artwork and not dialog.undo.isEnabled()
+
+    qtbot.keyClick(view, Qt.Key.Key_Escape)
+    qtbot.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=finish)
+    assert pixel_colors(*sources) == fills
+    assert pixel_colors(*destinations) == background
+    assert dialog.artwork == artwork and not dialog.undo.isEnabled()
+
+    finish = begin_drag()
+    qtbot.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=finish)
+    assert pixel_colors(*destinations) == (fills[0], fills[1] if grouped else background[1])
+    assert dialog.artwork != artwork and dialog.undo.isEnabled()
+    dialog.undo.click()
+    assert pixel_colors(*sources) == fills
+    assert dialog.artwork == artwork
+
+
 @pytest.mark.parametrize(("artwork", "selected"), [
     ((), {"Symbol body"}),
-    ((SymbolPrimitive("rectangle", ((.2, .2), (.6, .6))),), {"1   Rectangle"}),
+    ((SymbolPrimitive("rectangle", ((.2, .2), (.6, .6))),), {"1   Rectangle", "Symbol body"}),
 ])
 def test_drag_box_around_deselected_symbol_reselects_enclosed_geometry(qtbot, artwork, selected):
     editor = _make_editor(qtbot, artwork)
@@ -263,6 +328,7 @@ def test_drag_box_around_deselected_symbol_reselects_enclosed_geometry(qtbot, ar
     assert not editor.shapes.selectedItems()
     _drag(editor, qtbot, (-.12, -.12), (1.12, 1.12))
     assert {item.text() for item in editor.shapes.selectedItems()} == selected
+    assert set(editor._pin_group) == {"A", "K"}
 
 
 def test_right_drag_pans_without_finishing_an_open_path(editor, qtbot):
@@ -295,7 +361,7 @@ def test_right_click_finishes_valid_polygon_and_leaves_drawing_mode(editor, qtbo
         qtbot.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=_point(editor, *point))
     qtbot.mouseClick(viewport, Qt.MouseButton.RightButton, pos=_point(editor, .75, .75))
 
-    expected = (*original, SymbolPrimitive("polygon", points)) if vertices == 3 else original
+    expected = (*original, SymbolPrimitive("polygon", points, stroke="#a00000", width=1)) if vertices == 3 else original
     assert editor.artwork == expected
     assert editor.view.path_vertex_count() == 0
     assert editor.findChild(QToolButton, "symbolToolSelect").isChecked()
@@ -538,6 +604,51 @@ def test_escape_cancels_pin_caption_drag_without_moving_the_pin(qtbot):
     assert dialog.pin_appearance == original_style and not dialog.undo.isEnabled()
 
 
+@pytest.mark.parametrize(("pin_id", "other_id", "name"), [
+    ("DEBUG", "CONSOLE", "Debug (virtual)"),
+    ("CONSOLE", "DEBUG", "Console (virtual)"),
+])
+def test_virtual_pin_caption_can_be_dragged_without_moving_its_terminal(qtbot, pin_id, other_id, name):
+    dialog, _ = _make_grouped_editor(qtbot)
+    qtbot.waitExposed(dialog)
+    view = dialog.view
+    endpoints = {identity: view.pin_endpoint(identity) for identity in (pin_id, other_id)}
+    original_style = dialog.pin_appearance
+    caption = _pin_caption_parts(view, pin_id)["name"]
+    assert caption.text() == name
+    before = caption.sceneBoundingRect()
+    other = _pin_caption_parts(view, other_id)["name"].sceneBoundingRect()
+    view.zoom_by(1 / view.transform().m11())
+    view.centerOn(before.center())
+
+    with qtbot.assertNotEmitted(view.pin_position_moved), qtbot.waitSignal(view.pin_caption_moved) as moved:
+        release, delta = _start_pin_caption_drag(qtbot, view, before.center(), before.center() + QPointF(45, 30))
+        qtbot.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=release)
+
+    assert moved.args[:2] == [pin_id, "name"]
+    assert moved.args[2] == pytest.approx(delta.toTuple())
+    assert dialog.pin_appearance[pin_id].name_offset == pytest.approx(delta.toTuple())
+    expected = before.translated(delta)
+    actual = _pin_caption_parts(view, pin_id)["name"].sceneBoundingRect()
+    assert actual.topLeft().toTuple() == pytest.approx(expected.topLeft().toTuple())
+    assert actual.size() == expected.size()
+    assert _pin_caption_parts(view, other_id)["name"].sceneBoundingRect() == other
+    assert {identity: view.pin_endpoint(identity) for identity in endpoints} == endpoints
+
+    dialog.undo.click()
+    assert dialog.pin_appearance == original_style
+    assert _pin_caption_parts(view, pin_id)["name"].sceneBoundingRect() == before
+    dialog.redo.click()
+    assert _pin_caption_parts(view, pin_id)["name"].sceneBoundingRect() == actual
+    assert {identity: view.pin_endpoint(identity) for identity in endpoints} == endpoints
+
+    reset = dialog.findChild(QAbstractButton, "symbolResetVirtualCaption")
+    assert reset.isVisible() and reset.isEnabled()
+    reset.click()
+    assert _pin_caption_parts(view, pin_id)["name"].sceneBoundingRect() == before
+    assert not reset.isEnabled()
+
+
 def test_wheel_without_modifier_zooms_about_cursor(editor, qtbot):
     view = editor.view
     viewport = view.viewport()
@@ -630,7 +741,7 @@ def test_polyline_and_text_tools_create_editable_geometry(editor, qtbot):
     for point in ((.1, .2), (.5, .7), (.8, .2)):
         qtbot.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=_point(editor, *point))
     qtbot.keyClick(editor.view, Qt.Key.Key_Return)
-    assert editor.artwork[-1] == SymbolPrimitive("polyline", ((.1, .2), (.5, .7), (.8, .2)))
+    assert editor.artwork[-1] == SymbolPrimitive("polyline", ((.1, .2), (.5, .7), (.8, .2)), stroke="#a00000", width=1)
     _click(editor, "symbolToolText")
     _drag(editor, qtbot, (.15, .15), (.7, .4))
     text = editor.findChild(QLineEdit, "symbolShapeText")

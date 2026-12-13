@@ -28,6 +28,7 @@ _OPTIONAL_APPEARANCE = {
 _PIN_FIELDS = {field.name for field in fields(PinDesign)}
 _REQUIRED_PIN_FIELDS = _PIN_FIELDS - {
     "edge_position", "kicad", "model_pin_id", "lead_length", "drawn_position", "appearance",
+    "schematic_only", "schematic_number",
 }
 _PIN_APPEARANCE_FIELDS = {field.name for field in fields(PinAppearance)}
 _KICAD_PIN_FIELDS = {field.name for field in fields(KiCadPinPresentation)}
@@ -72,15 +73,20 @@ def _decode_pin(pin: dict) -> PinDesign:
     return PinDesign(**{**pin, "kicad": KiCadPinPresentation(**{**imported, "numbers": tuple(numbers), **positions})})
 
 
-def _decode_design(raw: bytes) -> ComponentDesign:
+def _decode_design(raw: bytes) -> tuple[ComponentDesign, bool]:
     try:
         envelope = json.loads(raw.decode("utf-8-sig"))
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as error:
         raise ValueError("Invalid component design JSON.") from error
-    if not isinstance(envelope, dict) or set(envelope) != {"schemaVersion", "design"}:
+    if not isinstance(envelope, dict) or not {"schemaVersion", "design"} <= envelope.keys() <= {
+        "schemaVersion", "design", "stockOverride"
+    }:
         raise ValueError("Invalid component design document.")
     if type(envelope["schemaVersion"]) is not int or envelope["schemaVersion"] != 1:
         raise ValueError("Unsupported component design schema version.")
+    stock_override = envelope.get("stockOverride", False)
+    if type(stock_override) is not bool:
+        raise ValueError("Invalid bundled component override flag.")
 
     data = envelope["design"]
     if not isinstance(data, dict) or not _DESIGN_FIELDS - _OPTIONAL_APPEARANCE <= data.keys() <= _DESIGN_FIELDS:
@@ -88,13 +94,14 @@ def _decode_design(raw: bytes) -> ComponentDesign:
     pins = data["pins"]
     if not isinstance(pins, list) or len(pins) > 200:
         raise ValueError("Invalid component pin list.")
-    return ComponentDesign(**{
+    design = ComponentDesign(**{
         **data,
         "pins": tuple(_decode_pin(pin) for pin in pins),
         "artwork": decode_symbol_artwork(data.get("artwork", [])),
         "body_bounds": normalize_symbol_body(data.get("body_bounds")),
         "drawing_origin": normalize_symbol_origin(data.get("drawing_origin")),
     })
+    return design, stock_override
 
 
 def _write_atomic(path: Path, contents: bytes) -> None:
@@ -141,12 +148,17 @@ class ComponentLibrary:
         self.directory = Path(directory)
         self._registry = registry
         self._models = {kind: definition for kind, definition in registry.builtin_definitions.items() if kind != "junction"}
-        catalog = registry.definitions
+        catalog = registry.stock_definitions
         self._carrier_templates = {kind: definition for kind in _CARRIER_TEMPLATES
                                    if (definition := catalog.get(kind)) is not None
                                    and definition.get("engineKind") in self._models}
+        presets = {f"led-{color}" for color in LED_COLORS} | {MAGNETIC_SWITCH}
+        eligible = self._models.keys() | self._carrier_templates.keys() | presets
+        self._stock_templates = {kind: definition for kind, definition in catalog.items()
+                                 if kind in eligible and definition.get("engineKind", kind) in self._models}
         self._designs: dict[str, ComponentDesign] = {}
         self._saved_contents: dict[str, bytes] = {}
+        self._stock_overrides: set[str] = set()
 
     @property
     def models(self) -> dict[str, dict]:
@@ -187,6 +199,11 @@ class ComponentLibrary:
         return deepcopy(self._designs)
 
     @property
+    def bundled_override_kinds(self) -> frozenset[str]:
+        """@brief Return the modeled stock entries eligible for a same-ID local save."""
+        return frozenset(self._stock_templates)
+
+    @property
     def registered_kinds(self) -> tuple[str, ...]:
         """@brief Return IDs currently in use by library files, built-ins and plugins."""
         return tuple(self._registry.definitions)
@@ -204,21 +221,30 @@ class ComponentLibrary:
             suffix += 1
         return kind
 
-    def _definition(self, design: ComponentDesign) -> dict:
+    def _definition(self, design: ComponentDesign, *, stock_override: bool) -> dict:
         models = {**self._models, **self._carrier_templates}
         if not isinstance(design.model, str) or (design.model and design.model not in models):
             raise ValueError("Select an existing electrical model.")
-        definition = component_definition(design, models.get(design.model))
-        if design.model in self._carrier_templates:
+        if stock_override:
+            template = self._stock_templates.get(design.kind)
+            if template is None:
+                raise ValueError("Only a bundled editable component can be saved in place.")
+            expected_model = design.kind if design.kind in models else template.get("engineKind")
+            if expected_model != design.model:
+                raise ValueError("The electrical model cannot change for a bundled component.")
+        else:
+            template = models.get(design.model)
+        definition = component_definition(design, template)
+        if not stock_override and design.model in self._carrier_templates:
             definition["footprintCatalogKind"] = design.model
         original = self._designs.get(design.kind)
         if original and original.model != design.model:
             raise ValueError("The electrical model cannot change for a saved component.")
-        if not original and any(kind.casefold() == design.kind for kind in self._registry.definitions):
+        if not original and not stock_override and any(kind.casefold() == design.kind for kind in self._registry.definitions):
             raise ValueError(f"A component with ID '{design.kind}' is already registered.")
         if not design.model:
-            if original and ({pin.pin_id: pin.kicad.numbers for pin in original.pins}
-                             != {pin.pin_id: pin.kicad.numbers for pin in design.pins}):
+            if original and ({pin.pin_id: pin.kicad.numbers for pin in original.pins if not pin.schematic_only}
+                             != {pin.pin_id: pin.kicad.numbers for pin in design.pins if not pin.schematic_only}):
                 raise ValueError("An existing KiCad symbol must retain its pin IDs and numbers.")
             return definition
 
@@ -229,10 +255,13 @@ class ComponentLibrary:
         parse_project(json.dumps(project, allow_nan=False), self._registry)
         return definition
 
-    def _install(self, design: ComponentDesign, definition: dict, raw: bytes) -> None:
-        self._registry.install_component_design(design.kind, definition, replace=design.kind in self._designs)
+    def _install(self, design: ComponentDesign, definition: dict, raw: bytes, *, stock_override: bool) -> None:
+        self._registry.install_component_design(design.kind, definition, replace=design.kind in self._designs,
+                                                stock_override=stock_override)
         self._designs[design.kind] = deepcopy(design)
         self._saved_contents[design.kind] = raw
+        if stock_override:
+            self._stock_overrides.add(design.kind)
 
     def load(self) -> list[str]:
         """@brief Load editor definitions before opening workspaces that reference them.
@@ -247,22 +276,29 @@ class ComponentLibrary:
         for path in paths:
             try:
                 raw = _read_bytes(path)
-                design = _decode_design(raw)
+                design, stock_override = _decode_design(raw)
                 if path.name != f"{design.kind}{_FILE_SUFFIX}":
                     raise ValueError("The component ID must match its library filename.")
-                self._install(design, self._definition(design), raw)
+                if design.kind in self._stock_overrides and not stock_override:
+                    raise ValueError("The bundled component override flag is missing.")
+                definition = self._definition(design, stock_override=stock_override)
+                self._install(design, definition, raw, stock_override=stock_override)
             except (OSError, ValueError) as error:
                 notices.append(f"Could not load {path.name}: {error}")
         return notices
 
-    def save(self, design: ComponentDesign) -> None:
+    def save(self, design: ComponentDesign, *, update_stock: bool = False) -> None:
         """@brief Validate and persist the design before updating the palette registry.
 
         @param design New component or edited definition with the same ID and model.
+        @param update_stock Explicitly save a local definition under an eligible bundled ID.
         """
         if design.designator_prefix:
             design = replace(design, designator_prefix=normalize_designator_prefix(design.designator_prefix))
-        definition = self._definition(design)
+        stock_override = update_stock or design.kind in self._stock_overrides
+        definition = self._definition(design, stock_override=stock_override)
+        self._registry.prepare_component_design(design.kind, definition, replace=design.kind in self._designs,
+                                                stock_override=stock_override)
         data = asdict(design)
         for pin, design_pin in zip(data["pins"], design.pins):
             if pin["edge_position"] is None:
@@ -275,6 +311,9 @@ class ComponentLibrary:
                 del pin["lead_length"]
             if pin["drawn_position"] is None:
                 del pin["drawn_position"]
+            if not pin["schematic_only"]:
+                del pin["schematic_only"]
+                del pin["schematic_number"]
             appearance = design_pin.appearance.overrides() if design_pin.appearance is not None else {}
             if appearance:
                 pin["appearance"] = appearance
@@ -302,7 +341,10 @@ class ComponentLibrary:
                 data[field] = symbol[field]
             else:
                 data.pop(field)
-        raw = (json.dumps({"schemaVersion": 1, "design": data}, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
+        envelope = {"schemaVersion": 1, "design": data}
+        if stock_override:
+            envelope["stockOverride"] = True
+        raw = (json.dumps(envelope, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
         if len(raw) > _MAX_BYTES:
             raise ValueError("Component design is too large.")
 
@@ -319,4 +361,4 @@ class ComponentLibrary:
                     raise ValueError(f"A component file for '{design.kind}' already exists in another editor.")
                 raise ValueError(f"Component '{design.kind}' changed on disk. Reload the library before saving.")
             _write_atomic(path, raw)
-            self._install(design, definition, raw)
+            self._install(design, definition, raw, stock_override=stock_override)
