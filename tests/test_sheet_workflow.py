@@ -107,7 +107,7 @@ def test_named_ports_link_a_real_avr_circuit_across_saved_sheets(qtbot, tmp_path
         _wire(window, ("uno-1", "D13"), blink_output)
         _wire(window, ("uno-1", "GND"), return_controller)
 
-        workspace = tmp_path / "cross-sheet.simulab.json"
+        workspace = tmp_path / "cross-sheet.sml"
         assert window.save_to(workspace)
         saved = deepcopy(window.project)
         assert window.open_path(workspace, confirm=False)
@@ -197,7 +197,7 @@ def test_blank_canvas_inspector_applies_standard_sizes_and_title_block(qtbot, tm
         window.redo()
         assert panel.form.title_fields["author"].text() == "A. Gupta"
         assert not panel.form.show_title_block.isChecked()
-        workspace = tmp_path / "standard-paper.simulab.json"
+        workspace = tmp_path / "standard-paper.sml"
         assert window.save_to(workspace)
         assert window.open_path(workspace, confirm=False)
         assert paper_size.currentData() == "A4" and paper_size.currentText() == "A4 (210 × 297 mm)"
@@ -218,7 +218,7 @@ def test_automatic_title_block_revisions_track_only_the_edited_sheet(qtbot, tmp_
         {"id": "detail", "name": "Detail", "width": 1200, "height": 800,
          "titleBlock": {"date": "2024-03-08", "revision": "B"}},
     ]
-    workspace = tmp_path / "revisions.simulab.json"
+    workspace = tmp_path / "revisions.sml"
     save_document(workspace, original, registry)
 
     window = main_window.MainWindow(registry, data_dir=tmp_path / "profile", restore=False)
@@ -359,7 +359,7 @@ def test_sheet_properties_edit_inset_and_toggle_border_on_one_sheet(qtbot, tmp_p
     window.undo()
     assert form.show_border.isChecked() and form.border_inset.value_mm() == 6.5
     window.redo()
-    saved = tmp_path / "border.simulab.json"
+    saved = tmp_path / "border.sml"
     assert window.save_to(saved)
     assert window.open_path(saved, confirm=False)
     _click_sheet(window, qtbot, 0)

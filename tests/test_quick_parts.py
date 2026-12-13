@@ -1,6 +1,7 @@
-"""Exercise the movable palette through the host's native placement workflow."""
+"""Exercise the schematic sidebar through the host's native placement workflow."""
 
-from PySide6.QtCore import QPoint, QPointF, Qt
+import pytest
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QAction, QPalette
 from PySide6.QtWidgets import QMenu, QToolButton, QWidget
 
@@ -10,7 +11,7 @@ from simulab_desktop.ui.main_window import MainWindow
 from simulab_desktop.ui.theme import no_connect_color
 
 
-def test_quick_parts_opens_on_request_places_parts_and_restores_visibility(qtbot, tmp_path):
+def test_schematic_sidebar_folds_resizes_places_parts_and_restores_layout(qtbot, tmp_path):
     window = MainWindow(create_registry(), data_dir=tmp_path, restore=False)
     qtbot.addWidget(window)
     window.show()
@@ -19,18 +20,38 @@ def test_quick_parts_opens_on_request_places_parts_and_restores_visibility(qtbot
         palette = window.findChild(QWidget, "quick-parts")
         action = window.findChild(QAction, "quick-parts-action")
         assert palette is not None and action is not None
-        assert palette.isHidden() and not action.isChecked()
+        sidebar = window.schematic_sidebar
+        components = sidebar.findChild(QToolButton, "fold-panel-components")
+        tools = sidebar.findChild(QToolButton, "fold-panel-schematic-tools")
+        assert palette.isVisible() and action.isChecked() and not palette.isWindow()
+        assert sidebar.widget(0).geometry().bottom() < sidebar.widget(1).geometry().top()
         workspace = next(item.menu() for item in window.menuBar().actions() if item.text() == "&Workspace")
         assert action in workspace.findChild(QMenu, "connection-tools").actions()
         view_menu = next(item.menu() for item in window.menuBar().actions() if item.text() == "&View")
         assert action in view_menu.actions()
+        first_height, tools_height = sidebar.sizes()
+        qtbot.mouseClick(components, Qt.MouseButton.LeftButton)
+        qtbot.waitUntil(lambda: not window.library.isVisible() and sidebar.sizes()[1] > tools_height)
+        assert components.isVisible() and tools.isVisible()
+        qtbot.mouseClick(components, Qt.MouseButton.LeftButton)
+        qtbot.waitUntil(window.library.isVisible)
+        sidebar.moveSplitter(first_height - 60, 1)
+        qtbot.waitUntil(lambda: sidebar.sizes()[0] < first_height)
+        sizes = sidebar.layout_settings()["sizes"]
+        assert sizes == sidebar.sizes()
+        window.resizeDocks([window.docks["library"]], [160], Qt.Orientation.Horizontal)
+        window.library.tree.expandAll()
+        qtbot.waitUntil(lambda: window.library.tree.verticalScrollBar().maximum() > 0)
+        qtbot.waitUntil(lambda: window.library.tree.horizontalScrollBar().maximum() > 0)
+        window.resizeDocks([window.docks["library"]], [250], Qt.Orientation.Horizontal)
         action.trigger()
-        assert palette.isVisible() and action.isChecked() and palette.isWindow()
-        assert palette.width() <= 275
+        qtbot.waitUntil(lambda: not palette.isVisible() and not action.isChecked())
+        qtbot.mouseClick(tools, Qt.MouseButton.LeftButton)
+        qtbot.waitUntil(lambda: palette.isVisible() and action.isChecked())
         buttons = palette.findChildren(QToolButton)
-        assert len({button.y() for button in buttons}) == 4
         assert {button.objectName() for button in buttons} >= {
             "quick-part-junction", "quick-part-no-connect", "quick-part-differential-pair",
+            "quick-part-rectangle", "quick-part-polygon", "quick-part-circle", "quick-part-line", "quick-part-text",
         }
         assert all(not button.icon().isNull() and button.toolTip() for button in buttons)
         window.view.fit_sheet()
@@ -51,11 +72,8 @@ def test_quick_parts_opens_on_request_places_parts_and_restores_visibility(qtbot
             assert window.project["components"][-1]["kind"] == kind
             assert palette.isVisible()
 
-        palette.close()
-        assert palette.isHidden() and not action.isChecked()
         action.trigger()
-        position = palette.screen().availableGeometry().topLeft() + QPoint(65, 125)
-        palette.move(position)
+        qtbot.waitUntil(lambda: not palette.isVisible() and not action.isChecked())
         window.dirty = False
         window.close()
 
@@ -64,9 +82,11 @@ def test_quick_parts_opens_on_request_places_parts_and_restores_visibility(qtbot
         restored.show()
         try:
             restored_palette = restored.findChild(QWidget, "quick-parts")
-            assert restored_palette.isVisible()
-            assert (restored_palette.pos() - position).manhattanLength() < 12
-            assert restored.findChild(QAction, "quick-parts-action").isChecked()
+            restored_action = restored.findChild(QAction, "quick-parts-action")
+            assert not restored_palette.isVisible() and not restored_action.isChecked()
+            assert restored.schematic_sidebar.layout_settings() == {"sizes": sizes, "expanded": [True, False]}
+            restored_action.trigger()
+            qtbot.waitUntil(restored_palette.isVisible)
         finally:
             restored.dirty = False
             restored.close()
@@ -81,16 +101,16 @@ def test_escape_cancels_placement_with_quick_parts_focused(qtbot, tmp_path):
     window.show()
     window.code_window.hide()
     try:
-        window.quick_parts_action.trigger()
         palette = window.quick_parts
         button = palette.findChild(QToolButton, "quick-part-power-3v3")
-        palette.activateWindow()
-        qtbot.waitUntil(palette.isActiveWindow)
+        window.activateWindow()
+        qtbot.waitUntil(window.isActiveWindow)
         button.setFocus()
         qtbot.waitUntil(button.hasFocus)
         qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
-        assert button.hasFocus()
         assert window.view.cursor().shape() == Qt.CursorShape.CrossCursor
+        button.setFocus()
+        qtbot.waitUntil(button.hasFocus)
 
         qtbot.keyClick(button, Qt.Key.Key_Escape)
 
@@ -111,7 +131,6 @@ def test_toolbox_wiring_commands_apply_to_the_canvas(qtbot, tmp_path, monkeypatc
     qtbot.addWidget(window, before_close_func=lambda app: setattr(app, "dirty", False))
     window.show()
     window.code_window.hide()
-    window.quick_parts_action.trigger()
     window.place_component("resistor", 380, 220)
     window.place_component("resistor", 740, 220)
     first, second = window.project["components"]
@@ -156,13 +175,66 @@ def test_toolbox_wiring_commands_apply_to_the_canvas(qtbot, tmp_path, monkeypatc
     assert window.quick_parts.isVisible()
 
 
+@pytest.mark.parametrize("kind", ["input-port", "output-port"])
+def test_right_pin_connector_places_wires_and_reopens_as_a_named_port(qtbot, tmp_path, kind):
+    registry = create_registry()
+    window = MainWindow(registry, data_dir=tmp_path, restore=False)
+    qtbot.addWidget(window, before_close_func=lambda app: setattr(app, "dirty", False))
+    window.show()
+    window.code_window.hide()
+    window.place_component("resistor", 650, 240)
+    resistor, = window.project["components"]
+    view = window.view
+    view.fit_sheet()
+
+    def click_canvas(point):
+        qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=view.mapFromScene(point))
+
+    def place_named_port(tool, point):
+        button = window.quick_parts.findChild(QToolButton, f"quick-part-{tool}")
+        assert button is not None and not button.icon().isNull()
+        qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+        click_canvas(point)
+        identity, = window.scene.selected_components()
+        window.inspector.fields["netName"].setText("SIGNAL")
+        qtbot.mouseClick(window.inspector.apply_button, Qt.MouseButton.LeftButton)
+        return window.scene.parts[identity]
+
+    right = place_named_port(f"{kind}-right", QPointF(430, 240))
+    left = place_named_port(kind, QPointF(650, 460))
+    assert right.component["kind"] == left.component["kind"] == kind
+    assert right.component["properties"]["flipHorizontal"] is True
+    assert not left.component["properties"].get("flipHorizontal")
+    pin, other_pin = right.pins["P"], left.pins["P"]
+    assert pin.scenePos().x() > right.sceneBoundingRect().center().x()
+    assert other_pin.scenePos().x() < left.sceneBoundingRect().center().x()
+    target = window.scene.parts[resistor["id"]].pins["1"]
+    assert target.scenePos().x() > pin.scenePos().x()
+    assert window.scene.attachment_at(pin.scenePos()) == pin.endpoint
+
+    click_canvas(pin.scenePos())
+    click_canvas(target.scenePos())
+    wire, = window.project["wires"]
+    assert (wire["from"], wire["to"]) == (pin.endpoint, target.endpoint)
+    endpoints = [pin.endpoint, target.endpoint, other_pin.endpoint]
+    assert any(all(endpoint in net["endpoints"] for endpoint in endpoints)
+               for net in build_nets(window.project, registry))
+
+    file = tmp_path / "right-pin.sml"
+    position = pin.scenePos()
+    assert window.save_to(file) and window.open_path(file, confirm=False)
+    reopened = window.scene.parts[wire["from"]["componentId"]]
+    assert reopened.component["properties"]["flipHorizontal"] is True
+    assert reopened.pins["P"].scenePos() == position
+    assert window.project["wires"] == [wire]
+
+
 def test_wire_tool_draws_a_free_route_and_connects_to_a_named_port(qtbot, tmp_path):
     registry = create_registry()
     window = MainWindow(registry, data_dir=tmp_path, restore=False)
     qtbot.addWidget(window, before_close_func=lambda app: setattr(app, "dirty", False))
     window.show()
     window.code_window.hide()
-    window.quick_parts_action.trigger()
     window.place_component("input-port", 740, 420)
     port = window.project["components"][0]
     window.view.fit_sheet()
@@ -179,11 +251,11 @@ def test_wire_tool_draws_a_free_route_and_connects_to_a_named_port(qtbot, tmp_pa
         qtbot.mouseMove(window.view.viewport(), window.view.mapFromScene(location))
         assert window.view.viewport().cursor().shape() == Qt.CursorShape.CrossCursor
     start, corner, end = QPointF(350, 230), QPointF(580, 230), QPointF(580, 420)
-    for location in (start, corner, end):
+    for location in (start, corner):
         click(location)
     assert window.scene.wiring and not window.project["wires"]
-    click(QPointF(650, 460), Qt.MouseButton.RightButton)
-    assert not window.scene.wiring and window.view.cursor().shape() == Qt.CursorShape.ArrowCursor
+    qtbot.mouseDClick(window.view.viewport(), Qt.MouseButton.LeftButton, pos=window.view.mapFromScene(end))
+    assert not window.scene.wiring
 
     first_node, second_node = window.project["components"][1:]
     assert first_node["kind"] == second_node["kind"] == "junction"
@@ -191,18 +263,21 @@ def test_wire_tool_draws_a_free_route_and_connects_to_a_named_port(qtbot, tmp_pa
     assert wire["from"]["componentId"] == first_node["id"] and wire["to"]["componentId"] == second_node["id"]
     assert wire["routingPoints"] == [{"x": second_node["position"]["x"], "y": first_node["position"]["y"]}]
 
-    qtbot.mouseClick(wire_tool, Qt.MouseButton.LeftButton)
     click(window.scene.parts[second_node["id"]].pins["J"].scenePos())
     click(window.scene.parts[port["id"]].pins["P"].scenePos())
     endpoints = [wire["from"], wire["to"], {"componentId": port["id"], "pinId": "P"}]
     assert any(all(endpoint in net["endpoints"] for endpoint in endpoints)
                for net in build_nets(window.project, registry))
+    committed = window.project
+    assert not window.scene.wiring
     assert window.view.cursor().shape() == Qt.CursorShape.CrossCursor
     click(QPointF(650, 460), Qt.MouseButton.RightButton)
     assert window.view.cursor().shape() == Qt.CursorShape.ArrowCursor
+    assert window.project == committed
 
 
-def test_wire_tool_drags_from_a_wire_and_can_cancel_an_open_draft(qtbot, tmp_path):
+@pytest.mark.parametrize("cancel_with", ["escape", "right-click"])
+def test_wire_tool_drags_from_a_wire_and_can_cancel_an_open_draft(qtbot, tmp_path, cancel_with):
     registry = create_registry()
     window = MainWindow(registry, data_dir=tmp_path, restore=False)
     qtbot.addWidget(window, before_close_func=lambda app: setattr(app, "dirty", False))
@@ -230,7 +305,11 @@ def test_wire_tool_drags_from_a_wire_and_can_cancel_an_open_draft(qtbot, tmp_pat
 
     committed = window.project
     qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=view.mapFromScene(QPointF(680, 460)))
+    qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=view.mapFromScene(QPointF(680, 540)))
     assert window.scene.wiring
-    qtbot.keyClick(view, Qt.Key.Key_Escape)
+    if cancel_with == "escape":
+        qtbot.keyClick(view, Qt.Key.Key_Escape)
+    else:
+        qtbot.mouseClick(view.viewport(), Qt.MouseButton.RightButton, pos=view.mapFromScene(QPointF(790, 540)))
     assert not window.scene.wiring and window.project == committed
     assert view.cursor().shape() == Qt.CursorShape.ArrowCursor

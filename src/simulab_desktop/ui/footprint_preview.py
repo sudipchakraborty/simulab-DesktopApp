@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from math import ceil, floor, log10
+from math import floor, log10
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPalette, QPen, QTransform
@@ -11,9 +11,10 @@ from PySide6.QtWidgets import QWidget
 
 from ..footprints import Footprint, Pad
 from ..footprints.preview_style import FootprintPreviewColors
-from .editor_grid import format_length_mm, visible_grid_step
-from .editor_preferences import CanvasCrosshair
+from .editor_grid import format_length_mm
+from .editor_preferences import CanvasCrosshair, editor_preferences
 from .footprint_canvas_tools import BODY_OUTLINE, EditableBounds, FootprintCanvasTools
+from .schematic_grid import paint_schematic_grid
 
 
 def _pad_geometry(pad: Pad) -> tuple[QPainterPath, QPainterPath]:
@@ -86,7 +87,9 @@ class FootprintPreview(QWidget):
             selection_changed=lambda key: self.pad_selected.emit(-1 if key is None else key),
             commit=self._commit, snap=lambda: self._snap,
         )
-        self._crosshair = CanvasCrosshair(self, preferences)
+        self._editor_preferences = preferences if preferences is not None else editor_preferences()
+        self._crosshair = CanvasCrosshair(self, self._editor_preferences)
+        self._editor_preferences.schematic_grid_changed.connect(self._refresh_grid)
 
     def set_footprint(self, footprint: Footprint, selection: int) -> None:
         """@brief Display the current physical geometry and selected pad.
@@ -169,26 +172,23 @@ class FootprintPreview(QWidget):
     def _world_point(self, position: QPointF) -> QPointF:
         return self._transform.inverted()[0].map(position)
 
+    def _refresh_grid(self, _settings):
+        self.update()
+
     def _draw_grid(self, painter: QPainter, area: QRectF, palette: QPalette) -> float:
         world, _ = self._transform.inverted()
         visible = world.mapRect(area)
-        scale = self._transform.m11()
-        step = _grid_spacing(scale) if self._grid_mm is None else visible_grid_step(self._grid_mm, scale)
+        spacing = self._grid_mm or _grid_spacing(self._transform.m11())
         grid = palette.color(QPalette.ColorRole.Text)
         grid.setAlpha(38)
-        painter.setPen(QPen(grid, 0))
-        for column in range(ceil(visible.left() / step), floor(visible.right() / step) + 1):
-            x = column * step
-            painter.drawLine(QPointF(x, visible.top()), QPointF(x, visible.bottom()))
-        for row in range(ceil(visible.top() / step), floor(visible.bottom() / step) + 1):
-            y = row * step
-            painter.drawLine(QPointF(visible.left(), y), QPointF(visible.right(), y))
+        paint_schematic_grid(painter, visible, grid,
+                             replace(self._editor_preferences.schematic_grid, spacing=spacing), minimum_pixels=12)
         axis = palette.color(QPalette.ColorRole.Highlight)
         axis.setAlpha(145)
         painter.setPen(QPen(axis, 0, Qt.PenStyle.DashLine))
         painter.drawLine(QPointF(0, visible.top()), QPointF(0, visible.bottom()))
         painter.drawLine(QPointF(visible.left(), 0), QPointF(visible.right(), 0))
-        return step
+        return spacing
 
     def _pick(self, point):
         position = self._world_point(point)
@@ -251,7 +251,7 @@ class FootprintPreview(QWidget):
         painter.drawRect(area)
         painter.setClipRect(area.adjusted(1, 1, -1, -1))
         painter.setWorldTransform(self._transform)
-        step = self._draw_grid(painter, area, palette)
+        spacing = self._draw_grid(painter, area, palette)
 
         body = self._body
         if (box := self._tools.pending.get(BODY_OUTLINE)) is not None:
@@ -284,7 +284,7 @@ class FootprintPreview(QWidget):
         painter.setPen(palette.color(QPalette.ColorRole.Text))
         self._draw_pad_numbers(painter, paths, body, area)
         unit = self._display_unit
-        grid_label = format_length_mm(self._grid_mm or step, unit, decimals=3)
+        grid_label = format_length_mm(spacing, unit, decimals=3)
         painter.drawText(area.adjusted(10, 6, -10, -6), Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight,
                          f"Grid {grid_label} {unit}")
         if self._pointer is not None:

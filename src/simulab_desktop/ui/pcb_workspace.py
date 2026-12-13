@@ -91,7 +91,7 @@ class PcbWorkspace(QDialog):
         self.setWindowFlag(Qt.WindowType.WindowTitleHint)
         self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint)
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint)
-        self.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
+        self.setWindowFlag(Qt.WindowType.WindowCloseButtonHint)
         self.setObjectName("pcbWorkspace")
         self.setWindowTitle("PCB Workspace")
         self.setWindowModality(Qt.WindowModality.NonModal)
@@ -398,6 +398,12 @@ class PcbWorkspace(QDialog):
         self.airwires_check.setObjectName("pcbAirwiresVisible")
         self.airwires_check.setChecked(True)
         layer_layout.addWidget(self.airwires_check)
+        bulk_layers = QHBoxLayout()
+        bulk_layers.addWidget(command_button("Select All", "pcbSelectAllLayers",
+                                             lambda: self._set_all_visible_layers(True)))
+        bulk_layers.addWidget(command_button("Deselect All", "pcbDeselectAllLayers",
+                                             lambda: self._set_all_visible_layers(False)))
+        layer_layout.addLayout(bulk_layers)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         layer_list = QWidget()
@@ -1106,6 +1112,19 @@ class PcbWorkspace(QDialog):
     def _selected_layers(self, *, interactive: bool = True) -> tuple[str, ...]:
         controls = self._layer_actions if interactive else self._print_layer_actions
         return tuple(code for code, control in controls.items() if control.isChecked())
+
+    def _set_all_visible_layers(self, visible: bool) -> None:
+        """@brief Apply visibility to the Layers tab in a single canvas refresh.
+        @param visible Whether to check all layer controls.
+        """
+        changed = False
+        for control in self._layer_actions.values():
+            if control.isChecked() != visible:
+                with QSignalBlocker(control):
+                    control.setChecked(visible)
+                changed = True
+        if changed:
+            self._plot_options_changed()
 
     def _plot_options_changed(self, *_args) -> None:
         if self._board is not None:
@@ -1955,10 +1974,17 @@ class PcbWorkspace(QDialog):
             return
         layers = self._selected_layers(interactive=interactive)
         if not layers:
-            if interactive and self._shown_revision is None:
+            if interactive:
+                self._shown_revision = None
                 self._clear_pending_board_edits()
+                self._objects.set_layers(())
+                self.preview.set_drag_preview_source(None, None, ())
+                self.preview_hint.setText("No PCB layers are visible. Select a layer to show the board.")
+                self.preview_stack.setCurrentWidget(self.preview_hint)
+                self.plot_size.clear()
                 self._update_controls()
-            self._show_error("Select at least one plot layer.")
+            else:
+                self._show_error("Select at least one plot layer.")
             return
         mirror, monochrome = self.mirror.isChecked(), self.monochrome.isChecked()
 

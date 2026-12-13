@@ -52,28 +52,46 @@ def test_native_artwork_refuses_a_flat_arc_or_copper_annotation():
     assert document.dump() == _BOARD
 
 
-def test_reference_image_renders_real_pixels_on_its_drawing_layer(qtbot):
-    from PySide6.QtCore import QBuffer, QIODevice
+@pytest.mark.parametrize("extension", ("png", "jpg"))
+def test_reference_image_tool_embeds_and_renders_selected_file(qtbot, tmp_path, monkeypatch, extension):
+    from PySide6.QtCore import Qt
     from PySide6.QtGui import QColor, QImage, QPainter
     from PySide6.QtSvg import QSvgRenderer
+    from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
     from simulab_desktop.pcb.native_artwork import draw_board_artwork
     from simulab_desktop.pcb.native_document import inspect_board, parse
     from simulab_desktop.pcb.native_preview import render_document
+    from simulab_desktop.ui.pcb_drawing_tools import PcbDrawingTools
+    from simulab_desktop.ui.pcb_widgets import BoardPreview
 
     source = QImage(10, 5, QImage.Format.Format_ARGB32)
-    color = QColor("#2397e3")
-    source.fill(color)
-    source.setDotsPerMeterX(11811)
-    source.setDotsPerMeterY(11811)
-    encoded = QBuffer()
-    assert encoded.open(QIODevice.OpenModeFlag.WriteOnly)
-    assert source.save(encoded, "PNG")
+    source.fill(QColor("#2397e3"))
+    filename = tmp_path / f"reference.{extension}"
+    assert source.save(str(filename))
+    color = QImage(str(filename)).pixelColor(5, 2)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args: (str(filename), ""))
+    monkeypatch.setattr(QInputDialog, "getDouble", lambda *args: (10., True))
+    monkeypatch.setattr(QMessageBox, "warning", lambda _, title, message: pytest.fail(f"{title}: {message}"))
+
     document = parse(_BOARD)
-    draw_board_artwork(document, {"kind": "image", "layer": "Dwgs.User", "points": ((25, 25),),
-                                   "image_width": 10, "png": bytes(encoded.data())})
+    canvas = BoardPreview()
+    qtbot.addWidget(canvas)
+    canvas.resize(720, 620)
+    canvas.set_plot(render_document(document, None, ("Dwgs.User", "Edge.Cuts")), plot_origin=(10., 10.))
+    canvas.show()
+    tools = PcbDrawingTools(canvas, lambda _, request: draw_board_artwork(document, request))
+    qtbot.addWidget(tools)
+    tools.set_ready(True)
+    tools.layer.setCurrentText("Dwgs.User")
+    tools.buttons["image"].click()
+    assert canvas.property("pcbDrawingMode")
+    qtbot.mouseClick(canvas.viewport(), Qt.MouseButton.LeftButton, pos=canvas._viewport_point(25, 25))
+    assert not canvas.property("pcbDrawingMode")
+
     saved = parse(document.dump())
     model = inspect_board(saved)
     image, = model["design"]["images"]
+    assert image["center"] == pytest.approx((25., 25.), abs=.1)
     assert image["width"] == pytest.approx(10.) and image["height"] == pytest.approx(5.)
     svg = render_document(saved, model, ("Dwgs.User",))
     assert b'data:image/png;base64,' in svg

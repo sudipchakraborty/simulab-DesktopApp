@@ -5,6 +5,68 @@ from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication, QWidget
 
 
+def test_center_guide_profile_round_trips_and_recovers_invalid_fields():
+    import json
+
+    from simulab_desktop.ui.center_guides import CENTER_GUIDE_SETTING, CenterGuideSettings
+
+    default = CenterGuideSettings()
+    assert CenterGuideSettings.from_profile({}) == default
+    assert CenterGuideSettings.from_profile({CENTER_GUIDE_SETTING: "invalid"}) == default
+    custom = CenterGuideSettings.from_profile({CENTER_GUIDE_SETTING: {
+        "style": "dotted", "width": 3.5, "color": "#A4BC23",
+    }})
+    assert custom == CenterGuideSettings("dotted", 3.5, "#a4bc23")
+    persisted = json.loads(json.dumps({CENTER_GUIDE_SETTING: custom.to_profile()}))
+    assert CenterGuideSettings.from_profile(persisted) == custom
+
+    for width in (0, 9, True, "3", float("nan"), float("inf")):
+        settings = CenterGuideSettings.from_profile({CENTER_GUIDE_SETTING: {
+            "style": "dashed", "width": width, "color": "#ff001122",
+        }})
+        assert settings == CenterGuideSettings("dashed", default.width, default.color)
+    assert CenterGuideSettings.from_profile({CENTER_GUIDE_SETTING: {"style": []}}) == default
+
+
+def test_center_guide_pen_uses_screen_width_and_configured_color():
+    from PySide6.QtGui import QColor
+
+    from simulab_desktop.ui.center_guides import CenterGuideSettings
+
+    theme_ink = QColor("#233544")
+    default = CenterGuideSettings().pen(theme_ink)
+    assert default.isCosmetic()
+    assert default.style() == Qt.PenStyle.SolidLine
+    assert default.widthF() == 2.0
+    assert default.color().getRgb() == (35, 53, 68, 120)
+    assert theme_ink.alpha() == 255
+
+    custom = CenterGuideSettings("dashed", 5, "#b12ea2").pen(theme_ink)
+    assert custom.isCosmetic()
+    assert custom.style() == Qt.PenStyle.DashLine
+    assert custom.widthF() == 5.0
+    assert custom.color() == QColor("#b12ea2")
+
+
+def test_center_guide_change_notifies_live_editors_independently_of_cursor_and_grid(qtbot):
+    from simulab_desktop.ui.center_guides import CenterGuideSettings
+    from simulab_desktop.ui.editor_preferences import EditorPreferences
+
+    preferences = EditorPreferences()
+    changed = CenterGuideSettings("dotted", 4, "#aa2233")
+    previous_grid = preferences.schematic_grid
+    with qtbot.waitSignal(preferences.center_guides_changed) as event:
+        preferences.set_center_guides(changed)
+    assert event.args == [changed]
+    assert preferences.center_guides == changed
+    assert preferences.cursor_mode == "arrow"
+    assert preferences.schematic_grid == previous_grid
+    with qtbot.assertNotEmitted(preferences.center_guides_changed):
+        preferences.set_center_guides(changed)
+        preferences.set_cursor_mode("small")
+    assert preferences.center_guides == changed
+
+
 def test_default_unit_updates_open_and_new_grid_controls_without_changing_spacing(qtbot):
     from simulab_desktop.ui.editor_grid import EditorGridControls, EditorGridSettings
     from simulab_desktop.ui.editor_preferences import EditorPreferences

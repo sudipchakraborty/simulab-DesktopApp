@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 COLORS = {"background": "#10161f", "panel": "#18212d", "raised": "#202d3b", "line": "#314152", "text": "#dce7ef", "muted": "#9aafc0", "accent": "#44d7b6", "warning": "#f5c36a", "error": "#f77e81"}
 DARK_WHITE_CANVAS = "dark-white-canvas"
 DARK_WHITE_PAGE = "dark-white-page"
+SCHEMATIC_PAPER = "schematic-paper"
 THEME_LABELS = {
     "dark": "Dark",
     DARK_WHITE_CANVAS: "Dark with White Canvas",
@@ -21,6 +22,7 @@ _DARK_WIDGETS = {**COLORS, "selection_text": "#10251f"}
 _DARK_OUTSIDE = "#0e161e"
 _LIGHT_CANVAS = {"outside": "#dce4ee", "page": "#f8fafc", "grid": "#bbc9d5", "border": "#93a6bb", "frame": "#b54642",
                  "ink": "#234050", "muted": "#43566a", "on": "#076c56", "accent": "#075d8f", "selection": "#944b00"}
+_WARM_CANVAS = {**_LIGHT_CANVAS, "outside": "#f9f7f2", "page": "#f9f7f2", "grid": "#d5d1c8", "border": "#b9b2a7"}
 _PALETTES = {
     "dark": _DARK_WIDGETS,
     DARK_WHITE_CANVAS: _DARK_WIDGETS,
@@ -36,8 +38,9 @@ _CANVAS = {
     "dark": {"outside": _DARK_OUTSIDE, "page": "#17232e", "grid": "#304554", "border": "#597180", "frame": "#cc7b76",
              "ink": "#a8cbd3", "muted": "#9cb5c5", "on": "#62dec0", "accent": "#44d7b6", "selection": "#ffc857"},
     "light": _LIGHT_CANVAS,
-    DARK_WHITE_CANVAS: {**_LIGHT_CANVAS, "outside": "#ffffff", "page": "#ffffff"},
-    DARK_WHITE_PAGE: {**_LIGHT_CANVAS, "outside": _DARK_OUTSIDE, "page": "#ffffff", "grid": "#dde4eb"},
+    DARK_WHITE_CANVAS: _WARM_CANVAS,
+    DARK_WHITE_PAGE: {**_WARM_CANVAS, "outside": _DARK_OUTSIDE},
+    SCHEMATIC_PAPER: {**_LIGHT_CANVAS, "outside": "#ffffff", "page": "#ffffff"},
     "contrast": {"outside": "#000000", "page": "#071019", "grid": "#38526a", "border": "#7d9eb6", "frame": "#f0a09a",
                  "ink": "#e9f4ff", "muted": "#b9d1e3", "on": "#72f7d7", "accent": "#60ebd8", "selection": "#ffe76b"},
 }
@@ -54,7 +57,8 @@ def saved_theme(settings, *, choices=THEME_LABELS) -> str:
     return "light" if settings.get("lightTheme") is True else "dark"
 
 
-def _current_theme():
+def current_canvas_theme() -> str:
+    """@return The active canvas palette, including any temporary output palette."""
     override = _canvas_theme_override.get()
     if override is not None:
         return override
@@ -79,7 +83,7 @@ def canvas_theme(theme: str):
 
 def canvas_colors():
     """@brief Return the colors for the active schematic surface and symbol ink."""
-    return _CANVAS[_current_theme()]
+    return _CANVAS[current_canvas_theme()]
 
 
 def schematic_selection_color() -> QColor:
@@ -98,8 +102,8 @@ def no_connect_color(background: QColor | str | None = None) -> QColor:
 def canvas_stroke(color):
     """@brief Make a schematic stroke readable over the active page while keeping its hue."""
     ink = QColor(color)
-    theme = _current_theme()
-    if theme in ("light", DARK_WHITE_CANVAS, DARK_WHITE_PAGE) and ink.lightnessF() > 0.43:
+    theme = current_canvas_theme()
+    if theme in ("light", DARK_WHITE_CANVAS, DARK_WHITE_PAGE, SCHEMATIC_PAPER) and ink.lightnessF() > 0.43:
         ink = ink.darker(185)
     elif theme == "contrast" and ink.lightnessF() < 0.35:
         ink = ink.lighter(230) if ink.lightnessF() > 0.1 else QColor(_CANVAS[theme]["ink"])

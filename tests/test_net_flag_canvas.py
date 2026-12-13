@@ -82,7 +82,7 @@ def test_net_flag_handle_resizes_without_moving_its_terminal(wired_flag, qtbot, 
     assert wire == original_wire
     assert build_nets(window.project, window.registry) == nets
 
-    path = tmp_path / "resized-flag.simulab.json"
+    path = tmp_path / "resized-flag.sml"
     assert window.save_to(path)
     window.undo()
     assert scene.parts[flag_id].width == new_width
@@ -143,7 +143,7 @@ def test_net_flag_inline_name_commits_on_enter_and_escape_discards_the_draft(wir
     assert scene.parts[flag_id].component["properties"]["netName"] == "Spi_CS"
     assert scene.parts[flag_id].width == named_width
 
-    path = tmp_path / "named-flag.simulab.json"
+    path = tmp_path / "named-flag.sml"
     assert window.save_to(path)
     window.undo()
     assert scene.parts[flag_id].component["properties"]["netName"] == ""
@@ -173,7 +173,7 @@ def test_net_flag_name_is_visible_while_typing_on_a_white_page(kind, qtbot, qapp
     view = window.view
     window.theme_actions["dark-white-page"].trigger()
     try:
-        window.quick_parts_action.trigger()
+        assert window.quick_parts_action.isChecked()
         button = window.quick_parts.findChild(QToolButton, f"quick-part-{kind}")
         qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
         view.fit_sheet()

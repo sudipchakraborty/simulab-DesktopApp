@@ -49,12 +49,20 @@ class NativeDragSnapshot:
 
     def render(self, request, layers, *, mirror=False, monochrome=False):
         """@brief Render a valid connected drag pose without modifying the source board.
-        @param request Native footprint or track movement.
+        @param request Native board edit fields for the current pointer position.
         @param layers Board layers in the displayed plot.
         @param mirror Whether the viewing side is reversed.
         @param monochrome Whether the display uses a black-and-white layer palette.
         @return Connected SVG draft, or None when the footprint has no clean route within the live budget.
         """
+        if request.get("action") == "resize" and "image_size" in request:
+            key, = request["ids"]
+            width, height = request["image_size"]
+            design = self._inspection["design"]
+            images = [{**image, "width": width, "height": height, "center": request["image_center"]}
+                      if image["uuid"] == key else image for image in design.get("images", ())]
+            draft = {"info": self._viewport, "design": {**design, "images": images}}
+            return render_document(None, draft, layers, mirror=mirror, monochrome=monochrome)
         document = _parse_board(self._raw)
         result = apply_native_edit(document, request, self._project, inspection=self._inspection, route_time_limit=.06)
         if not result.get("pending_routes"):

@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from math import dist, isfinite
 
+from .native_artwork import resize_artwork_image
 from .native_clearance import NativeClearance, arc_points, routing_rules
 from .native_connectivity import net_connections
 from .native_document import (Node, _rotate, _text, arc_geometry, atom, footprint_property, indexed_nodes,
@@ -134,8 +135,12 @@ def _transform_object(item, apply, angle):
             node.set("rotate", atom(((rotate.number() if rotate else 0.) + angle) % 360.))
 
 
-def _resize_object(item, request):
+def _resize_object(document, item, request):
     node = item.node
+    if node.tag == "image" and "image_axis" in request:
+        resize_artwork_image(document, node, size=request.get("image_size"), center=request.get("image_center"),
+                             axis=request["image_axis"], png=request.get("png"))
+        return
     if node.tag in _TEXT or node.tag == "image":
         factor = float(request.get("scale", 0.))
         if not .01 <= factor <= 100.:
@@ -318,7 +323,7 @@ def edit_board_objects(document, before, request, project, *, route_time_limit=1
         for item in items:
             _transform_object(item, apply, angle)
     elif action == "resize" and len(items) == 1:
-        _resize_object(items[0], request)
+        _resize_object(document, items[0], request)
     elif action == "delete":
         for item in items:
             if item.owner is not None and item.node.value(default="").casefold() in {"reference", "value"}:

@@ -11,7 +11,7 @@ from simulab_desktop.core.documents import parse_project
 from simulab_desktop.core.editing import connect
 from simulab_desktop.core.netlist import build_nets
 from simulab_desktop.core.registry import create_registry
-from simulab_desktop.core.schematic_geometry import move_wire_segment, wire_points
+from simulab_desktop.core.schematic_geometry import move_wire_segment, reroute_moved_wire, routed_wire_points, wire_points
 from simulab_desktop.ui.canvas import CircuitScene
 
 
@@ -53,6 +53,51 @@ def test_diagonal_segment_drag_keeps_exact_terminal_coordinates():
 
     assert route != original
     assert route[0] == start and route[-1] == end
+
+
+def test_moving_terminal_keeps_a_single_elbow_over_repeated_drags():
+    fixed = (302, 160)
+    previous = (242, 340)
+    bends = ((282, 160), (282, 200), (262, 200), (262, 260), (242, 260))
+    for terminal in ((282, 380), (262, 400), (302, 360)):
+        wire = {"routingPoints": [{"x": x, "y": y} for x, y in bends]}
+        offset = terminal[0] - previous[0], terminal[1] - previous[1]
+        route = reroute_moved_wire(fixed, terminal, wire, first_offset=(0, 0), second_offset=offset, grid_spacing=20)
+        bends = ((terminal[0], fixed[1]),) if fixed[0] != terminal[0] else ()
+        assert route == (fixed, *bends, terminal)
+        previous = terminal
+
+
+def test_terminal_reroute_keeps_authored_detour_beyond_the_approach():
+    original = ((0, 0), (200, 0), (200, 10), (40, 10), (40, 200))
+    wire = {"routingPoints": [{"x": x, "y": y} for x, y in original[1:-1]]}
+    route = reroute_moved_wire((20, 20), original[-1], wire, first_offset=(20, 20), second_offset=(0, 0), grid_spacing=20)
+    assert route == ((20, 20), (20, 0), *original[1:])
+    offset = (20, 40)
+    translated = tuple((x + offset[0], y + offset[1]) for x, y in original)
+    assert reroute_moved_wire(translated[0], translated[-1], wire, first_offset=offset, second_offset=offset,
+                              grid_spacing=20) == translated
+
+
+def test_moving_terminal_preserves_diagonal_routing_and_native_coordinate_bounds():
+    style = {"routing": "diagonal"}
+    start, end = (0, 0), (64, 40)
+    route = reroute_moved_wire(start, end, style, first_offset=(0, 0), second_offset=(24, 20), grid_spacing=20)
+    assert (route[0], route[-1]) == (start, end)
+    assert len(route) <= 3
+    for a, b in zip(route, route[1:]):
+        dx, dy = abs(a[0] - b[0]), abs(a[1] - b[1])
+        assert not (dx and dy) or dx == dy
+
+    start, end = (200001, 0), (200001, 80)
+    wire = {"routingPoints": [{"x": 200000, "y": 20}, {"x": 200000, "y": 60}]}
+    assert reroute_moved_wire(start, end, wire, first_offset=(0, 0), second_offset=(20, 0), grid_spacing=20) == (
+        start, end,
+    )
+    end = (200002, 120)
+    assert reroute_moved_wire(start, end, wire, first_offset=(0, 0), second_offset=(40, 40), grid_spacing=20) == (
+        routed_wire_points(start, end, wire)
+    )
 
 
 def test_selected_wire_styles_change_once_and_survive_native_save(qapp):

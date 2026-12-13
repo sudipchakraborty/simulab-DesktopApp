@@ -137,7 +137,7 @@ def _draw_reference_images(canvas, images):
         x, y = image["center"]
         width, height = image["width"], image["height"]
         attrs = {"xlink:href": "data:image/png;base64," + image["payload"], "opacity": _number(image["opacity"]),
-                 "data-layer": image["layer"]}
+                 "data-layer": image["layer"], "preserveAspectRatio": "none"}
         if image["angle"]:
             attrs["transform"] = f"rotate({_number(-image['angle'])} {_coordinate((x, y))})"
         SubElement(canvas, "image", x=_number(x - width / 2), y=_number(y - height / 2),

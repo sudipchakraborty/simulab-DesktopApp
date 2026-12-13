@@ -12,9 +12,9 @@ import tempfile
 from ..core.documents import parse_project
 from ..core.designators import normalize_designator_prefix
 from ..core.registry import ComponentRegistry
-from ..core.variants import LED_COLORS, MAGNETIC_SWITCH
+from ..core.variants import GROUPED_N16R8_KIND, LED_COLORS, MAGNETIC_SWITCH, N16R8_KIND
 from .artwork import decode_symbol_artwork, normalize_symbol_body
-from .design import ComponentDesign, KiCadPinPresentation, PinDesign, component_definition
+from .design import ComponentDesign, KiCadPinPresentation, PinAppearance, PinDesign, component_definition, normalize_symbol_origin
 
 
 _FILE_SUFFIX = ".simulab-component.json"
@@ -23,11 +23,17 @@ _DESIGN_FIELDS = {field.name for field in fields(ComponentDesign)}
 _OPTIONAL_APPEARANCE = {
     "outline_color", "lead_color", "text_color", "outline_width", "lead_width", "lead_length", "height", "artwork",
     "kicad_footprint", "kicad_reference", "kicad_on_board", "kicad_origin", "body_bounds", "replace_model_glyph",
-    "designator_prefix",
+    "designator_prefix", "body_outline_color", "drawing_origin", "body_pin_layout",
 }
 _PIN_FIELDS = {field.name for field in fields(PinDesign)}
-_REQUIRED_PIN_FIELDS = _PIN_FIELDS - {"edge_position", "kicad", "model_pin_id", "lead_length", "drawn_position"}
+_REQUIRED_PIN_FIELDS = _PIN_FIELDS - {
+    "edge_position", "kicad", "model_pin_id", "lead_length", "drawn_position", "appearance",
+}
+_PIN_APPEARANCE_FIELDS = {field.name for field in fields(PinAppearance)}
 _KICAD_PIN_FIELDS = {field.name for field in fields(KiCadPinPresentation)}
+# These layouts share the real modeled terminal identities, while carrying their own
+# drawing dimensions, pad numbering, and carrier footprint.
+_CARRIER_TEMPLATES = (N16R8_KIND, GROUPED_N16R8_KIND)
 
 
 def _read_bytes(path: Path) -> bytes:
@@ -45,6 +51,10 @@ def _decode_pin(pin: dict) -> PinDesign:
         if not isinstance(position, list):
             raise ValueError("A drawn pin position must be a coordinate pair.")
         pin = {**pin, "drawn_position": tuple(position)}
+    if (appearance := pin.get("appearance")) is not None:
+        if not isinstance(appearance, dict) or not appearance.keys() <= _PIN_APPEARANCE_FIELDS:
+            raise ValueError("Invalid pin appearance fields.")
+        pin = {**pin, "appearance": PinAppearance(**appearance)}
     imported = pin.get("kicad")
     if imported is None:
         return PinDesign(**pin)
@@ -83,6 +93,7 @@ def _decode_design(raw: bytes) -> ComponentDesign:
         "pins": tuple(_decode_pin(pin) for pin in pins),
         "artwork": decode_symbol_artwork(data.get("artwork", [])),
         "body_bounds": normalize_symbol_body(data.get("body_bounds")),
+        "drawing_origin": normalize_symbol_origin(data.get("drawing_origin")),
     })
 
 
@@ -130,6 +141,10 @@ class ComponentLibrary:
         self.directory = Path(directory)
         self._registry = registry
         self._models = {kind: definition for kind, definition in registry.builtin_definitions.items() if kind != "junction"}
+        catalog = registry.definitions
+        self._carrier_templates = {kind: definition for kind in _CARRIER_TEMPLATES
+                                   if (definition := catalog.get(kind)) is not None
+                                   and definition.get("engineKind") in self._models}
         self._designs: dict[str, ComponentDesign] = {}
         self._saved_contents: dict[str, bytes] = {}
 
@@ -137,6 +152,20 @@ class ComponentLibrary:
     def models(self) -> dict[str, dict]:
         """@brief Return detached electrical templates available to component authors."""
         return deepcopy(self._models)
+
+    @property
+    def authoring_models(self) -> dict[str, dict]:
+        """@brief Include verified alternate layouts backed by a trusted base model.
+        @return Detached models and template layouts for authoring local copies.
+        """
+        return deepcopy({**self._models, **self._carrier_templates})
+
+    @property
+    def catalog(self) -> dict[str, dict]:
+        """@brief Return the current host catalog, including variants, plugins, and local designs.
+        @return Detached definitions with the same IDs used for schematic placement.
+        """
+        return self._registry.definitions
 
     @property
     def led_presets(self) -> dict[str, dict]:
@@ -176,9 +205,12 @@ class ComponentLibrary:
         return kind
 
     def _definition(self, design: ComponentDesign) -> dict:
-        if not isinstance(design.model, str) or (design.model and design.model not in self._models):
+        models = {**self._models, **self._carrier_templates}
+        if not isinstance(design.model, str) or (design.model and design.model not in models):
             raise ValueError("Select an existing electrical model.")
-        definition = component_definition(design, self._models.get(design.model))
+        definition = component_definition(design, models.get(design.model))
+        if design.model in self._carrier_templates:
+            definition["footprintCatalogKind"] = design.model
         original = self._designs.get(design.kind)
         if original and original.model != design.model:
             raise ValueError("The electrical model cannot change for a saved component.")
@@ -232,7 +264,7 @@ class ComponentLibrary:
             design = replace(design, designator_prefix=normalize_designator_prefix(design.designator_prefix))
         definition = self._definition(design)
         data = asdict(design)
-        for pin in data["pins"]:
+        for pin, design_pin in zip(data["pins"], design.pins):
             if pin["edge_position"] is None:
                 del pin["edge_position"]
             if pin["kicad"] is None:
@@ -243,7 +275,13 @@ class ComponentLibrary:
                 del pin["lead_length"]
             if pin["drawn_position"] is None:
                 del pin["drawn_position"]
-        for field in ("kicad_footprint", "kicad_reference", "kicad_origin", "designator_prefix"):
+            appearance = design_pin.appearance.overrides() if design_pin.appearance is not None else {}
+            if appearance:
+                pin["appearance"] = appearance
+            else:
+                del pin["appearance"]
+        for field in ("kicad_footprint", "kicad_reference", "kicad_origin", "designator_prefix", "body_outline_color",
+                      "body_pin_layout"):
             if not data[field]:
                 del data[field]
         if data["kicad_on_board"]:
@@ -255,6 +293,10 @@ class ComponentLibrary:
         else:
             data["body_bounds"] = body_bounds
         symbol = definition["symbol"]
+        if "drawingOrigin" in symbol:
+            data["drawing_origin"] = symbol["drawingOrigin"]
+        else:
+            del data["drawing_origin"]
         for field in ("height", "artwork"):
             if field in symbol:
                 data[field] = symbol[field]

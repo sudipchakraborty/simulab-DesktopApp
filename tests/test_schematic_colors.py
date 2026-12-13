@@ -4,14 +4,14 @@ import json
 
 from PySide6.QtCore import QPointF, QRect, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPixmap
-from PySide6.QtWidgets import QStyle, QStyleOptionGraphicsItem
+from PySide6.QtWidgets import QColorDialog, QDialog, QDialogButtonBox, QLineEdit, QPushButton, QStyle, QStyleOptionGraphicsItem
 import pytest
 
 from simulab_desktop.core.registry import create_registry
 from simulab_desktop.ui.canvas import CircuitScene, WireItem
 from simulab_desktop.ui.editor_preferences import editor_preferences
 from simulab_desktop.ui.main_window import MainWindow
-from simulab_desktop.ui.schematic_colors import schematic_symbol_role
+from simulab_desktop.ui.schematic_colors import SchematicColorProfile, SchematicColorsDialog, schematic_symbol_role
 from simulab_desktop.ui.schematic_images import SchematicImageItem
 from simulab_desktop.ui.theme import canvas_colors, canvas_stroke, schematic_selection_color
 
@@ -67,8 +67,6 @@ def test_custom_integrated_part_can_use_a_designator_prefix_to_select_its_color(
 
 
 def test_profile_normalizes_saved_colors_and_adapts_to_dark_paper():
-    from simulab_desktop.ui.schematic_colors import SchematicColorProfile
-
     profile = SchematicColorProfile({"ports": "#112233", "symbols": "invalid", "unexpected": "#127654"})
     assert profile.settings()["ports"] == "#112233"
     assert profile.settings()["symbols"] == SchematicColorProfile().settings()["symbols"]
@@ -178,20 +176,68 @@ def test_selected_image_tints_its_pixels_and_preserves_transparency(qapp):
     assert _paint_item(item) == regular
 
 
-def test_edit_menu_saves_schematic_color_overrides(qtbot, monkeypatch, tmp_path):
+def _color_swatch(dialog, role):
+    swatch = dialog.findChild(QPushButton, f"schematicColor-{role}")
+    assert swatch is not None
+    return swatch
+
+
+def _swatch_ink(swatch):
+    image = swatch.icon().pixmap(swatch.iconSize()).toImage()
+    assert not image.isNull()
+    return image.pixelColor(image.rect().center())
+
+
+def test_schematic_color_swatches_keep_picker_changes_in_a_draft(qtbot, monkeypatch):
+    profile = SchematicColorProfile({"labels": "#315a9e"})
+    dialog = SchematicColorsDialog(profile)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    assert not dialog.findChildren(QLineEdit)
+    for role, color in profile.settings().items():
+        swatch = _color_swatch(dialog, role)
+        assert not swatch.text()
+        assert _swatch_ink(swatch) == QColor(color)
+
+    original = QColor("#315a9e")
+    picked = QColor("#aa5062")
+    choices = iter([QColor(), picked])
+    calls = []
+
+    def choose_color(current, owner, title):
+        calls.append((QColor(current), owner, title))
+        return next(choices)
+
+    monkeypatch.setattr(QColorDialog, "getColor", choose_color)
+    labels = _color_swatch(dialog, "labels")
+    qtbot.mouseClick(labels, Qt.MouseButton.LeftButton)
+    assert calls[-1] == (original, dialog, "Labels and values")
+    assert _swatch_ink(labels) == original
+    qtbot.mouseClick(labels, Qt.MouseButton.LeftButton)
+    assert _swatch_ink(labels) == picked
+    assert dialog.profile.settings() == profile.settings()
+
+    buttons = dialog.findChild(QDialogButtonBox)
+    qtbot.mouseClick(buttons.button(QDialogButtonBox.StandardButton.RestoreDefaults), Qt.MouseButton.LeftButton)
+    assert _swatch_ink(labels) == QColor(SchematicColorProfile().settings()["labels"])
+    qtbot.mouseClick(buttons.button(QDialogButtonBox.StandardButton.Cancel), Qt.MouseButton.LeftButton)
+    assert dialog.result() == QDialog.DialogCode.Rejected
+    assert dialog.profile.settings()["labels"] == original.name()
+
+
+def test_edit_menu_saves_color_picked_from_a_schematic_swatch(qtbot, monkeypatch, tmp_path):
     from simulab_desktop.ui import main_window
-    from simulab_desktop.ui.schematic_colors import SchematicColorProfile
 
-    class AcceptedDialog:
-        def __init__(self, profile, parent):
-            self.profile = SchematicColorProfile({**profile.settings(), "labels": "#315a9e"})
-
+    class PickAndAcceptDialog(SchematicColorsDialog):
         def exec(self):
-            return True
+            _color_swatch(self, "labels").click()
+            self.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Ok).click()
+            return self.result()
 
     window = MainWindow(create_registry(), data_dir=tmp_path, restore=False)
     qtbot.addWidget(window)
-    monkeypatch.setattr(main_window, "SchematicColorsDialog", AcceptedDialog)
+    monkeypatch.setattr(QColorDialog, "getColor", lambda *_args: QColor("#315a9e"))
+    monkeypatch.setattr(main_window, "SchematicColorsDialog", PickAndAcceptDialog)
     edit = next(action.menu() for action in window.menuBar().actions() if action.text() == "&Edit")
     action = next(action for action in edit.actions() if action.text() == "Schematic colors…")
     try:

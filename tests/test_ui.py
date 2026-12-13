@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDoubleSpinBox,
 
 
 def test_simulation_controls_below_canvas_and_floating_code_editor(qtbot, tmp_path, monkeypatch):
+    from simulab_desktop.core.documents import load_document
     from simulab_desktop.core.registry import create_registry
     from simulab_desktop.ui.main_window import MainWindow
 
@@ -38,10 +39,10 @@ def test_simulation_controls_below_canvas_and_floating_code_editor(qtbot, tmp_pa
         floating.activateWindow()
         editor.setFocus()
         qtbot.waitUntil(lambda: QApplication.activeWindow() is floating and editor.hasFocus(), timeout=2000)
-        target = tmp_path / "floating.simulab.json"
+        target = tmp_path / "floating.sml"
         monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(target), ""))
         qtbot.keyClick(editor, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
-        assert "saved from the floating window" in target.read_text(encoding="utf-8")
+        assert "saved from the floating window" in load_document(target, window.registry)["files"][0]["content"]
 
         floating.close()
         assert not floating.isVisible() and not window.code_action.isChecked()
@@ -105,8 +106,8 @@ def test_service_menu_footprint_editor_uses_selected_component_and_saves_pads(qt
         components = editor.findChild(QComboBox, "footprintComponent")
         assert components.currentData() == "led"
         assert components.findData("resistor") >= 0
-        assert components.findData("junction") == -1
-        assert components.findData("serial-monitor") == -1
+        assert components.findData("junction") >= 0
+        assert components.findData("serial-monitor") >= 0
         assert not editor.isModal()
 
         new = editor.findChild(QPushButton, "newFootprint")
@@ -315,6 +316,7 @@ def test_multifile_editor_preserves_source(qtbot):
 
 
 def test_window_roundtrip_history_and_source_ownership(qtbot, tmp_path):
+    from simulab_desktop.core.documents import load_document
     from simulab_desktop.core.registry import create_registry
     from simulab_desktop.ui.main_window import MainWindow
     window = MainWindow(create_registry(), data_dir=tmp_path, restore=False)
@@ -327,11 +329,11 @@ def test_window_roundtrip_history_and_source_ownership(qtbot, tmp_path):
     window.redo()
     assert len(window.project["components"]) == 2
     window.code.editors["sketch.ino"].setPlainText("void setup() {}\nvoid loop() {}\n// saved native source")
-    destination = tmp_path / "native.simulab.json"
+    destination = tmp_path / "native.sml"
     window.save_to(destination)
-    document = json.loads(destination.read_text(encoding="utf-8"))
+    document = load_document(destination, window.registry)
     assert "saved native source" in document["files"][0]["content"]
-    assert "token" not in destination.read_text(encoding="utf-8").lower()
+    assert "token" not in json.dumps(document).lower()
     assert document["circuit"]["schemaVersion"] == "1.4.0"
     window.runtime_owner = "manual"
     window.code.editors["sketch.ino"].appendPlainText("// manual image stays independent")
@@ -365,7 +367,7 @@ def test_removing_source_file_prunes_its_breakpoints(qtbot, tmp_path):
     window._set_document(document, dirty=False)
     window.code._remove_file(1)
     assert "x.h" not in window.document["breakpoints"]
-    window.save_to(tmp_path / "removed-source.json")
+    window.save_to(tmp_path / "removed-source.sml")
     window.dirty = False
     window.close()
 

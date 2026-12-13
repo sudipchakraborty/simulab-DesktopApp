@@ -8,6 +8,7 @@ from PySide6.QtGui import QColor, QImage, QImageReader, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QGraphicsItem
 
 from ..core.schematic_images import MAX_SCHEMATIC_IMAGE_BYTES, MAX_SCHEMATIC_IMAGE_PIXELS, SchematicImageStore
+from ..core.sml_format import MAX_SML_DECODED_BYTES
 from .theme import canvas_colors, schematic_selection_color
 
 
@@ -116,6 +117,38 @@ class SchematicImageLibrary:
         """@brief Publish all references into the destination project directory before JSON is saved."""
         self.stage_referenced(project)
         self._staging.copy_referenced(project, destination)
+
+    def read_referenced(self, project: dict) -> dict[str, bytes]:
+        """@brief Collect the approved schematic PNGs for embedding in an SML file.
+        @param project Circuit containing the image placements.
+        @return One verified PNG for each distinct reference.
+        """
+        assets = {}
+        total_bytes = 0
+        for asset in dict.fromkeys(item["asset"] for item in project.get("images", ())):
+            png = self._read(asset)
+            total_bytes += len(png)
+            if total_bytes > MAX_SML_DECODED_BYTES:
+                raise ValueError("The embedded images exceed the 128 MiB workspace limit.")
+            assets[asset] = png
+        self.validate_embedded(assets)
+        self.stage_embedded(assets)
+        return assets
+
+    def validate_embedded(self, assets: dict[str, bytes]) -> None:
+        """@brief Verify that the PNG decoder can read each embedded schematic illustration.
+        @param assets PNGs already checked against their content addresses by the workspace reader.
+        """
+        for asset, png in assets.items():
+            if QImage.fromData(png, "PNG").isNull():
+                raise ValueError(f"Cannot decode embedded schematic image: {asset}.")
+
+    def stage_embedded(self, assets: dict[str, bytes]) -> None:
+        """@brief Make validated SML images available to the canvas and local recovery.
+        @param assets Verified content-addressed PNGs from the workspace.
+        """
+        for png in assets.values():
+            self._staging.add_png(png)
 
 
 class SchematicImageItem(QGraphicsItem):

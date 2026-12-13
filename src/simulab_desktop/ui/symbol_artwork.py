@@ -5,16 +5,19 @@ from collections.abc import Iterable, Mapping
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QTransform
 
-from ..components.artwork import SYMBOL_PATH_MAX_POINTS, SYMBOL_STROKE_MAX, SYMBOL_STROKE_MIN, SYMBOL_TEXT_MAX_LENGTH
+from ..components.artwork import (
+    DEFAULT_SYMBOL_TEXT_FONT_FAMILY, SYMBOL_ARTWORK_COORDINATE_MAX, SYMBOL_ARTWORK_COORDINATE_MIN,
+    SYMBOL_PATH_MAX_POINTS, SYMBOL_STROKE_MAX, SYMBOL_STROKE_MIN, SYMBOL_TEXT_MAX_LENGTH,
+)
 from .led_symbol_artwork import LED_HALO_SCALE, LED_OFF_FILL, LED_OFF_STROKE
 from .theme import canvas_stroke
 
 
-def _text_path(box: QRectF, text: object) -> QPainterPath:
+def _text_path(box: QRectF, text: object, family: object) -> QPainterPath:
     path = QPainterPath()
     if box.isEmpty() or not isinstance(text, str) or not 0 < len(text) <= SYMBOL_TEXT_MAX_LENGTH:
         return path
-    font = QFont("sans-serif")
+    font = QFont(family if isinstance(family, str) and family else DEFAULT_SYMBOL_TEXT_FONT_FAMILY)
     font.setPixelSize(100)
     path.addText(QPointF(), font, text)
     natural = path.boundingRect()
@@ -46,14 +49,15 @@ def symbol_artwork_path(bounds: QRectF, primitive: Mapping) -> QPainterPath:
     if not minimum <= len(coordinates) <= maximum:
         return path
     if any(not isinstance(point, (list, tuple)) or len(point) != 2
-           or any(type(value) not in (int, float) or not 0 <= value <= 1 for value in point)
+           or any(type(value) not in (int, float)
+                  or not SYMBOL_ARTWORK_COORDINATE_MIN <= value <= SYMBOL_ARTWORK_COORDINATE_MAX for value in point)
            for point in coordinates):
         return path
     points = [QPointF(bounds.x() + x * bounds.width(), bounds.y() + y * bounds.height()) for x, y in coordinates]
     if kind in ("rectangle", "ellipse", "text"):
         rectangle = QRectF(points[0], points[1]).normalized()
         if kind == "text":
-            return _text_path(rectangle, primitive.get("text"))
+            return _text_path(rectangle, primitive.get("text"), primitive.get("font_family"))
         if kind == "rectangle":
             path.addRect(rectangle)
         else:
@@ -67,6 +71,28 @@ def symbol_artwork_path(bounds: QRectF, primitive: Mapping) -> QPainterPath:
     return path
 
 
+def symbol_artwork_extent(frame: QRectF, artwork: Iterable[Mapping]) -> QRectF:
+    """@brief Bound all rendered strokes, including artwork placed outside the symbol frame.
+    @param frame Rectangle that converts fractions to local scene units.
+    @param artwork Primitives in rendering order.
+    @return Combined paint bounds, or an empty rectangle if the artwork has no visible paths.
+    """
+    extent = QRectF()
+    for primitive in artwork:
+        if not isinstance(primitive, Mapping):
+            continue
+        path = symbol_artwork_path(frame, primitive)
+        if path.isEmpty():
+            continue
+        bounds = path.controlPointRect()
+        x_margin = y_margin = SYMBOL_STROKE_MAX / 2
+        if primitive.get("kind") == "ellipse" and primitive.get("channel") == "LED":
+            x_margin += bounds.width() * (LED_HALO_SCALE - 1) / 2
+            y_margin += bounds.height() * (LED_HALO_SCALE - 1) / 2
+        extent = extent.united(bounds.adjusted(-x_margin, -y_margin, x_margin, y_margin))
+    return extent
+
+
 def _artwork_color(value):
     return QColor(value) if isinstance(value, str) else QColor()
 
@@ -78,7 +104,7 @@ def _illuminate(color):
 
 def paint_symbol_artwork(painter: QPainter, bounds: QRectF, artwork: Iterable[Mapping], outline: QColor,
                          *, values: Mapping | None = None, led_lit: bool = False,
-                         selection_ink: QColor | None = None) -> None:
+                         selection_ink: QColor | None = None, transparent_body: bool = False) -> None:
     """@brief Paint standalone decorative artwork without changing the caller's pen or brush.
     @param painter Active Qt painter in the symbol's coordinate space.
     @param bounds Destination drawing rectangle.
@@ -87,6 +113,7 @@ def paint_symbol_artwork(painter: QPainter, bounds: QRectF, artwork: Iterable[Ma
     @param values Optional runtime channel projection for illuminating tagged primitives.
     @param led_lit State of a modeled single LED for artwork tagged with its light output.
     @param selection_ink Optional canvas selection color for strokes and text.
+    @param transparent_body Draw shape outlines and keep simulation indicator fills on the schematic.
     """
     channels = (values or {}).get("channels", {})
     if not isinstance(channels, Mapping):
@@ -109,7 +136,8 @@ def paint_symbol_artwork(painter: QPainter, bounds: QRectF, artwork: Iterable[Ma
             channel_id = primitive.get("channel")
             kind = primitive["kind"]
             led_light = channel_id == "LED" and led_lit is True
-            if channel_id in ("LED", "R", "G", "B"):
+            indicator = channel_id in ("LED", "R", "G", "B")
+            if indicator:
                 channel = channels.get(channel_id)
                 channel_light = channel_id != "LED" and isinstance(channel, Mapping) and channel.get("lit") is True
                 filled = fill.isValid() or (channel_id == "LED" and kind == "polygon")
@@ -131,7 +159,8 @@ def paint_symbol_artwork(painter: QPainter, bounds: QRectF, artwork: Iterable[Ma
                 continue
             painter.setPen(QPen(display_stroke, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
                                Qt.PenJoinStyle.RoundJoin))
-            painter.setBrush(fill if fill.isValid() and kind not in ("line", "polyline") else Qt.BrushStyle.NoBrush)
+            has_fill = fill.isValid() and kind not in ("line", "polyline")
+            painter.setBrush(fill if has_fill and (indicator or not transparent_body) else Qt.BrushStyle.NoBrush)
             painter.drawPath(path)
             if led_light and kind == "ellipse":
                 lens = path.boundingRect()

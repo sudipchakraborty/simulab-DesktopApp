@@ -20,7 +20,7 @@ def test_saved_legacy_circuit_opens_fitted_and_can_refit_from_view(qtbot, tmp_pa
     assert "sheets" not in circuit
     resistor = registry.create("resistor-rectangle", 1320, 260)
     circuit["components"].append(resistor)
-    project_path = tmp_path / "legacy.simulab.json"
+    project_path = tmp_path / "legacy-circuit.sml"
     save_document(project_path, workspace, registry)
 
     window = MainWindow(registry, data_dir=tmp_path / "app", restore=False)
@@ -77,4 +77,11 @@ def test_wheel_zoom_works_after_fitting_a_large_portrait_sheet(qtbot):
     wheel(120)
     assert view.transform().m11() > fitted
     wheel(-120)
+    assert view.transform().m11() == pytest.approx(fitted)
+
+    for _ in range(50):
+        wheel(120)
+    assert view.transform().m11() == pytest.approx(7.0)
+    for _ in range(50):
+        wheel(-120)
     assert view.transform().m11() == pytest.approx(fitted)

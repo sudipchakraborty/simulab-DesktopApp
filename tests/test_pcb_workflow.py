@@ -110,7 +110,7 @@ def test_menu_bar_update_pcb_creates_then_updates_the_same_board(qtbot, tmp_path
 
     registry = create_registry()
     data_dir = tmp_path / "profile"
-    schematic_path = tmp_path / "indicator.simulab.json"
+    schematic_path = tmp_path / "indicator.sml"
     errors = []
     monkeypatch.setattr(PcbWorkspace, "_show_error", lambda _self, message: errors.append(message))
     monkeypatch.setattr(QFileDialog, "getSaveFileName",
@@ -154,7 +154,7 @@ def test_menu_bar_update_pcb_creates_then_updates_the_same_board(qtbot, tmp_path
     reopened.save_to(schematic_path)
     reopened.new_project()
     reopened.place_component("led", 290, 140)
-    reopened.save_to(tmp_path / "other.simulab.json")
+    reopened.save_to(tmp_path / "other.sml")
     other_board = _update_from_menu_bar(qtbot, reopened, service, 1, errors)
     assert other_board != board
     assert board.read_bytes() == first_board_contents
@@ -175,7 +175,7 @@ def test_menu_bar_update_pcb_finds_a_legacy_board_by_its_simulation_links(qtbot,
     data_dir = tmp_path / "profile"
     window = _show_schematic(qtbot, registry, data_dir)
     window.place_component("resistor", 240, 200)
-    window.save_to(tmp_path / "schematic.simulab.json")
+    window.save_to(tmp_path / "schematic.sml")
 
     manifest = data_dir / "pcb" / "Previously generated.simulab-pcb.json"
     manifest.parent.mkdir(exist_ok=True)
@@ -244,8 +244,8 @@ def test_menu_bar_update_pcb_keeps_reopened_copy_separate(qtbot, tmp_path, monke
 
     registry = create_registry()
     profile = tmp_path / "profile"
-    original_path = tmp_path / "original.simulab.json"
-    copy_path = tmp_path / "copy.simulab.json"
+    original_path = tmp_path / "original.sml"
+    copy_path = tmp_path / "copy.sml"
     errors = []
     monkeypatch.setattr(PcbWorkspace, "_show_error", lambda _self, message: errors.append(message))
     window = _show_schematic(qtbot, registry, profile)

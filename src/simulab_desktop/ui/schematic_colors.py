@@ -4,8 +4,9 @@ from collections.abc import Mapping
 from functools import lru_cache
 import re
 
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QColorDialog, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtWidgets import QColorDialog, QDialog, QDialogButtonBox, QFormLayout, QPushButton
 
 from ..core.ports import PORT_DEFAULT_NETS, PORT_KINDS
 
@@ -18,6 +19,7 @@ _FIELDS = (
     ("ports", "Connectors and flags", "#2457a6"),
     ("labels", "Labels and values", "#264892"),
     ("wires", "Default wire color", "#217647"),
+    ("junctions", "Junction dots", "#c52232"),
 )
 
 
@@ -106,6 +108,34 @@ def schematic_symbol_role(kind: str, definition: Mapping) -> str:
     return "symbols"
 
 
+class ColorSwatch(QPushButton):
+    """@brief Show one color in a compact button that can open a picker.
+    @param color Initial valid RGB color.
+    @param title Name of the color setting shown beside the button.
+    @param parent Owning Qt widget.
+    """
+
+    def __init__(self, color: QColor, title: str, parent=None):
+        super().__init__(parent)
+        self.setAccessibleName(title)
+        self.setToolTip(f"Change color for {title.lower()}")
+        self.setAutoDefault(False)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedSize(34, 24)
+        self.setIconSize(QSize(26, 16))
+        self.setStyleSheet("QPushButton { padding: 2px; }")
+        self.set_color(color)
+
+    def set_color(self, color: QColor) -> None:
+        """@brief Show the current draft color.
+        @param color Valid RGB selection.
+        """
+        self.color = QColor(color)
+        swatch = QPixmap(self.iconSize())
+        swatch.fill(self.color)
+        self.setIcon(QIcon(swatch))
+
+
 class SchematicColorsDialog(QDialog):
     """@brief Edit the local drawing profile without changing any project data.
     @param profile Current application color profile.
@@ -116,25 +146,15 @@ class SchematicColorsDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Schematic colors")
         self.profile = profile
-        self._fields = {}
+        self._swatches = {}
         settings = profile.settings()
         form = QFormLayout(self)
         for role, title, _ in _FIELDS:
-            field = QLineEdit(settings[role], self)
-            field.setObjectName(f"schematicColor-{role}")
-            field.setMaxLength(7)
-            picker = QPushButton("Pick…", self)
-            picker.setAutoDefault(False)
-            picker.clicked.connect(lambda _checked=False, entry=field: self._pick(entry))
-            row = QHBoxLayout()
-            row.addWidget(field)
-            row.addWidget(picker)
-            self._fields[role] = field
-            form.addRow(title, row)
-        self._error = QLabel(self)
-        self._error.setWordWrap(True)
-        self._error.hide()
-        form.addRow(self._error)
+            swatch = ColorSwatch(QColor(settings[role]), title, self)
+            swatch.setObjectName(f"schematicColor-{role}")
+            swatch.clicked.connect(lambda _checked=False, entry=swatch, label=title: self._pick(entry, label))
+            self._swatches[role] = swatch
+            form.addRow(title, swatch)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
                                    | QDialogButtonBox.StandardButton.RestoreDefaults)
         buttons.accepted.connect(self.accept)
@@ -142,27 +162,17 @@ class SchematicColorsDialog(QDialog):
         buttons.button(QDialogButtonBox.StandardButton.RestoreDefaults).clicked.connect(self._reset)
         form.addRow(buttons)
 
-    def _pick(self, field):
-        color = QColorDialog.getColor(QColor(_hex_color(field.text().strip()) or "#000000"), self, "Schematic color")
+    def _pick(self, swatch: ColorSwatch, title: str):
+        color = QColorDialog.getColor(swatch.color, self, title)
         if color.isValid():
-            field.setText(color.name())
+            swatch.set_color(color)
 
     def _reset(self):
         for role, _, color in _FIELDS:
-            self._fields[role].setText(color)
-        self._error.hide()
+            self._swatches[role].set_color(QColor(color))
 
     def accept(self):
-        """@brief Apply edits only when every configured color is valid."""
-        values = {}
-        for role, title, _ in _FIELDS:
-            field = self._fields[role]
-            color = _hex_color(field.text().strip())
-            if color is None:
-                self._error.setText(f"Enter a six-digit hex color for {title.lower()}.")
-                self._error.show()
-                field.setFocus()
-                return
-            values[role] = color
+        """@brief Apply the color choices when the user approves the dialog."""
+        values = {role: swatch.color.name() for role, swatch in self._swatches.items()}
         self.profile = SchematicColorProfile(values)
         super().accept()

@@ -1,8 +1,8 @@
 """Verify that changing the sim model replaces its real pin and property controls."""
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, QTimer, Qt
-from PySide6.QtGui import QImage, QPainter, QWheelEvent
-from PySide6.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QGraphicsView, QInputDialog, QLineEdit,
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QWheelEvent
+from PySide6.QtWidgets import (QApplication, QColorDialog, QComboBox, QDoubleSpinBox, QGraphicsView, QInputDialog, QLineEdit,
                                QMessageBox, QPushButton, QTableWidget, QToolButton, QVBoxLayout, QWidget)
 
 
@@ -77,6 +77,72 @@ def _apply_drawing_edit(panel, edit):
     panel.findChild(QPushButton, "editComponentDrawing").click()
 
 
+def test_rebuild_component_from_geometry_and_save_to_library(qtbot, tmp_path):
+    from PySide6.QtWidgets import QFontComboBox
+
+    from simulab_desktop.components import ComponentLibrary
+    from simulab_desktop.core.registry import create_registry
+    from simulab_desktop.ui.component_editor import ComponentEditorPanel
+
+    registry = create_registry()
+    panel = ComponentEditorPanel(ComponentLibrary(tmp_path, registry), initial_kind="led")
+    qtbot.addWidget(panel)
+    panel.show()
+    selected_families = []
+
+    def edit(dialog):
+        qtbot.waitExposed(dialog)
+        view = dialog.view
+        original_shapes = dialog.shapes.count()
+        endpoints = {pin_id: view.pin_endpoint(pin_id) for pin_id in view.pin_ids()}
+        dialog.findChild(QToolButton, "symbolSelectAll").click()
+        assert len(dialog.shapes.selectedItems()) == original_shapes
+        dialog.remove.click()
+        assert not dialog.artwork and not view.has_body
+        assert dialog.shapes.count() == 0
+        dialog.undo.click()
+        assert dialog.shapes.count() == original_shapes and view.has_body
+        dialog.redo.click()
+
+        view.zoom_by(.5)
+        view.set_snap(False)
+        size = view.symbol_size()
+        viewport = view.viewport()
+        for tool, start, end in (("Rectangle", (-.2, .24), (.72, .76)), ("Text", (-.15, .02), (.7, .2))):
+            dialog.findChild(QToolButton, f"symbolTool{tool}").click()
+            first, last = (view.mapFromScene(QPointF(x * size.width(), y * size.height())) for x, y in (start, end))
+            assert viewport.rect().contains(first) and viewport.rect().contains(last)
+            qtbot.mousePress(viewport, Qt.MouseButton.LeftButton, pos=first)
+            qtbot.mouseMove(viewport, pos=last)
+            qtbot.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=last)
+        assert [shape.kind for shape in dialog.artwork] == ["rectangle", "text"]
+        assert all(shape.points[0][0] < 0 for shape in dialog.artwork)
+        assert {pin_id: view.pin_endpoint(pin_id) for pin_id in view.pin_ids()} == endpoints
+
+        field = dialog.findChild(QLineEdit, "symbolShapeText")
+        field.setText("Indicator")
+        qtbot.keyClick(field, Qt.Key.Key_Return)
+        picker = dialog.text_font.findChild(QFontComboBox)
+        if picker.count():
+            picker.setCurrentFont(QFont(picker.itemText(picker.count() - 1)))
+            picker.activated.emit(picker.currentIndex())
+            selected_families.append(picker.currentFont().family())
+            assert dialog.artwork[-1].font_family == selected_families[-1]
+
+    _apply_drawing_edit(panel, edit)
+    panel.name.setText("Geometry LED")
+    panel.kind.setText("geometry-led")
+    panel.save_button.click()
+    reopened = ComponentLibrary(tmp_path, create_registry())
+    assert reopened.load() == []
+    saved = reopened.designs["geometry-led"]
+    assert saved.shape == "none" and saved.model == "led"
+    assert [shape.kind for shape in saved.artwork] == ["rectangle", "text"]
+    assert saved.artwork[-1].text == "Indicator"
+    assert saved.artwork[-1].font_family == (selected_families[-1] if selected_families else "")
+    assert [pin.pin_id for pin in saved.pins] == ["A", "K"]
+
+
 def test_adding_drawing_overlay_keeps_native_glyph_after_save_and_reopen(qtbot, tmp_path):
     from simulab_desktop.components import ComponentLibrary, make_component_design
     from simulab_desktop.core.registry import create_registry
@@ -136,25 +202,199 @@ def test_symbol_drawing_pin_length_is_applied_to_the_saved_component(qtbot, tmp_
     assert {pin.pin_id: pin.lead_length for pin in reopened.designs["indicator"].pins} == {"A": 20, "K": None}
 
 
+def test_grouped_controller_drawing_edits_pin_caption_without_remapping_pcb_pads(qtbot, tmp_path, monkeypatch):
+    from simulab_desktop.components import ComponentLibrary
+    from simulab_desktop.core.registry import create_registry
+    from simulab_desktop.core.variants import GROUPED_N16R8_KIND
+    from simulab_desktop.ui.canvas import CircuitScene
+    from simulab_desktop.ui.component_editor import ComponentEditorPanel
+    from simulab_desktop.ui.schematic_export import snapshot_schematic_sheet
+
+    registry = create_registry()
+    original_pins = registry.get(GROUPED_N16R8_KIND)["pins"]
+    physical_pins = {pin["id"]: pin["padNumber"] for pin in original_pins if "padNumber" in pin}
+    pin_id = next(iter(physical_pins))
+    caption_offsets = {"number": (-35.0, -13.0), "name": (7.0, 2.0)}
+    library = ComponentLibrary(tmp_path, registry)
+    panel = ComponentEditorPanel(library, initial_kind=GROUPED_N16R8_KIND)
+    qtbot.addWidget(panel)
+    monkeypatch.setattr(QColorDialog, "getColor", lambda *_: QColor("#336699"))
+
+    def edit_pin(dialog):
+        endpoint = QPointF(*dialog.view.pin_endpoint(pin_id))
+        qtbot.mouseClick(dialog.view.viewport(), Qt.MouseButton.LeftButton, pos=dialog.view.mapFromScene(endpoint))
+        assert dialog.properties.text() == "Terminal properties"
+        for object_name, value in (("symbolPinName", "Edited 3V3"), ("symbolPinDisplayNumber", "VCC-1")):
+            field = dialog.findChild(QLineEdit, object_name)
+            field.setText(value)
+            field.setModified(True)
+            qtbot.keyClick(field, Qt.Key.Key_Return)
+        dialog.findChild(QDoubleSpinBox, "symbolPinNameSize").setValue(12)
+        lead_color = dialog.findChild(QPushButton, "symbolPinStroke")
+        assert lead_color.visibleRegion().contains(lead_color.rect().center())
+        qtbot.mouseClick(lead_color, Qt.MouseButton.LeftButton)
+        dialog.findChild(QDoubleSpinBox, "symbolPinStrokeWidth").setValue(.25)
+        dialog.undo.click()
+        assert dialog.pin_appearance[pin_id].width is None
+        assert dialog.properties.text() == "Terminal properties"
+        dialog.redo.click()
+        assert dialog.pin_appearance[pin_id].width == 4
+        position_y = dialog.findChild(QDoubleSpinBox, "symbolPinEndpointY")
+        position_y.setValue(position_y.value() + .5)
+        x, y = dialog.view.pin_endpoint(pin_id)
+        assert abs(x - endpoint.x()) < .0001 and abs(y - endpoint.y() - 8) < .0001
+        for role, offset in caption_offsets.items():
+            dialog.view.pin_caption_moved.emit(pin_id, role, offset)
+        assert dialog.view.pin_endpoint(pin_id) == (x, y)
+        reset_name = next(button for button in dialog.findChildren(QToolButton)
+                          if button.accessibleName() == "Reset name position")
+        assert reset_name.isEnabled()
+        reset_name.click()
+        assert dialog.pin_appearance[pin_id].name_offset is None
+        assert dialog.pin_appearance[pin_id].number_offset == caption_offsets["number"]
+        assert not reset_name.isEnabled()
+        dialog.undo.click()
+        assert dialog.pin_appearance[pin_id].name_offset == caption_offsets["name"]
+
+    _apply_drawing_edit(panel, edit_pin)
+    panel.name.setText("Grouped styled copy")
+    panel.kind.setText("grouped-styled-copy")
+    panel.save_button.click()
+    reloaded_registry = create_registry()
+    reopened = ComponentLibrary(tmp_path, reloaded_registry)
+    assert reopened.load() == []
+    saved = next(pin for pin in reopened.designs["grouped-styled-copy"].pins if pin.pin_id == pin_id)
+    assert saved.label == "Edited 3V3"
+    assert saved.appearance.number == "VCC-1"
+    assert saved.appearance.label_size == 12
+    assert saved.appearance.width == 4
+    assert saved.appearance.stroke == "#336699"
+    assert saved.appearance.number_offset == caption_offsets["number"]
+    assert saved.appearance.name_offset == caption_offsets["name"]
+    assert saved.drawn_position is not None
+    pins = reloaded_registry.get("grouped-styled-copy")["pins"]
+    assert {pin["id"]: pin["padNumber"] for pin in pins if "padNumber" in pin} == physical_pins
+    assert len(physical_pins) == 44
+
+    component = reloaded_registry.create("grouped-styled-copy")
+    component["properties"]["showPinLabels"] = True
+    scene = CircuitScene(reloaded_registry)
+    scene.set_project({"schemaVersion": "1.4.0", "name": "Caption positions", "components": [component], "wires": []})
+    placed = scene.parts[component["id"]]
+    captions = {role: item for key, role, item in placed.editable_pin_caption_parts() if key == pin_id}
+    assert captions["number"].text() == "VCC-1"
+    assert captions["name"].text() == "Edited 3V3"
+    assert captions["number"].sceneBoundingRect().center().y() < placed.pins[pin_id].scenePos().y()
+    export_scene = snapshot_schematic_sheet(scene, show_grid=False)
+    exported = export_scene.parts[component["id"]]
+    assert {role: item.sceneBoundingRect() for key, role, item in exported.editable_pin_caption_parts()
+            if key == pin_id} == {role: item.sceneBoundingRect() for role, item in captions.items()}
+
+
+def test_grouped_controller_outline_and_group_line_have_independent_visible_colors(qtbot, tmp_path, monkeypatch):
+    from simulab_desktop.components import ComponentLibrary
+    from simulab_desktop.core.registry import create_registry
+    from simulab_desktop.core.variants import GROUPED_N16R8_KIND
+    from simulab_desktop.ui.canvas import CircuitScene
+    from simulab_desktop.ui.component_editor import ComponentEditorPanel
+
+    registry = create_registry()
+    panel = ComponentEditorPanel(ComponentLibrary(tmp_path, registry), initial_kind=GROUPED_N16R8_KIND)
+    qtbot.addWidget(panel)
+    panel.show()
+    body_point = QPointF(100, 40)
+    group_point = QPointF(180, 129)
+    body_color, group_color = QColor("#d51154"), QColor("#13812b")
+    colors = iter((body_color, group_color))
+    monkeypatch.setattr(QColorDialog, "getColor", lambda *_: next(colors))
+
+    def distance_from_color(image, point, target):
+        x, y = point.x(), point.y()
+        pixels = (image.pixelColor(x + dx, y + dy) for dx in range(-2, 3) for dy in range(-2, 3))
+        return min(abs(c.red() - target.red()) + abs(c.green() - target.green()) + abs(c.blue() - target.blue())
+                   for c in pixels)
+
+    def color_lines(dialog):
+        view = dialog.view
+        swatch = dialog.findChild(QPushButton, "symbolShapeStroke")
+
+        def select_line(point):
+            qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=view.mapFromScene(point))
+            assert swatch.accessibleName() == "Line color"
+            assert swatch.visibleRegion().contains(swatch.rect().center())
+
+        def snapshot():
+            return view.viewport().grab().toImage()
+
+        def sample(image, scene_point, color):
+            return distance_from_color(image, (view.mapFromScene(scene_point) * image.devicePixelRatio()), color)
+
+        select_line(body_point)
+        assert dialog.properties.text() == "Symbol body properties"
+        before = snapshot()
+        qtbot.mouseClick(swatch, Qt.MouseButton.LeftButton)
+        after_body = snapshot()
+        assert sample(after_body, body_point, body_color) < sample(before, body_point, body_color)
+        assert sample(after_body, group_point, body_color) == sample(before, group_point, body_color)
+
+        select_line(group_point)
+        index = dialog.shapes.currentRow()
+        assert dialog.artwork[index].kind == "polyline" and not dialog.artwork[index].stroke
+        before_group = snapshot()
+        qtbot.mouseClick(swatch, Qt.MouseButton.LeftButton)
+        assert sample(snapshot(), group_point, group_color) < sample(before_group, group_point, group_color)
+        assert dialog.artwork[index].stroke == group_color.name()
+        assert dialog.body_style["bodyOutlineColor"] == body_color.name()
+
+    _apply_drawing_edit(panel, color_lines)
+    panel.name.setText("Grouped outline colors")
+    panel.kind.setText("grouped-outline-colors")
+    panel.save_button.click()
+
+    reloaded = create_registry()
+    assert ComponentLibrary(tmp_path, reloaded).load() == []
+    definition = reloaded.get("grouped-outline-colors")["symbol"]
+    assert definition["bodyOutlineColor"] == body_color.name()
+    assert any(art.get("stroke") == group_color.name() for art in definition["artwork"])
+    scene = CircuitScene(reloaded)
+    placed = reloaded.create("grouped-outline-colors", 40, 40)
+    scene.set_project({**scene.project, "components": [placed]})
+    image = QImage(1300, 1700, QImage.Format.Format_RGB32)
+    image.fill(Qt.GlobalColor.white)
+    painter = QPainter(image)
+    try:
+        scene.render(painter, QRectF(image.rect()), QRectF(0, 0, 650, 850))
+    finally:
+        painter.end()
+    for sample_point, color in ((body_point, body_color), (group_point, group_color)):
+        point = (scene.parts[placed["id"]].mapToScene(sample_point) * 2).toPoint()
+        assert distance_from_color(image, point, color) == 0
+
+
 def test_dragging_a_pin_on_unnamed_drawing_saves_its_position_and_electrical_identity(qtbot, tmp_path):
     from simulab_desktop.components import ComponentLibrary
     from simulab_desktop.core.registry import create_registry
     from simulab_desktop.ui.component_editor import ComponentEditorPanel
+    from simulab_desktop.ui.editor_preferences import EditorPreferences
 
     library = ComponentLibrary(tmp_path, create_registry())
-    panel = ComponentEditorPanel(library, initial_kind="led")
+    panel = ComponentEditorPanel(library, initial_kind="led", preferences=EditorPreferences())
     qtbot.addWidget(panel)
+    expected = None
 
     def move_terminal(dialog):
+        nonlocal expected
         view = dialog.view
         assert view._symbol.component["label"] == ""
         size = view.symbol_size()
         start = view.mapFromScene(view._symbol.pins["A"].pos())
-        end = view.mapFromScene(QPointF(size.width() * .35, size.height() * .7))
+        spacing = panel.grid_settings.schematic_grid.spacing
+        end = view.mapFromScene(QPointF(4 * spacing, 6 * spacing))
+        expected = (round(4 * spacing / size.width(), 6), round(6 * spacing / size.height(), 6))
         qtbot.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=start)
         qtbot.mouseMove(view.viewport(), pos=end)
         qtbot.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=end)
-        assert dialog.pin_positions["A"] == (.35, .7)
+        assert dialog.pin_positions["A"] == expected
         dialog.undo.click()
         assert not dialog.pin_positions
         dialog.redo.click()
@@ -166,9 +406,214 @@ def test_dragging_a_pin_on_unnamed_drawing_saves_its_position_and_electrical_ide
     reopened = ComponentLibrary(tmp_path, registry)
     assert reopened.load() == []
     pin_a, pin_k = reopened.designs["moved-terminal"].pins
-    assert (pin_a.pin_id, pin_a.side, pin_a.drawn_position) == ("A", "left", (.35, .7))
+    assert (pin_a.pin_id, pin_a.side, pin_a.drawn_position) == ("A", "left", expected)
     assert pin_k.pin_id == "K" and pin_k.drawn_position is None
-    assert registry.get("moved-terminal")["pins"][0]["drawnPinPosition"] == (.35, .7)
+    assert registry.get("moved-terminal")["pins"][0]["drawnPinPosition"] == expected
+
+
+def test_expanded_controller_symbol_body_round_trips_at_60_by_80_mm(qtbot, tmp_path):
+    from simulab_desktop.components import ComponentLibrary
+    from simulab_desktop.core.registry import create_registry
+    from simulab_desktop.core.variants import GROUPED_N16R8_KIND
+    from simulab_desktop.ui.component_editor import ComponentEditorPanel
+
+    registry = create_registry()
+    original = registry.get(GROUPED_N16R8_KIND)
+    pads = {pin["id"]: pin["padNumber"] for pin in original["pins"] if "padNumber" in pin}
+    panel = ComponentEditorPanel(ComponentLibrary(tmp_path, registry), initial_kind=GROUPED_N16R8_KIND)
+    qtbot.addWidget(panel)
+    original_endpoints = {}
+
+    def resize(dialog):
+        dialog.shapes.setCurrentRow(dialog.shapes.count() - 1)
+        assert dialog.properties.text() == "Symbol body properties"
+        for pin_id in dialog.view.pin_ids():
+            original_endpoints[pin_id] = dialog.view.pin_endpoint(pin_id)
+        dialog.findChild(QDoubleSpinBox, "symbolShapeWidth").setValue(60)
+        dialog.findChild(QDoubleSpinBox, "symbolShapeHeight").setValue(80)
+        assert dialog.frame_size == (1000, 1360)
+
+    _apply_drawing_edit(panel, resize)
+    panel.name.setText("Expanded grouped symbol")
+    panel.kind.setText("expanded-grouped-symbol")
+    panel.save_button.click()
+
+    restored_registry = create_registry()
+    reopened = ComponentLibrary(tmp_path, restored_registry)
+    assert reopened.load() == []
+    saved = reopened.designs["expanded-grouped-symbol"]
+    left, top, right, bottom = saved.body_bounds
+    assert abs((right - left) * saved.width - 960) < .0001
+    assert abs((bottom - top) * saved.height - 1280) < .0001
+    for pin in saved.pins:
+        x, y = pin.drawn_position
+        before_x, before_y = original_endpoints[pin.pin_id]
+        assert abs(x * saved.width - before_x) < .0001 and abs(y * saved.height - before_y) < .0001
+    assert {pin["id"]: pin["padNumber"] for pin in restored_registry.get(saved.kind)["pins"] if "padNumber" in pin} == pads
+
+
+def test_boxed_controller_pins_save_as_one_move_without_remapping_pads(qtbot, tmp_path):
+    from simulab_desktop.components import ComponentLibrary
+    from simulab_desktop.core.registry import create_registry
+    from simulab_desktop.core.variants import GROUPED_N16R8_KIND
+    from simulab_desktop.ui.component_editor import ComponentEditorPanel
+    from simulab_desktop.ui.editor_preferences import EditorPreferences
+
+    registry = create_registry()
+    source = registry.get(GROUPED_N16R8_KIND)
+    pad_map = {pin["id"]: pin["padNumber"] for pin in source["pins"] if "padNumber" in pin}
+    selected = {pin_id for pin_id, pad in pad_map.items() if pad in ("1", "2", "3")}
+    other = next(pin_id for pin_id, pad in pad_map.items() if pad == "4")
+    library = ComponentLibrary(tmp_path, registry)
+    panel = ComponentEditorPanel(library, initial_kind=GROUPED_N16R8_KIND, preferences=EditorPreferences())
+    qtbot.addWidget(panel)
+
+    def edit(dialog):
+        view = dialog.view
+        viewport = view.viewport()
+        view.zoom_by(.8)
+        original_positions = dialog.pin_positions
+        original_artwork = dialog.artwork
+        original_endpoints = {pin_id: QPointF(*view.pin_endpoint(pin_id)) for pin_id in (*selected, other)}
+
+        def drag(start, end):
+            first, last = view.mapFromScene(QPointF(*start)), view.mapFromScene(QPointF(*end))
+            assert viewport.rect().contains(first) and viewport.rect().contains(last)
+            qtbot.mousePress(viewport, Qt.MouseButton.LeftButton, pos=first)
+            qtbot.mouseMove(viewport, pos=last)
+            qtbot.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=last)
+
+        drag((-46, 47), (-8, 110))
+        assert dialog.properties.text() == "3 pins selected"
+        assert not dialog.shapes.selectedItems()
+        assert not dialog.undo.isEnabled()
+
+        # Pad 1 lands just beyond the DEBUG marker. Virtual terminals have no lead extension.
+        drag((-20, 80), (161, 801))
+        delta = QPointF(180, 720)
+        for pin_id in selected:
+            actual = QPointF(*view.pin_endpoint(pin_id))
+            assert (actual - original_endpoints[pin_id] - delta).manhattanLength() < .001
+        assert QPointF(*view.pin_endpoint(other)) == original_endpoints[other]
+        assert dialog.artwork == original_artwork
+        assert dialog.properties.text() == "3 pins selected"
+
+        moved = dialog.pin_positions
+        dialog.undo.click()
+        assert dialog.pin_positions == original_positions
+        assert dialog.properties.text() == "3 pins selected"
+        assert not dialog.undo.isEnabled()
+        dialog.redo.click()
+        assert dialog.pin_positions == moved
+
+    _apply_drawing_edit(panel, edit)
+    panel.name.setText("Grouped shifted pins")
+    panel.kind.setText("grouped-shifted-pins")
+    panel.save_button.click()
+
+    new_registry = create_registry()
+    reopened = ComponentLibrary(tmp_path, new_registry)
+    assert reopened.load() == []
+    saved = reopened.designs["grouped-shifted-pins"]
+    assert {pin.pin_id for pin in saved.pins if pin.drawn_position is not None} == selected
+    pins = new_registry.get(saved.kind)["pins"]
+    assert {pin["id"]: pin["padNumber"] for pin in pins if "padNumber" in pin} == pad_map
+
+
+def test_symbol_origin_pin_placement_and_typed_positions_round_trip(qtbot, tmp_path):
+    from simulab_desktop.components import ComponentLibrary
+    from simulab_desktop.core.registry import create_registry
+    from simulab_desktop.core.variants import GROUPED_N16R8_KIND
+    from simulab_desktop.ui.component_editor import ComponentEditorPanel
+    from simulab_desktop.ui.editor_preferences import EditorPreferences
+
+    registry = create_registry()
+    original = registry.get(GROUPED_N16R8_KIND)
+    pad_ids = {pin["id"]: pin["padNumber"] for pin in original["pins"] if "padNumber" in pin}
+    pin_id = next(pin for pin, number in pad_ids.items() if number == "1")
+    library = ComponentLibrary(tmp_path, registry)
+    panel = ComponentEditorPanel(library, initial_kind=GROUPED_N16R8_KIND, preferences=EditorPreferences())
+    qtbot.addWidget(panel)
+
+    def edit_drawing(dialog):
+        view = dialog.view
+        viewport = view.viewport()
+
+        def choose(tool):
+            qtbot.mouseClick(dialog.findChild(QToolButton, f"symbolTool{tool}"), Qt.MouseButton.LeftButton)
+
+        def canvas_click(x, y):
+            qtbot.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=view.mapFromScene(QPointF(x, y)))
+
+        def enter(field, value):
+            assert field.isEnabled()
+            field.setFocus()
+            field.selectAll()
+            qtbot.keyClicks(field, value)
+            qtbot.keyClick(field, Qt.Key.Key_Return)
+            assert dialog.isVisible()
+
+        choose("Origin")
+        canvas_click(160, 160)
+        assert (view.origin - QPointF(160, 160)).manhattanLength() < .001
+        dialog.undo.click()
+        assert view.origin.isNull()
+        dialog.redo.click()
+        assert (view.origin - QPointF(160, 160)).manhattanLength() < .001
+
+        choose("Pin")
+        dialog.pin_choice.setCurrentIndex(dialog.pin_choice.findData(pin_id))
+        canvas_click(80, 80)
+        assert (QPointF(*view.pin_endpoint(pin_id)) - QPointF(80, 80)).manhattanLength() < .001
+        assert dialog.findChild(QToolButton, "symbolToolPin").isChecked()
+        choose("Select")
+        canvas_click(80, 80)
+        assert dialog.pin_choice.currentData() == pin_id
+        x = dialog.findChild(QDoubleSpinBox, "symbolPinEndpointX")
+        y = dialog.findChild(QDoubleSpinBox, "symbolPinEndpointY")
+        assert abs(x.value() + 5) < .001 and abs(y.value() + 5) < .001
+        enter(x, "-4")
+        enter(y, "-3")
+        assert (QPointF(*view.pin_endpoint(pin_id)) - QPointF(96, 112)).manhattanLength() < .001
+
+        choose("Text")
+        start = view.mapFromScene(QPointF(200, 200))
+        finish = view.mapFromScene(QPointF(320, 240))
+        qtbot.mousePress(viewport, Qt.MouseButton.LeftButton, pos=start)
+        qtbot.mouseMove(viewport, pos=finish)
+        qtbot.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=finish)
+        before = dialog.artwork[-1]
+        assert before.kind == "text"
+        choose("Select")
+        canvas_click(260, 218)
+        assert dialog.properties.text() == "Text properties"
+        enter(dialog.x, "2")
+        enter(dialog.y, "3")
+        after = dialog.artwork[-1]
+        size = view.symbol_size()
+        assert abs(after.points[0][0] * size.width() - 192) < .001
+        assert abs(after.points[0][1] * size.height() - 208) < .001
+        for axis in range(2):
+            assert abs((after.points[1][axis] - after.points[0][axis]) -
+                       (before.points[1][axis] - before.points[0][axis])) < .000002
+
+    _apply_drawing_edit(panel, edit_drawing)
+    panel.name.setText("Grouped layout datum")
+    panel.kind.setText("grouped-layout-datum")
+    panel.save_button.click()
+
+    restored_registry = create_registry()
+    reopened = ComponentLibrary(tmp_path, restored_registry)
+    assert reopened.load() == []
+    saved = reopened.designs["grouped-layout-datum"]
+    symbol = restored_registry.get(saved.kind)["symbol"]
+    assert symbol["drawingOrigin"] == saved.drawing_origin == (round(160 / saved.width, 8), round(160 / saved.height, 8))
+    pin = next(pin for pin in saved.pins if pin.pin_id == pin_id)
+    pin_x, pin_y = pin.drawn_position
+    assert abs(pin_x * saved.width - 96) < .001 and abs(pin_y * saved.height - 112) < .001
+    text_x, text_y = saved.artwork[-1].points[0]
+    assert abs(text_x * saved.width - 192) < .001 and abs(text_y * saved.height - 208) < .001
+    assert {pin["id"]: pin["padNumber"] for pin in restored_registry.get(saved.kind)["pins"] if "padNumber" in pin} == pad_ids
 
 
 def test_component_selection_tracks_real_parts_and_builtin_edits_save_as_variants(qtbot, tmp_path):

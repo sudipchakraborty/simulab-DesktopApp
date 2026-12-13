@@ -135,7 +135,7 @@ def _blade(painter, pivot, end, closed):
     painter.restore()
 
 
-def _two_pin_switch(painter, layout, kind, pressed):
+def _two_pin_switch(painter, layout, kind, pressed, *, transparent_body):
     left, right = layout.width / 2 - 35, layout.width / 2 + 35
     y = layout.pins["1"][1]
     if kind == MAGNETIC_SWITCH:
@@ -152,9 +152,15 @@ def _two_pin_switch(painter, layout, kind, pressed):
     if layout.actuator:
         x, top, width, height = layout.actuator
         rect = QRectF(x, top + 3, width, height - 8)
-        fill = QColor(canvas_colors()["on"]) if pressed else painter.pen().color()
-        fill.setAlpha(52)
-        painter.setBrush(fill)
+        if transparent_body:
+            if pressed:
+                pen = painter.pen()
+                pen.setColor(QColor(canvas_colors()["on"]))
+                painter.setPen(pen)
+        else:
+            fill = QColor(canvas_colors()["on"]) if pressed else painter.pen().color()
+            fill.setAlpha(52)
+            painter.setBrush(fill)
         painter.drawRoundedRect(rect, 4, 4)
         _legend(painter, x, rect.y(), width, "HOLD")
     elif kind == "switch-toggle":
@@ -251,7 +257,8 @@ def _addressable_led(painter, layout, values, *, show_pin_labels):
 
 
 def paint_schematic(painter: QPainter, layout: SchematicLayout, component: dict, state: dict,
-                    *, lit=False, selected=False, show_captions=True, show_pin_labels=True, symbol_ink=None):
+                    *, lit=False, selected=False, show_captions=True, show_pin_labels=True, symbol_ink=None,
+                    transparent_body: bool = False):
     """@brief Paint schematic artwork using runtime state without modifying document data.
     @param painter Painter with the component's local coordinate transform.
     @param layout Matched schematic layout with all electrical terminals.
@@ -262,6 +269,7 @@ def paint_schematic(painter: QPainter, layout: SchematicLayout, component: dict,
     @param show_captions Include built-in reference and value text for detached previews.
     @param show_pin_labels Include terminal identifiers without affecting the terminals.
     @param symbol_ink Optional profile color for the compact symbol's strokes.
+    @param transparent_body Keep body backgrounds transparent over the schematic page.
     """
     painter.save()
     colors = canvas_colors()
@@ -284,7 +292,7 @@ def paint_schematic(painter: QPainter, layout: SchematicLayout, component: dict,
         geometry = compact_led_artwork(color)
         artwork = encode_symbol_artwork(geometry)
         paint_symbol_artwork(painter, QRectF(0, 0, layout.width, layout.height), artwork, painter.pen().color(),
-                             led_lit=lit, selection_ink=selection_ink)
+                             led_lit=lit, selection_ink=selection_ink, transparent_body=transparent_body)
         if show_pin_labels:
             _legend(painter, 4, y + 5, 20, "A")
             _legend(painter, layout.width - 24, y + 5, 20, "K")
@@ -292,9 +300,10 @@ def paint_schematic(painter: QPainter, layout: SchematicLayout, component: dict,
         _addressable_led(painter, layout, values, show_pin_labels=show_pin_labels)
     elif resistor:
         artwork = encode_symbol_artwork(compact_resistor_artwork(kind))
-        paint_symbol_artwork(painter, QRectF(0, 0, layout.width, layout.height), artwork, painter.pen().color())
+        paint_symbol_artwork(painter, QRectF(0, 0, layout.width, layout.height), artwork, painter.pen().color(),
+                             transparent_body=transparent_body)
     elif kind in _TWO_PIN_SWITCHES:
-        _two_pin_switch(painter, layout, kind, switch_closed(component, state))
+        _two_pin_switch(painter, layout, kind, switch_closed(component, state), transparent_body=transparent_body)
     elif kind in LATCHING_SWITCHES:
         _contacts(painter, layout, energized=switch_closed(component, state), right_common=False,
                   show_pin_labels=show_pin_labels)

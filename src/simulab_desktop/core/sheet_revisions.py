@@ -81,9 +81,10 @@ def _sheet_objects(project: dict) -> dict:
         owner = component_sheet_id(component, project)
         placements[identifier] = owner
         objects[owner]["component", identifier] = _without_placement(component)
-    for image in project.get("images", ()):
-        owner = component_sheet_id(image, project)
-        objects[owner]["image", image["id"]] = _without_placement(image)
+    for key in ("images", "drawings"):
+        for item in project.get(key, ()):
+            owner = component_sheet_id(item, project)
+            objects[owner][key, item["id"]] = _without_placement(item)
     for wire in project["wires"]:
         # Validation guarantees both wire endpoints are on the same sheet.
         owner = placements[wire["from"]["componentId"]]

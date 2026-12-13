@@ -118,9 +118,10 @@ def test_actual_stock_preview_follows_selection_and_edits_flow_into_pcb(qtbot, t
     assert (saved_hole.width, saved_hole.height, saved_hole.drill_width, saved_hole.drill_height) == pytest.approx((1.8,) * 4)
     assert original.path.read_bytes() == original_bytes
 
-    selector = editor.findChild(QComboBox, "componentDesignModel")
+    selector = editor.findChild(QComboBox, "footprintComponent")
     selector.setCurrentIndex(selector.findData("resistor"))
     qtbot.waitUntil(lambda: update.isEnabled() and preview.isVisible() and "DIN0207" in source.text(), timeout=25000)
+    assert editor.component.selected_kind == "resistor"
     selector.setCurrentIndex(selector.findData("led"))
     qtbot.waitUntil(lambda: update.isEnabled() and preview.isVisible() and pane._descriptor.path == Path(binding.source), timeout=25000)
 

@@ -5,9 +5,12 @@ from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QImage, QMouseEvent, QPainter
 from PySide6.QtWidgets import QApplication, QStyleOptionGraphicsItem
 
+from simulab_desktop.core.editing import delete_wires
+from simulab_desktop.core.history import History
 from simulab_desktop.core.registry import create_registry
 from simulab_desktop.ui.canvas import CircuitScene, CircuitView, ComponentItem
-from simulab_desktop.ui.theme import DARK_WHITE_PAGE, canvas_theme, no_connect_color
+from simulab_desktop.ui.editor_preferences import editor_preferences
+from simulab_desktop.ui.theme import DARK_WHITE_PAGE, canvas_colors, canvas_theme, no_connect_color
 
 
 def _paint_terminal(part, pin, *, include_body=False):
@@ -146,3 +149,87 @@ def test_canvas_keeps_junctions_and_no_connect_marks_visible_at_rest(qtbot):
                 cross = _paint_terminal(resistor_item, terminal)
                 assert cross.pixelColor(12, 12) == ink
                 assert cross.pixelColor(8, 8).alpha() > 0 and cross.pixelColor(8, 12).alpha() == 0
+
+
+def test_canvas_updates_configurable_junction_dot_after_wiring_undo_and_delete(qtbot):
+    registry = create_registry()
+    left = registry.create("resistor", 100, 160)
+    right = registry.create("resistor", 420, 160)
+    above = registry.create("resistor", 260, 80)
+    below = registry.create("resistor", 260, 240)
+    scene = CircuitScene(registry)
+    scene.set_project({**scene.project, "components": [left, right, above, below]})
+    left_pin = scene.parts[left["id"]].pins["2"]
+    right_pin = scene.parts[right["id"]].pins["1"]
+    above_pin = scene.parts[above["id"]].pins["1"]
+    below_pin = scene.parts[below["id"]].pins["1"]
+    scene.connect_pins(left_pin.endpoint, right_pin.endpoint)
+    wire, = scene.wires.values()
+    midpoint = (left_pin.scenePos() + right_pin.scenePos()) / 2
+    history = History(scene.project)
+    scene.project_edited.connect(history.commit)
+    scene.start_wire(above_pin.endpoint)
+    scene.finish_wire(wire.attachment_at(midpoint))
+
+    junction, = [part for part in scene.parts.values() if part.render_kind == "junction"]
+    pin = junction.pins["J"]
+    assert len(scene.wires) == 3
+    assert not _terminal_is_painted(left_pin)
+
+    preferences = editor_preferences()
+    saved_colors = preferences.schematic_colors.settings()
+    try:
+        with canvas_theme(DARK_WHITE_PAGE):
+            preferences.set_schematic_colors({})
+            red = _paint_terminal(junction, pin).pixelColor(12, 12)
+            assert red.alpha() == 255 and red.red() > max(red.green(), red.blue())
+
+            preferences.set_schematic_colors({"junctions": "#2148b5"})
+            custom_ink = preferences.schematic_colors.color("junctions", canvas_colors()["page"])
+            assert custom_ink != red
+            scene.connect_pins(pin.endpoint, below_pin.endpoint)
+            assert len(scene.wires) == 4
+            scene.select_components([junction.component["id"]])
+            assert _paint_terminal(junction, pin).pixelColor(12, 12) == custom_ink
+
+            scene.clearSelection()
+            scene.set_project(history.undo())
+            assert len(scene.wires) == 3
+            assert _paint_terminal(junction, pin).pixelColor(12, 12) == custom_ink
+            branch, = [wire for wire in scene.project["wires"] if above_pin.endpoint in (wire["from"], wire["to"])]
+            scene.set_project(delete_wires(scene.project, branch["id"]))
+            assert len(scene.wires) == 2
+            assert not _terminal_is_painted(pin)
+            scene.show_connection_cue(pin.endpoint)
+            assert _terminal_is_painted(pin)
+            scene.show_connection_cue()
+            assert not _terminal_is_painted(pin)
+    finally:
+        preferences.set_schematic_colors(saved_colors)
+
+
+def test_canvas_counts_wires_by_pin_identity_at_overlapping_terminals(qtbot):
+    registry = create_registry()
+    hub = registry.create("resistor", 100, 160)
+    overlapping = registry.create("resistor", 100, 160)
+    branches = [registry.create("resistor", 300, y) for y in (80, 160, 240, 320)]
+    scene = CircuitScene(registry)
+    scene.set_project({**scene.project, "components": [hub, overlapping, *branches]})
+    hub_pin = scene.parts[hub["id"]].pins["2"]
+    overlapping_pin = scene.parts[overlapping["id"]].pins["2"]
+    targets = [scene.parts[part["id"]].pins["1"].endpoint for part in branches]
+    assert hub_pin.scenePos() == overlapping_pin.scenePos()
+
+    scene.connect_pins(hub_pin.endpoint, targets[0])
+    scene.connect_pins(targets[1], hub_pin.endpoint)
+    scene.connect_pins(overlapping_pin.endpoint, targets[2])
+    assert len(scene.wires) == 3
+    assert not _terminal_is_painted(hub_pin)
+    assert not _terminal_is_painted(overlapping_pin)
+
+    scene.connect_pins(hub_pin.endpoint, targets[3])
+    assert len(scene.wires) == 4
+    with canvas_theme("dark"):
+        ink = editor_preferences().schematic_colors.color("junctions", canvas_colors()["page"])
+        assert _paint_terminal(hub_pin.parentItem(), hub_pin).pixelColor(12, 12) == ink
+    assert not _terminal_is_painted(overlapping_pin)

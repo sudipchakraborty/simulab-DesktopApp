@@ -162,3 +162,143 @@ def test_marquee_group_drag_and_right_click_clear(qtbot):
     drag((legend["x"], legend["y"]), (legend["x"] + 2, legend["y"] + 1))
     assert edits[-1]["action"] == "move"
     assert edits[-1]["ids"] == (legend["selection_key"],)
+
+
+@pytest.mark.parametrize("edge,axis,side", [
+    (4, 0, -1), (5, 0, 1), (6, 1, -1), (7, 1, 1),
+], ids=["left", "right", "top", "bottom"])
+def test_image_edge_handle_stretches_one_axis_and_undo_restores_original(qtbot, tmp_path, edge, axis, side):
+    from base64 import b64decode
+    from xml.etree import ElementTree
+
+    from PySide6.QtCore import QBuffer, QEvent, QIODevice, QPointF, Qt
+    from PySide6.QtGui import QColor, QImage, QMouseEvent, QTransform
+    from PySide6.QtWidgets import QApplication
+
+    from simulab_desktop.pcb.edit_history import record_board_edit
+    from simulab_desktop.pcb.native_artwork import draw_board_artwork
+    from simulab_desktop.pcb.native_board import NativeBoardService, NativeDragSnapshot
+    from simulab_desktop.pcb.native_document import atom, inspect_board, load_board, parse
+    from simulab_desktop.pcb.native_preview import render_document
+    from simulab_desktop.ui.pcb_object_selection import PcbObjectSelection
+    from simulab_desktop.ui.pcb_widgets import BoardPreview
+
+    image = QImage(36, 24, QImage.Format.Format_ARGB32)
+    ink = QColor(0, 255, 255, 140)
+    image.fill(ink)
+    buffer = QBuffer()
+    assert buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    assert image.save(buffer, "PNG")
+    buffer.close()
+
+    board = parse(BOARD)
+    draw_board_artwork(board, {"kind": "image", "layer": "Dwgs.User", "points": ((32., 15.),),
+                               "image_width": 12., "png": bytes(buffer.data())})
+    image_node, = board.all("image")
+    image_node.set("rotate", atom(35.))
+    image_node.set("opacity", atom(.65))
+    path = tmp_path / "image-stretch.kicad_pcb"
+    original = board.dump().encode("utf-8")
+    path.write_bytes(original)
+    inspection = inspect_board(board)
+    before, = inspection["design"]["images"]
+    selected_id = before["uuid"]
+    layers = ("Dwgs.User", "Edge.Cuts")
+
+    canvas = BoardPreview()
+    qtbot.addWidget(canvas)
+    canvas.resize(800, 670)
+    canvas.set_plot(render_document(board, inspection, layers), plot_origin=(0., 0.))
+    canvas.show()
+    qtbot.wait(20)
+    service = NativeBoardService()
+    history = []
+    edits = []
+
+    def commit(label, request):
+        edits.append(request)
+        revision = sha256(path.read_bytes()).hexdigest()
+        result, change = record_board_edit(path, revision, label, lambda: service.apply_canvas_edit(
+            path, request, expected_revision=revision,
+        ))
+        assert result["changed"] and change is not None
+        history.append(change)
+
+    selection = PcbObjectSelection(canvas, commit)
+    selection.set_design(inspection["info"], inspection["design"], layers)
+    selection.set_ready(True)
+    qtbot.mouseClick(canvas.viewport(), Qt.MouseButton.LeftButton, pos=canvas._viewport_point(*before["center"]))
+    assert selection.selected_ids == (selected_id,)
+    assert len(selection._handles) == 8
+
+    def image_to_board(row):
+        transform = QTransform()
+        transform.translate(*row["center"])
+        transform.rotate(-row["angle"])
+        return transform
+
+    before_transform = image_to_board(before)
+    dims = (before["width"], before["height"])
+    half_w, half_h = (value / 2 for value in dims)
+    local_midpoints = (-half_w, 0.), (half_w, 0.), (0., -half_h), (0., half_h)
+    for marker, point in zip(selection._handles[4:], local_midpoints, strict=True):
+        expected = before_transform.map(QPointF(*point))
+        assert canvas.mapFromScene(marker.pos()) == canvas._viewport_point(expected.x(), expected.y())
+
+    local_start = local_midpoints[edge - 4]
+    local_end = list(local_start)
+    local_end[axis] += side * 4.
+    local_end[1 - axis] += 2.  # An off-axis drag must leave the perpendicular dimension alone.
+    start = canvas._viewport_point(*before_transform.map(QPointF(*local_start)).toTuple())
+    end = canvas._viewport_point(*before_transform.map(QPointF(*local_end)).toTuple())
+    drafts = []
+    canvas.drag_preview_requested.connect(drafts.append)
+    viewport = canvas.viewport()
+    qtbot.mousePress(viewport, Qt.MouseButton.LeftButton, pos=start)
+    motion = QMouseEvent(QEvent.Type.MouseMove, QPointF(end), QPointF(viewport.mapToGlobal(end)),
+                         Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(viewport, motion)
+
+    draft, = drafts
+    preview = NativeDragSnapshot(path, sha256(original).hexdigest()).render(draft, layers)
+    graphic = ElementTree.fromstring(preview).find("{*}g/{*}image")
+    assert graphic is not None and graphic.get("preserveAspectRatio") == "none"
+    preview_size = tuple(float(graphic.get(dimension)) for dimension in ("width", "height"))
+    assert preview_size == pytest.approx(draft["image_size"], abs=.0001)
+    assert "png" not in draft
+    assert not edits and path.read_bytes() == original
+    qtbot.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=end)
+
+    edit, = edits
+    assert edit["action"] == "resize" and edit["ids"] == (selected_id,)
+    assert edit["image_axis"] == "xy"[axis]
+    assert edit["image_size"][axis] == pytest.approx(dims[axis] + 4., abs=.15)
+    assert edit["image_size"][1 - axis] == pytest.approx(dims[1 - axis])
+
+    stored, = inspect_board(load_board(path))["design"]["images"]
+    assert (stored["uuid"], stored["layer"], stored["angle"], stored["opacity"]) == (
+        selected_id, before["layer"], before["angle"], before["opacity"],
+    )
+    resized_dims = (stored["width"], stored["height"])
+    assert resized_dims[axis] == pytest.approx(edit["image_size"][axis], abs=.03)
+    assert resized_dims[1 - axis] == pytest.approx(dims[1 - axis], abs=.0001)
+    opposite = [0., 0.]
+    opposite[axis] = -side * dims[axis] / 2
+    fixed_point = before_transform.map(QPointF(*opposite))
+    opposite[axis] = -side * resized_dims[axis] / 2
+    assert image_to_board(stored).map(QPointF(*opposite)).toTuple() == pytest.approx(fixed_point.toTuple(), abs=.03)
+    png = QImage.fromData(b64decode(stored["payload"]), "PNG")
+    assert png.pixelColor(png.width() // 2, png.height() // 2) == ink
+
+    change, = history
+    changed_bytes = path.read_bytes()
+    change.restore(path, undo=True)
+    assert path.read_bytes() == original
+    change.restore(path, undo=False)
+    assert path.read_bytes() == changed_bytes
+
+    geometry = selection._objects[selected_id]
+    corner = geometry.handles[0]
+    center = QPointF(*before["center"])
+    fields, _ = geometry.resize(0, center + (corner - center) * 1.5)
+    assert fields == {"scale": pytest.approx(1.5)}

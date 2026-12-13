@@ -61,6 +61,23 @@ def symbol_pin_origin(
     return 0 if side == "left" else width, y
 
 
+def symbol_pin_body_start(point: Point, outward: Point, bounds: tuple[float, float, float, float]) -> Point:
+    """@brief Connect an edge-mounted lead to the symbol's inset body.
+    @param point Natural terminal position along the drawing frame.
+    @param outward Direction along the lead towards its wiring endpoint.
+    @param bounds Body edges in local scene units, ordered left, top, right, bottom.
+    @return Lead start on the body when the terminal lines up with its edge.
+    """
+    x, y = point
+    dx, dy = outward
+    left, top, right, bottom = bounds
+    if dx and top <= y <= bottom:
+        return (left if dx < 0 else right), y
+    if dy and left <= x <= right:
+        return x, (top if dy < 0 else bottom)
+    return point
+
+
 def lead_length(component: dict, definition: dict) -> float:
     """@brief Resolve a placed part's lead extension, falling back to its symbol design.
     @param component Placed part with an optional per-instance lead extension.
@@ -218,6 +235,86 @@ def routed_wire_points(start: Point, end: Point, wire: dict, *, offset: Point = 
     return compact_wire_route((*first[:-1], *points, *last[1:]))
 
 
+_WIRE_POINT_LIMIT = 200_000
+_WIRE_BEND_LIMIT = 256
+_MOVE_TOLERANCE = 1e-7
+
+
+def _direction(a: Point, b: Point) -> tuple[int, int]:
+    def sign(delta):
+        return 1 if delta > _MOVE_TOLERANCE else -1 if delta < -_MOVE_TOLERANCE else 0
+
+    return sign(b[0] - a[0]), sign(b[1] - a[1])
+
+
+def _terminal_route_anchor(route: tuple[Point, ...], short_run: float) -> int:
+    """Reuse the route beyond a substantial turn or an out-and-back detour."""
+    previous = None
+    for index, (a, b) in enumerate(zip(route, route[1:])):
+        if dist(a, b) <= short_run:
+            continue
+        direction = _direction(a, b)
+        if previous is not None:
+            last_index, last_direction = previous
+            if direction == (-last_direction[0], -last_direction[1]):
+                return last_index + 1
+            if index == last_index + 1:
+                # Let an ordinary elbow adjacent to the moved pin slide along its next run.
+                return min(len(route) - 1, max(2, index))
+        previous = index, direction
+    return len(route) - 1
+
+
+def _retarget_wire_terminal(route: tuple[Point, ...], terminal: Point, style: str,
+                            short_run: float) -> tuple[Point, ...]:
+    anchor_index = _terminal_route_anchor(route, short_run)
+    anchor = route[anchor_index]
+    approach = _direction(route[anchor_index - 1], anchor)
+    tail = route[anchor_index + 1:]
+
+    def option(bias):
+        head = compact_wire_route(wire_points(terminal, anchor, style, bias=bias))
+        candidate = compact_wire_route((*head, *tail))
+        directions = [_direction(a, b) for a, b in zip(candidate, candidate[1:])]
+        reversals = sum(b == (-a[0], -a[1]) for a, b in zip(directions, directions[1:]))
+        short_segments = sum(dist(a, b) <= short_run for a, b in zip(candidate, candidate[1:]))
+        # Prefer the original approach at the join when either elbow is clean.
+        score = reversals, short_segments, _direction(*head[-2:]) != approach, len(candidate)
+        return score, candidate
+
+    return min((option(0.0), option(1.0)), key=lambda item: item[0])[1]
+
+
+def reroute_moved_wire(start: Point, end: Point, wire: dict, *, first_offset: Point,
+                       second_offset: Point, grid_spacing: float) -> tuple[Point, ...]:
+    """@brief Reflow the approach to a moved terminal without accumulating short bends.
+    @param start Live position of the first electrical terminal.
+    @param end Live position of the second electrical terminal.
+    @param wire Saved wire style and intermediate points.
+    @param first_offset Translation of the first terminal relative to the saved route.
+    @param second_offset Translation of the second terminal relative to the saved route.
+    @param grid_spacing Runs up to one grid interval are treated as short stepping.
+    @return Route using the existing endpoints and routing style.
+    """
+    ordinary = routed_wire_points(start, end, wire, offset=common_wire_offset(first_offset, second_offset))
+    style = wire.get("routing", DEFAULT_WIRE_ROUTING)
+    if dist(first_offset, second_offset) < _MOVE_TOLERANCE or style == "straight":
+        return ordinary
+
+    previous_start = start[0] - first_offset[0], start[1] - first_offset[1]
+    previous_end = end[0] - second_offset[0], end[1] - second_offset[1]
+    route = compact_wire_route(routed_wire_points(previous_start, previous_end, wire))
+    short_run = grid_spacing + _MOVE_TOLERANCE
+    if dist(start, previous_start) >= _MOVE_TOLERANCE:
+        route = _retarget_wire_terminal(route, start, style, short_run)
+    if dist(end, previous_end) >= _MOVE_TOLERANCE:
+        route = _retarget_wire_terminal(route[::-1], end, style, short_run)[::-1]
+    bends = route[1:-1]
+    if len(bends) > _WIRE_BEND_LIMIT or any(abs(value) > _WIRE_POINT_LIMIT for point in bends for value in point):
+        return ordinary
+    return route
+
+
 def _nearest_wire_segment(point: Point, route: tuple[Point, ...]) -> tuple[Point, int]:
     closest, segment = route[0], 0
     best_distance = float("inf")
@@ -264,6 +361,7 @@ def strip_schematic_geometry(project: dict) -> None:
     @param project Circuit copy to prepare for engine, browser or connectivity comparison.
     """
     project.pop("images", None)
+    project.pop("drawings", None)
     for component in project["components"]:
         component.pop(NO_CONNECT_PINS, None)
         for key in SCHEMATIC_DISPLAY_PROPERTIES:

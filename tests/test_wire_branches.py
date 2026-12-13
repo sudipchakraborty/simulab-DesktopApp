@@ -3,17 +3,21 @@
 import json
 from collections import Counter
 
-from PySide6.QtCore import QPointF, QTimer, Qt
+from PySide6.QtCore import QEvent, QPointF, QRectF, QTimer, Qt
+from PySide6.QtGui import QImage, QMouseEvent, QPainter
 from PySide6.QtWidgets import QApplication, QMenu
 import pytest
 
 from simulab_desktop.core import editing
-from simulab_desktop.core.documents import new_workspace, parse_project
+from simulab_desktop.core.documents import load_document, new_workspace, parse_project, save_document
 from simulab_desktop.core.history import History
 from simulab_desktop.core.netlist import build_nets, validate_circuit
 from simulab_desktop.core.registry import create_registry
 from simulab_desktop.core.schematic_geometry import nearest_wire_point
 from simulab_desktop.ui.canvas import CircuitScene, CircuitView
+from simulab_desktop.ui.editor_preferences import editor_preferences
+from simulab_desktop.ui.schematic_grid import SchematicGridSettings
+from simulab_desktop.ui.theme import DARK_WHITE_PAGE, canvas_theme
 
 
 def _pin(part, pin):
@@ -48,13 +52,42 @@ def _linked(project, registry, *pins):
     return any(all(pin in net["endpoints"] for pin in pins) for net in build_nets(project, registry))
 
 
-def test_pin_click_then_bent_wire_creates_one_edit(qtbot):
+def _rendered_pixel(scene, position):
+    image = QImage(16, 16, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    try:
+        scene.render(painter, QRectF(0, 0, 16, 16), QRectF(position.x() - 8, position.y() - 8, 16, 16))
+    finally:
+        painter.end()
+    return image.pixelColor(8, 8)
+
+
+def test_pin_click_draft_can_be_canceled_and_restarted(qtbot):
     registry, scene, view, original = _make_view(qtbot)
     wire, _ = scene.wires.values()
     position = _midpoint(wire, 1)
     events = []
     scene.project_edited.connect(events.append)
-    qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=view.mapFromScene(scene.pin_position(_pin("c", "1"))))
+    source = view.mapFromScene(scene.pin_position(_pin("c", "1")))
+    qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=source)
+    assert scene.wiring
+
+    def close_unexpected_menu():
+        popup = QApplication.activePopupWidget()
+        if isinstance(popup, QMenu):
+            popup.close()
+
+    # Let a regression fail its assertion even if a context menu enters a nested event loop.
+    timer = QTimer(view)
+    timer.setSingleShot(True)
+    timer.timeout.connect(close_unexpected_menu)
+    timer.start(0)
+    qtbot.mouseClick(view.viewport(), Qt.MouseButton.RightButton, pos=view.mapFromScene(position))
+    timer.stop()
+    assert not scene.wiring and not events and scene.project == original
+
+    qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=source)
     qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=view.mapFromScene(position))
     assert len(events) == 1
     candidate = events[0]
@@ -152,6 +185,79 @@ def test_drag_existing_segment_previews_saves_and_undoes_without_changing_nets(q
     new_pin = scene.pin_position(_pin("a", "2"))
     assert route[0] == (new_pin.x(), new_pin.y())
     assert nearest_wire_point(expected, route) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("align", [False, True], ids=["elbow", "straight"])
+def test_moving_ground_reflows_short_steps_and_keeps_its_junction(qtbot, tmp_path, align):
+    registry = create_registry()
+    workspace = new_workspace(registry)
+    project = workspace["circuit"]
+    for identifier, kind, x, y in (("tap", "junction", 302, 160), ("ground", "power-ground", 200, 340),
+                                     ("a", "resistor", 460, 110), ("b", "resistor", 100, 40)):
+        part = registry.create(kind, x, y)
+        part["id"] = identifier
+        project = editing.add_component(project, part, registry)
+    tap, ground = _pin("tap", "J"), _pin("ground", "P")
+    project = editing.connect(project, tap, ground, registry)
+    wire_id = project["wires"][0]["id"]
+    staircase = ((302, 160), (282, 160), (282, 200), (262, 200), (262, 260), (242, 260), (242, 340))
+    project = editing.set_wire_route(project, wire_id, staircase, registry)
+    project = editing.connect(project, tap, _pin("a", "1"), registry)
+    original = editing.connect(project, tap, _pin("b", "2"), registry)
+
+    scene = CircuitScene(registry)
+    scene.set_schematic_grid(SchematicGridSettings(spacing=20))
+    scene.set_project(original)
+    view = CircuitView(scene)
+    view.resize(760, 580)
+    qtbot.addWidget(view)
+    with qtbot.waitExposed(view):
+        view.show()
+    view.centerOn(360, 280)
+    viewport = view.viewport()
+    wire = scene.wires[wire_id]
+    assert wire._route == staircase
+    nets = build_nets(original, registry)
+    history = History(original)
+    edits = []
+    scene.project_edited.connect(history.commit)
+    scene.project_edited.connect(edits.append)
+
+    symbol = scene.parts["ground"]
+    body = symbol.mapToScene(QPointF(51, 13))
+    press = view.mapFromScene(body)
+    drop = view.mapFromScene(body + QPointF(59 if align else 39, 38))
+    expected_pin = (302 if align else 282, 380)
+    expected = ((302, 160), expected_pin) if align else ((302, 160), (282, 160), expected_pin)
+
+    def drag():
+        qtbot.mousePress(viewport, Qt.MouseButton.LeftButton, pos=press)
+        move = QMouseEvent(QEvent.Type.MouseMove, QPointF(drop), QPointF(viewport.mapToGlobal(drop)),
+                           Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(viewport, move)
+        assert scene.pin_position(ground).toTuple() == expected_pin
+        assert wire._route == expected
+        assert scene.project == original and not edits
+
+    drag()
+    qtbot.keyClick(view, Qt.Key.Key_Escape)
+    qtbot.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=drop)
+    assert wire._route == staircase and scene.project == original and not edits
+
+    drag()
+    qtbot.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=drop)
+    committed, = edits
+    assert scene.wires[wire_id]._route == expected
+    assert committed["wires"][0]["from"] == tap and committed["wires"][0]["to"] == ground
+    assert committed["wires"][1:] == original["wires"][1:]
+    assert build_nets(committed, registry) == nets
+
+    scene.set_project(history.undo())
+    assert scene.project == original and scene.wires[wire_id]._route == staircase
+    path = tmp_path / "moved-ground.sml"
+    save_document(path, {**workspace, "circuit": history.redo()}, registry)
+    scene.set_project(load_document(path, registry)["circuit"])
+    assert scene.wires[wire_id]._route == expected
 
 
 def test_group_drag_translates_manual_wires_and_their_junction(qtbot):
@@ -295,6 +401,9 @@ def test_context_branch_explicitly_joins_two_crossing_wires(qtbot):
     cross = QPointF(_midpoint(vertical, 1).x(), _midpoint(horizontal, 0).y())
     location = view.mapFromScene(cross)
     assert not _linked(original, registry, _pin("a", "2"), _pin("d", "1"))
+    with canvas_theme(DARK_WHITE_PAGE):
+        dot_ink = editor_preferences().schematic_colors.color("junctions", "#ffffff")
+        assert _rendered_pixel(scene, cross) != dot_ink
     events = []
     scene.project_edited.connect(events.append)
     seen = []
@@ -324,6 +433,8 @@ def test_context_branch_explicitly_joins_two_crossing_wires(qtbot):
     assert node["position"] == {"x": cross.x(), "y": cross.y()}
     assert len(candidate["wires"]) == len(original["wires"]) + 2
     assert _linked(candidate, registry, _pin("a", "2"), _pin("b", "1"), _pin("c", "2"), _pin("d", "1"))
+    with canvas_theme(DARK_WHITE_PAGE):
+        assert _rendered_pixel(scene, cross) == dot_ink
 
 
 def test_junction_tool_inserts_on_wire_or_requests_standalone_placement(qtbot):

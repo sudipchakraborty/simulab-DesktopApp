@@ -17,6 +17,7 @@ if (-not (Test-Path -LiteralPath $pythonExecutable)) {
 $installTarget = if ($Development) { "$projectDirectory[dev]" } else { $projectDirectory }
 & $pythonExecutable -m pip install -e $installTarget
 if ($LASTEXITCODE -ne 0) { throw 'Application installation failed.' }
+& (Join-Path $projectDirectory 'Register-Sml.ps1')
 $nodeCommand = Get-Command node -ErrorAction SilentlyContinue
 if ($nodeCommand) { & $nodeCommand.Source --version } else { Write-Warning 'Install Node.js 24+ to execute compiled firmware. Native circuit editing is available now.' }
 Write-Host 'Ready. Run .\Run-Desktop.ps1'

@@ -238,8 +238,14 @@ class PcbDrawingTools(QWidget):
             image.setDotsPerMeterX(11811)
             image.setDotsPerMeterY(11811)
             encoded = QBuffer()
-            encoded.open(QIODevice.OpenModeFlag.WriteOnly)
-            if not image.save(encoded, b"PNG") or encoded.size() > 5 * 1024 * 1024:
+            if not encoded.open(QIODevice.OpenModeFlag.WriteOnly):
+                raise ValueError("The reference image could not be prepared for embedding.")
+            try:
+                if not image.save(encoded, "PNG"):
+                    raise ValueError("The reference image could not be encoded as PNG.")
+            finally:
+                encoded.close()
+            if encoded.size() > 5 * 1024 * 1024:
                 raise ValueError("Choose an image that fits within 5 MB when embedded as PNG.")
         except ValueError as error:
             QMessageBox.warning(self, "PCB Reference Image", str(error))

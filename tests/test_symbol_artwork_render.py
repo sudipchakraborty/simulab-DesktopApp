@@ -44,11 +44,50 @@ def test_bodyless_authored_primitives_scale_to_explicit_width_and_height(qapp):
         {"kind": "polygon", "points": [[.65, .48], [.85, .48], [.75, .85]], "fill": "#347728"},
     ]}, [])
     image = _render(scene)
+    background = _render(CircuitScene(create_registry()))
     assert image.pixelColor(60, 65) == QColor("#126868")
-    assert image.pixelColor(70, 90) == QColor("#180ece")
-    assert image.pixelColor(117, 102) == QColor("#f32834")
-    assert image.pixelColor(175, 100) == QColor("#347728")
-    assert image.pixelColor(45, 55) == _render(CircuitScene(create_registry())).pixelColor(45, 55)
+    for interior in ((70, 90), (117, 102), (175, 100)):
+        assert image.pixelColor(*interior) == background.pixelColor(*interior)
+    for outline in ((66, 85), (115, 88), (175, 88)):
+        assert image.pixelColor(*outline) != background.pixelColor(*outline)
+    assert image.pixelColor(45, 55) == background.pixelColor(45, 55)
+
+
+@pytest.mark.parametrize("kind", ["max485", "uno", "authored"])
+def test_schematic_body_keeps_the_grid_visible_when_selected(qapp, kind):
+    if kind == "authored":
+        scene, component_id = _scene({"shape": "rectangle", "bodyColor": "#ffffff"}, [])
+    else:
+        registry = create_registry()
+        scene = CircuitScene(registry)
+        component = registry.create(kind, 40, 40)
+        scene.set_project({**scene.project, "components": [component]})
+        component_id = component["id"]
+
+    background = _render(CircuitScene(create_registry()))
+    assert background.pixelColor(80, 80) != background.pixelColor(81, 81)
+    regular = _render(scene)
+    scene.select_components([component_id])
+    selected = _render(scene)
+    for image in (regular, selected):
+        assert image.pixelColor(80, 80) == background.pixelColor(80, 80)
+        assert image.pixelColor(81, 81) == background.pixelColor(81, 81)
+        assert image.pixelColor(80, 40) != background.pixelColor(80, 40)
+    assert selected.pixelColor(80, 40) != regular.pixelColor(80, 40)
+
+
+def test_schematic_matrix_shows_grid_under_inactive_pixels(qapp):
+    registry = create_registry()
+    scene = CircuitScene(registry)
+    background = _render(scene)
+    panel = registry.create("p10-panel", 33, 23)
+    scene.set_project({**scene.project, "components": [panel]})
+    scene.apply_projection({"components": {panel["id"]: {"values": {"pixels": "10"}}}})
+
+    image = _render(scene)
+    assert image.pixelColor(80, 94) == QColor("#ff574e")
+    assert image.pixelColor(100, 100) == background.pixelColor(100, 100)
+    assert image.pixelColor(101, 101) == background.pixelColor(101, 101)
 
 
 def test_symbol_render_displays_open_path_and_text_without_closing_the_path(qapp):

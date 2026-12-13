@@ -99,9 +99,11 @@ def test_dark_white_canvas_refreshes_the_circuit_and_restores(qtbot, qapp, tmp_p
 
         window.theme_actions["dark-white-canvas"].trigger()
 
-        assert canvas_colors()["page"] == canvas_colors()["outside"] == "#ffffff"
+        warm_page = QColor(canvas_colors()["page"])
+        assert warm_page == QColor(canvas_colors()["outside"])
+        assert 230 <= warm_page.blue() < warm_page.red() < 255
         assert qapp.palette() == dark_controls
-        assert window.component_preview.image.backgroundBrush().color() == QColor("#ffffff")
+        assert window.component_preview.image.backgroundBrush().color() == warm_page
         assert wire.pen().color().lightness() < dark_wire.lightness()
         window.dirty = False
         window.close()
@@ -110,7 +112,7 @@ def test_dark_white_canvas_refreshes_the_circuit_and_restores(qtbot, qapp, tmp_p
         qtbot.addWidget(restored)
         try:
             assert restored.theme_actions["dark-white-canvas"].isChecked()
-            assert canvas_colors()["page"] == "#ffffff"
+            assert QColor(canvas_colors()["page"]) == warm_page
         finally:
             restored.close()
     finally:

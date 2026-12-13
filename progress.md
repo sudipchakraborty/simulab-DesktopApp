@@ -719,3 +719,245 @@ Status: completed and verified. Requested by the user: understand the browser ap
 - Built the Python wheel and compared all 243 included package files against the source snapshot. The extracted wheel opened Uno Blink in an isolated profile. Verified the packaged N16R8 model and 44-pad footprint mapping, Python compilation, and `pip check`.
 - Passed 101 focused native Windows tests, including print and export, the workspace conflict regression, N16R8 pad mapping, and a real KiCad round trip. The broad offscreen run passed 779 tests and 17 subtests. Its three layout checks passed in a separate native Windows rerun. The broad run skipped 38 external KiCad cases after the unrestricted run was stopped during DRC.
 - Checked the staged paths for generated files and credential signatures and ran `git diff --check`. The frontend, backend, and engine branches matched their live upstreams.
+
+## 2026-12-12 - White schematic output
+
+- Schematic PDF, PNG, and JPEG export and print now share a white paper palette. The output resolves schematic drawing colors against white while the editor keeps its selected display theme. The separate **Workspace → Export canvas PNG** command uses the same white palette and captures the visible viewport.
+- Verified white PDF, PNG, JPEG, viewport PNG, and print-to-PDF from Dark and High Contrast. PCB output leaves blank paper areas unpainted across its view themes. All 73 focused native Windows tests passed, including theme restoration, raster artwork, viewport crop, vector PDF, and print preview. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Schematic color swatches
+
+- Replaced the hex fields and separate Pick buttons in **Edit → Schematic colors** with a clickable swatch beside each setting. Each swatch opens the Qt color picker with the current color selected. **Restore Defaults** updates the swatches, and **OK** saves the profile.
+- Inspected the compact dialog in Dark and Light. All 65 focused Windows tests passed, including swatch rendering, picker cancellation, restoring defaults, and saving the selected color.
+
+## 2026-12-12 - Configurable branch junction dots
+
+- Connected schematic endpoints with three or more wire ends show an automatic red dot. The scene counts named wire endpoints, so geometric crossings keep their existing connectivity. One- and two-wire junctions display a cue when targeted or selected, and standalone junctions show their placement anchor.
+- Added the **Junction dots** swatch to **Edit → Schematic colors**. The chosen color follows the local profile into the canvas, print, and export. Selected branches show a small selection outline around their configured fill.
+- Passed 118 focused Windows tests and 15 subtests, including three- and four-way junctions, deletion and undo, shared component pins, and explicit joins at crossings. Inspected a T-junction PNG and verified the marker color in the native canvas, PNG, vector PDF, and print drawing. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Cancel schematic wiring with right-click
+
+- Right-click on the schematic canvas uses the same cancellation as Esc while Wire is armed or a pin-started wire draft is active. It discards draft bends and restores selection without creating a wire, junction, or undo entry. Double-click in open space still commits an open wire end.
+- Passed 58 native Windows tests covering armed Wire, cancellation after placing a bend, pin-started draft cancellation and restart, double-click completion, and wire context menus. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Solid schematic wire preview
+
+- Draft wires use a solid accent stroke while drawing or dragging a segment. The stroke stays solid when the canvas theme changes.
+- Verified continuous preview pixels before and after switching themes. All 35 focused native Windows tests passed, and `git diff --check` passed.
+
+## 2026-12-12 - Snap schematic wire drawing to the grid
+
+- The wire preview and committed drawing snap free starts, clicked bends, and open ends to the spacing in **View → Schematic Grid**. Connections retain the exact pin or existing wire attachment. Orthogonal and 45° routing align automatic bends where the endpoints allow it.
+- Native workspace files preserve the new route using the existing bend coordinates or routing bias. Changing the grid applies to new drawing gestures and leaves the saved routes in place.
+- Passed 98 focused native Windows tests and 15 subtests. The gesture tests cover preview, click and drag completion, off-grid attachments, and reloading saved routes. Also verified 2,700 automatic routing cases across all six grid spacings. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Transparent schematic symbol bodies
+
+- Schematic bodies now let the grid and underlying artwork show through in every theme. The same appearance applies to built-in components, custom drawings, imported KiCad shapes, and the drawing used for printing and exports. Outlines, labels, and live LED or display details remain visible. Library fill data is retained for authoring.
+- Passed 129 focused native Windows tests. Inspected a rendered schematic with ESP32-S3, MAX485, and an imported symbol. Verified that artwork beneath a formerly filled KiCad shape shows through in PNG, PDF, and print output. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Softer schematic canvas and clearer grid
+
+- The two dark themes with light schematic backgrounds use a warm off-white surface and neutral gray grid. Dark with White Canvas extends the grid past the sheet. Dark with White Page keeps the dark area outside the sheet.
+- Zoomed-out views space the drawn grid marks farther apart while snapping uses the selected resolution. The editor keeps the configured dots or lines. Print, preview, PDF, and image exports continue to use a separate pure-white paper palette.
+- Passed 147 focused Windows tests. Inspected both theme renders using the ESP32-S3 demo. At the checked fit scale, the 5-unit snap grid displayed lines 30–31 pixels apart. Verified pure-white output under both editor themes and ran Python compilation and `git diff --check`.
+
+## 2026-12-12 - PCB workspace close and reference image import
+
+- Enabled the PCB workspace's native Windows Close button. It uses the existing save prompt and active-operation checks. The schematic stays open when its PCB workspace closes.
+- The Image tool now encodes reference images with the format argument accepted by Qt. Placement embeds the PNG at the selected width and preserves aspect ratio and transparency.
+- Passed 74 focused Windows tests. Verified the native Windows Close command with Cancel and Discard, then reopened the PCB workspace from its still-open schematic. The Image tool placed, embedded, and rendered both PNG and JPEG files. A separate PNG round trip preserved the alpha channel. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - PCB image edge stretch handles
+
+- Selecting a PCB reference image shows four edge midpoints and four corner handles. Dragging a midpoint previews a single-axis stretch in the image's local orientation, including on rotated images. The opposite edge remains anchored. Corner drags scale the image proportionally.
+- Release saves the stretch as one undoable board edit. The stored image is resampled as PNG to fit KiCad's single-scale image record. The edit retains transparency, position on the drawing layer, and image identity.
+- Passed 58 focused Windows tests, including all four edge drags on a rotated image, live preview, anchored opposite edges, corner scaling, PNG transparency, and exact undo and redo. Confirmed that KiCad 10 could read the resulting board. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - PCB layer bulk selection
+
+- Added **Select All** and **Deselect All** to the PCB **Layers** tab. Both actions update the available layer checkboxes with a single canvas refresh. With every layer hidden, the canvas shows a prompt to select a layer. Print and export use their separate Plot Layers selections.
+- Passed 70 focused Windows tests. The new native regression verified a blank view, restoration of inner copper and user layers, independent print selections, and identical board file contents. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Binary SML workspaces and Windows file association
+
+- Save and Save As write `.sml` workspaces with source files, schematic data, and embedded PNG illustrations. The binary container uses a signature, version, bounded lengths, zlib compression, and SHA-256 checksums. The existing atomic write and revision guard protect saved files. A compatible decoder can read the compressed data.
+- Open validates the extension, container, supported workspace schema, and embedded images before replacing the active circuit. **File → Import** converts older JSON workspaces and browser circuits into untitled copies. Standalone physical board exchange uses the PCB workspace's KiCad workflow.
+- `Register-Sml.ps1` installs the current-user Explorer handler and runs as part of Setup. Registered it on this machine and verified a responsive window opened the selected `.sml` with spaces in its path. Used a separate test profile so the user's recovery data stayed available.
+- The broad Windows run passed 144 tests and 15 subtests. The final storage and workspace run passed 81 tests and 15 subtests after bounding asset collection and enabling compact serialization. Cases covered corrupt and incompatible files, embedded images, legacy import, revision conflicts, recent files, and saving and reopening the same workspace. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Grouped YD-ESP32-S3-N16R8 schematic symbol
+
+- Added **YD-ESP32-S3-N16R8 (Grouped Pins)** as a separate entry in **Components**. Labeled boxes and pin captions follow the supplied schematic for programming, debug, Modbus, I2S, CD4067, SPI/microSD, PWM, reserved PSRAM, I2C, and native USB. The artwork is built from an independent copy of the original controller definition. Existing projects keep their original symbols.
+- The new symbol uses the same ESP32-S3 runtime, 44 physical pad mappings, virtual debug and console terminals, and V1.3 carrier footprint. Role captions describe assignments in the reference schematic. Those functions are configured by firmware. The new symbol identity persists in `.sml` workspaces.
+- Inspected both controller symbols on the Windows schematic canvas. All 46 grouped terminal positions align with the 5-, 10-, and 20-unit grids. Verified KiCad round trips and real MicroPython GPIO output alongside a separate AVR firmware instance.
+- Passed 81 focused Windows tests and 15 subtests covering library discovery, `.sml` round trips, PCB mappings, KiCad footprint and board exchange, and controller simulation. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Resizable schematic sidebar and drawing tools
+
+- Stacked **Components** and **Schematic Tools** in the left sidebar. Each section collapses independently, and the divider shares the available height. Component names and categories scroll vertically and horizontally. The app profile remembers each section's expansion and the last split size.
+- Added grid-snapped rectangle, polygon, circle, line, and text tools. The canvas previews the current gesture. Drawings can be selected, moved, copied, duplicated, deleted, and included in an undoable selection edit.
+- **Properties** edits line color, width, and style, transparent or colored fill for closed shapes, and text content and font size. Style changes update `schematicDrawingStyle` in local `settings.json` immediately and apply to future drawings. Each sheet keeps its objects and their styles in the `.sml` workspace and recovery. Print and export use the same committed drawing. Runtime, browser interchange, and PCB netlists continue to use the electrical circuit.
+- Inspected the Windows desktop layout with all five drawing types and the fill and stroke controls. Verified the drawing gestures, settings after reopening the profile, and the selected fill in a PNG export. Verified drawing-free documents across all five supported circuit schema versions.
+- Passed 179 Windows tests and 22 subtests, including sidebar layout, canvas gestures, undo, profile and workspace persistence, and schematic export. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Eight resize handles for schematic shapes
+
+- Selecting a rectangle, circle, or polygon reveals four corner handles and four side midpoints. The handles stay usable when zoomed out. Rectangle and polygon corners resize both axes and their side handles resize one axis. Circle handles preserve a true circle. The opposite corner or side stays anchored, and polygon vertices scale together.
+- The canvas previews the grid-snapped resize as the pointer moves. Release commits one undoable edit. Esc and right-click restore the original geometry. Saved `.sml` workspaces and printed or exported sheets use the committed outline and fill.
+- Inspected the eight handles on all three shapes in Windows Qt. Passed 133 focused tests and 22 subtests including all eight native drags, cancellation, undo and redo, `.sml` persistence, PNG output, and the existing shape placement and wiring gestures.
+- The final resize and placement rerun passed all 39 tests. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Higher schematic mouse-wheel zoom limit
+
+- Doubled the maximum mouse-wheel magnification on the schematic canvas from 350% to 700%.
+- Passed 28 native tests covering Fit Canvas, wheel zoom to the new limit and back to the fitted view, schematic grid behavior, and shape resizing. `git diff --check` passed.
+
+## 2026-12-12 - Caption defaults for new schematic components
+
+- The component list and Schematic Tools use the same placement defaults. New parts show their designator with **Show value** unchecked. GND, protective earth, and analog ground start with both captions hidden. Named supply rails and connectors display the net name.
+- The placement choices are stored on the new instances. **Properties** can enable either caption or hide it again. Existing workspaces keep their saved choices, including the display defaults of older records without caption settings.
+- Passed 79 Windows tests and 22 subtests. Verified Quick Parts placement, Properties toggles and undo, `.sml` save and reopen, older workspaces, previews, and schematic export. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Shorter schematic power stems
+
+- Halved the connection stems on VCC, 5 V, 3.3 V, 12 V, ground, protective earth, and analog ground. The four supply bars now sit 18 schematic units from their terminals. Ground stems are 6 units for GND and 12 units for protective earth and analog ground. The toolbox icons use the shorter proportions.
+- Kept the original terminal coordinates and rotation pivots for existing wires. Positioned the protective earth outline to clear the shortened terminal. Inspected all seven symbols on the Windows schematic grid.
+- Passed 102 Windows tests, including power glyph geometry, saved wire anchors with rotation and flips, caption placement, power-net behavior, and schematic export. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Clean up wire steps when moving schematic components
+
+- Reflow the approach from a moved pin to the existing route. Grid-sized steps collapse to a straight run or a single elbow where the endpoints allow it. Longer authored detours beyond the approach stay in place. Wires whose endpoints move together translate with the group.
+- Preview and commit use the same routing calculation with the exact snapped endpoints. The component move and wire bends form one undoable edit and persist in the `.sml` workspace. Explicit pin and junction connections determine the netlist.
+- Compared a grounded staircase with its simplified route on the Windows schematic grid. Native drag tests verify a single elbow and a straight run, cancellation, undo and reload, and preservation of the fixed junction and its other branches.
+- Passed 134 Windows tests and 22 subtests covering route geometry, component and group drags, wire editing, explicit junctions, workspace round trips, and schematic export. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Right-pin input and output connectors in Schematic Tools
+
+- Added **IN (right pin)** and **OUT (right pin)** under **Nets**. Both use mirrored toolbar icons and place the existing named input or output port with its wire terminal on the right of the chevrons. The `.sml` workspace stores the orientation on the normal port instance.
+- Inspected both orientations wired to GPIO pins on the Windows schematic grid. Passed 85 Windows tests covering toolbox placement, the right terminal's wire attachment, named-net matching, `.sml` reload, and existing connection tools. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Point-to-point schematic measurement
+
+- Added **Measure** to **Schematic Tools → Drawing**. Two clicks show straight-line distance, with exact terminal snapping near pins and free placement elsewhere. A live preview follows the pointer after the first click. Right-click or Esc clears the overlay and returns to selection.
+- **Edit → Global parameters** saves the schematic measurement unit as mm or mil in the local profile. The setting updates a visible measurement and loads on the next launch. The overlay is transient and stays outside the circuit, undo history, and schematic output.
+- Inspected the Windows ruler overlay and confirmed byte-identical PNG exports before and during measurement. Passed 117 focused Windows tests covering wired-pin snapping, free points, live preview, right-click clearing, the saved unit, and the existing canvas tools. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Shift axis lock for schematic measurement
+
+- Hold **Shift** after the first click to project the second point onto the nearest horizontal or vertical axis. Pressing or releasing Shift updates the live preview even while the pointer is still. Holding Shift on the second click keeps the axis-aligned result on the canvas.
+- Passed 52 focused Windows tests, including pin snapping, live horizontal and vertical locking, release back to the free preview, and committing with Shift held. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Synchronize the desktop component catalog
+
+- The schematic Components panel, Component Editor Library, and Footprint Editor Part selector share the registry's component IDs, names, and displayed categories. Both Model Development selectors switch together through the existing unsaved-draft checks. Successful local saves, imports, and plugin loads refresh the open selectors.
+- All catalog entries are inspectable. Schematic-only and virtual components show their catalog symbols and a no-footprint state where applicable. The Footprint Editor uses the PCB planner's eligibility rules and excludes virtual terminals from physical mappings. Catalog items without a compatible symbol-authoring template have a read-only preview.
+- The original and grouped YD-ESP32-S3-N16R8 versions load their exact symbols and 44-pad V1.3 footprints. Saved symbol variants based on either layout retain the underlying ESP32-S3 model, the physical pin map, and the verified carrier profile.
+- Audited 139 bundled and 13 saved local entries in an isolated copy of the Windows profile. All 152 IDs appeared once in all three selectors and opened matching symbol pins. The footprint pane identified 127 footprint-eligible and 25 schematic or simulation entries.
+- Passed 79 Windows tests on the final changes, including exact catalog parity, switching from either editor, canceling a switch with a draft, original and grouped carrier mappings, local variants, and real KiCad preview and PCB updates. The broader run that included real controller firmware passed 93 tests. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Symbol Drawing measurement and editing
+
+- Grouped the left rail into Tools, Geometry, and Annotation. The interactive ruler measures a clicked lead or line segment immediately, or shows the distance between two clicked points. It snaps to exact wiring endpoints and nearby line geometry. Shift locks the ruler to an axis, and right-click or Esc clears it. Dashed midpoint guides help position artwork, and the detached drawing omits the generated preview heading over the top pin row.
+- The schematic, symbol drawing, and component previews use the same saved grid style and resolution. Symbol Drawing can update the shared grid from its toolbar and uses the schematic ruler unit from Global parameters. Footprint editors follow the shared grid style and retain their physical placement resolutions.
+- The drawing inspector edits stroke and fill, exact shape dimensions, path length, and text height. Selecting an electrical terminal opens its lead length, endpoint coordinates, colors, width, display text, name and number sizes, and visibility. Drawing edits support undo and redo. Pin appearance saves with the component variant, preserving its electrical IDs, model and physical pad mapping.
+- Inspected the updated native Windows dialog with the grouped YD-ESP32-S3-N16R8. Verified a 1.25 mm measurement between adjacent terminals and saved a variant with edited terminal appearance and all 44 original pad mappings. The broader editor, ruler, schematic, footprint and KiCad regression run passed 166 tests, and the final editor and grid rerun passed 64. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Direct symbol pin dragging and line colors
+
+- Drag a terminal by its visible lead or outer endpoint to move it. Drag the inner handle along the lead to resize or across it to move. The drag uses the shared snap grid, rejects occupied terminal positions, and retains the terminal ID and pad mapping.
+- The fixed **Line color** and **Lead color** controls are at the top of the properties panel. The selection handles leave the edited stroke visible. The generated body border has its own saved color override, so coloring the body leaves other inherited strokes at their original colors.
+- Verified the real color picker and a lead drag in the native grouped ESP32-S3 editor. The body outline, an interior polyline, and a pin lead showed distinct colors. Save and reopen tests covered body and path colors on the placed schematic and through a KiCad symbol round trip.
+- Passed 145 Windows regression tests across symbol editing, grid and ruler tools, catalog synchronization, schematic rendering, and KiCad integration. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Select symbol pins by their text or lead
+
+- The drawing editor uses the rendered pin name and number geometry to select the associated terminal and show its properties. Captions take priority over overlapping artwork, and clicking or dragging a caption selects the terminal without moving it. A thin underline marks the visible caption of the selected terminal.
+- Pin picking includes the full lead and the point where it meets the body. Pin-only drawings now open in Select so the first click can pick a terminal.
+- Verified native clicks on left and right pin captions, a name edit through Terminal properties, and selecting pad 13 at the lead/body join on the grouped ESP32-S3. Automated cases also cover a displayed number, overlapping filled artwork, and a pin-only drawing.
+- Passed 115 Windows regression tests covering the drawing editor, pin styles, component previews, catalog synchronization, schematic geometry and rendering. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Place pins and edit positions from a drawing origin
+
+- Added **Place Pin** for choosing a component terminal and setting its wiring endpoint on the canvas. The preview and commit use the shared snap grid, and occupied endpoints are rejected. The terminal retains its electrical ID and PCB pad mapping.
+- Added **Set Origin** and **Reset Origin**. The datum is marked on the drawing, saved with the component, and included in undo and redo. Cursor coordinates and numeric X/Y fields are relative to the datum. The ruler snaps to the datum for measurements that start or end there.
+- Press Enter in the selected pin's Endpoint X or Endpoint Y field to place that coordinate exactly. Text X/Y translates the entire text box from its top-left corner while preserving size. Existing shape control-point coordinates still edit the selected handle.
+- Added **Lead to number gap** and **Number to name gap** in Terminal properties. Each accepts mm or mil and can reset to Automatic. If the number is hidden, the lead gap sets the distance to the name. Untouched terminals use their original caption placement.
+- Verified on the grouped YD-ESP32-S3 in the Windows editor. Placed a terminal, entered a relative coordinate, edited both gaps, and measured 2.5 mm from a datum set on a pin. The save and reopen test covers datum persistence, a moved pin, moved text, and all 44 existing pad mappings.
+- Passed 167 Windows regression tests covering drawing, origin and placement tools, schematic rendering, component persistence, PCB mappings, and KiCad integration. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Directional resize cursors in Symbol Drawing
+
+- Hovering, pressing, or dragging a resize grip uses the native horizontal, vertical, or diagonal arrow for that handle. Box corners change diagonal when they cross the opposite anchor. Free line and path nodes use the four-way move cursor.
+- A visible handle on the selected symbol body can be resized where it overlaps a pin lead. Clicking a lead at an unselected body join still selects the pin.
+- Escape cancels the current gesture and returns to Select from both the drawing canvas and inspector. The native check covered directional grips on the grouped ESP32 body, canceling an active resize, and discarding an unfinished polygon.
+- Passed 134 Windows regression tests across resize gestures, component editing, cursor preferences, placement, measurement, and schematic rendering. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Global symbol center guide styles
+
+- Horizontal and vertical center guides in **Edit Symbol Drawing** default to solid 2 px lines in the theme color. The pen keeps its on-screen width as the drawing zooms.
+- **Edit → Global parameters → Symbol center guides** saves the Solid, Dashed, or Dotted style, a width from 1 to 8 px, and a custom or automatic theme color. Changes repaint open symbol editors and load from the user profile on launch.
+- Center guides use their configured style where they coincide with the 0,0 datum marker. Verified the default and a custom 3.5 px dashed red style on the native grouped ESP32-S3 canvas, along with the settings dialog and color picker.
+- Passed 118 Windows regression tests covering guide rendering, preference persistence, drawing and placement tools, schematic grids, component previews, and workspace closing. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Box-select and move symbol pins
+
+- In **Edit Symbol Drawing**, drag a box from empty space across electrical pin leads, then drag any highlighted pin to move the group. The same snapped offset applies to every selected pin, preserving their spacing and lead lengths.
+- The editor previews the move on the canvas and blocks a drop if any target overlaps a stationary terminal or falls outside the supported drawing area. One Undo or Redo applies to the whole group. The drawing uses the original pad mappings when saved as a component variant.
+- Verified a native Windows drag of three grouped ESP32-S3 pins and a single Undo. Focused tests cover boxing across the shafts, movement through selected pins’ former positions, occupied-point rejection, Escape, and isolated movement of the selected pins. Saved-coordinate validation matches the rendered anchors for virtual terminals.
+- Passed 108 Windows regression tests covering symbol editing, save and reopen, catalog synchronization, the original 44-pad mapping, and a KiCad round trip. Python compilation and `git diff --check` passed.
+
+## 2026-12-12 - Maximized schematic print preview
+
+- **File → Print Preview**, **File → Print**, and **Ctrl+P** open the same maximized preview of the active schematic sheet. The native window supports minimize, maximize, restore, and close. The preview offers zoom, fit page, fit width, orientation, and page setup.
+- The **Print** button opens printer selection or a PDF save dialog when the system supplies a PDF-only print device. Canceling the destination leaves the preview open. A confirmed job renders the captured sheet with the selected paper layout on a white page.
+- Verified both File actions, native Windows window controls, printer confirmation and cancellation, and a one-page test PDF. The PDF-only path also passed acceptance and cancellation checks.
+- Passed 77 Windows regression tests covering the File menu, preview and print, PDF and image exports, sheet workflow, and workspace closing. Python compilation and `git diff --check` passed.
+
+## 2026-12-13 - Click-to-replace symbol dimensions and larger typed sizes
+
+- Clicking a length field in **Edit Symbol Drawing** selects its numeric value. Typing replaces the whole number, and Enter applies it with the active **mm** or **mil** suffix. Dragging through part of the field still selects text normally.
+- Typed width and height can extend past the current drawing frame. The editor grows the frame when needed and rebases the artwork, origin, and terminal anchors. The expanded frame saves with the component and is included in Undo.
+- Reproduced the single-digit failure on the grouped ESP32-S3 body, then verified click-and-type entry from 32.5 × 42.5 mm to 60 × 80 mm in the Windows editor. All 46 real and virtual terminal anchors retained their coordinates.
+- Passed 113 Windows regression tests, including mm and mil keyboard entry, the updated frame-size boundary, Undo, and saving and reopening the 60 × 80 mm variant with all 44 pad mappings. Python compilation and `git diff --check` passed.
+
+## 2026-12-13 - Independent symbol pin caption placement
+
+- In **Edit Symbol Drawing**, drag a pin number or name with **Select** to set its position independently of the other caption. The drag follows the pointer between grid lines. Click a caption to open its terminal properties, use Escape to cancel an active drag, and use Undo or Redo for a completed move.
+- **Terminal properties** offers a position reset beside each caption field. The component library stores the two optional offsets in symbol units. Model previews, placed symbols with pin labels visible, and schematic output use the saved positions.
+- Verified in the native Windows editor that pad 22 on the grouped YD-ESP32-S3 can show its number above the lead and its name inside the body. The variant save and reopen test checks the caption positions on the live and export scenes and all 44 original pad assignments.
+- Passed 169 Windows regression tests across symbol gestures, component saves, caption rendering, schematic output, the catalog, PCB mappings, and KiCad round trips. Python compilation and `git diff --check` passed.
+
+## 2026-12-13 - Freeform component symbol drawing
+
+- Suppressed hover tips on the Edit Symbol Drawing canvas and removed its routine instruction banner. The footer continues to show coordinates, active measurements, and the number of points in a path in progress.
+- Geometry and text can be created, moved, and resized outside the nominal symbol frame. The point and size controls accept these coordinates. The library, schematic renderer, and export renderer include exterior artwork.
+- The generated **Symbol body** can be deleted on its own. **Objects → Select All → Delete** clears the drawing in one undoable edit. Rectangles and other primitives can form the entire visible body. The library preserves automatic lead layout, electrical terminal IDs, and the model binding for that symbol.
+- Added font-family controls for drawn text, pin names, and pin numbers. The choices save with the component and render on the schematic. Drawn text retains its family through the KiCad symbol round trip.
+- Verified the native Windows editor with a body rebuilt from a rectangle, an exterior line, and Georgia text. Checked Select All, deletion, Undo and Redo, removal of canvas hover tips, and saving and reopening the geometry-based component. Passed 201 Windows regression tests. Python compilation and `git diff --check` passed.
+
+## 2026-12-13 - Keep symbol font selectors visible
+
+- Moved **Font family** for drawn text and **Name font** and **Number font** for pins to the fixed top of their respective properties panes. They remain accessible while scrolling through geometry and electrical settings.
+- Confirmed the open desktop process started before the font editor was added. The current source controls are available on the next launch.
+- Verified native font selection, independent rendering of pin captions, reset, Undo, and component library persistence. Passed 106 Windows regression tests. Python compilation and `git diff --check` passed.
+
+## 2026-12-13 - Drawing cursor and right-click finish
+
+- **Edit Symbol Drawing** shows a crosshair over the canvas when a geometry or text tool is active. Right-click finishes a valid polyline or polygon and returns to **Select** with the normal pointer. Right-click also leaves the drag-to-draw tools after placing shapes or text and clears an incomplete path.
+- Right-drag keeps panning the canvas. Releasing the drag restores the drawing cursor and leaves any open path ready for more points.
+- Verified cursor transitions in the native Windows dialog, including placing shapes, finishing and canceling paths, and panning. Passed 127 Windows regression tests. Python compilation and `git diff --check` passed.
+
+## 2026-12-13 - Pin context menu in Symbol Drawing
+
+- Right-click a terminal lead, endpoint, name, or number in **Select** to open **Copy**, **Paste**, **Flip Horizontal**, **Flip Vertical**, **Rotate 90° Clockwise**, and **Rotate 90° Counterclockwise**. Right-drag pans the drawing.
+- Copy and Paste transfer lead length, direction, colors, caption fonts, and other presentation settings between terminals. Each flip or rotation uses the wiring endpoint as its pivot. Undo and Redo apply each paste or transform in a single step.
+- Pin orientation saves in the component library and renders in the symbol editor, placed schematic, and schematic output.
+- Verified all six menu actions in native Windows tests. Rotated a grouped ESP32-S3 pin in the live editor, exercised Undo and Redo, and verified a saved variant with the original 44 pad assignments and the correct KiCad export angle. Passed 170 Windows regression tests. Python compilation and `git diff --check` passed.
+
+## 2026-12-13 - Desktop release verification
+
+- Updated the sheet regression to check saved wire rerouting and the footprint editor regression to check the synchronized component catalog. Made the native popup contrast test wait for the exposed workspace and position the test pointer over the tooltip anchor.
+- The broad Windows run passed 983 tests and 24 subtests. The catalog check and four popup contrast checks passed on focused native reruns after the test updates. The broad run skipped 39 optional KiCad tests after the installed CLI stalled on board DRC. Four separate checks passed with KiCad 10.0.8, covering pin orientation, symbol rendering, footprint reimport, and PCB preview refresh.
+- Built and checked the Python wheel and verified that all 66 staged package files matched it. Python compilation, PowerShell syntax, and `git diff --cached --check` passed.

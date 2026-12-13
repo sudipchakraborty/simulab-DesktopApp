@@ -18,11 +18,12 @@ from PySide6.QtWidgets import (
 from ..components import (PIN_SIDES, SYMBOL_ARTWORK_MAX, SYMBOL_DIMENSION_MAX, SYMBOL_DIMENSION_MIN, SYMBOL_UNITS_PER_MM,
                           ComponentDesign, PinDesign,
                           component_definition, editable_model_properties, make_component_design)
-from ..components.design import component_kind_from_name
+from ..components.design import DEFAULT_SYMBOL_OUTLINE, component_kind_from_name
 from ..components.kicad_import import bind_kicad_model, kicad_symbol_design
 from ..core.designators import designator_prefix
 from ..core.physics_parameters import LED_DEFAULTS, parameter_bounds, parameter_presentation
 from ..core.schematic_geometry import LEAD_LENGTH_MAX, LEAD_LENGTH_MIN, symbol_body_height
+from ..core.variants import catalog_category
 from .component_symbol_view import ComponentSymbolView
 from .component_symbols import STOCK_RESISTOR_KINDS, compact_resistor_artwork, schematic_layout
 from .editor_grid import EditorGridControls, EditorGridSettings, LengthSpinBox
@@ -57,25 +58,17 @@ class _ComponentPreview(ComponentSymbolView):
     """@brief Adapt component editor drafts to the shared symbol view."""
 
     def __init__(self, grid_settings):
-        super().__init__(preview_grid=False, preferences=grid_settings.preferences)
+        super().__init__(preferences=grid_settings.preferences)
         self.setObjectName("componentDesignPreview")
         self.setMinimumSize(260, 180)
-        self._grid_settings = grid_settings
-        grid_settings.spacing_changed.connect(self._update_grid)
 
     def display(self, design, definition):
         self.set_component(_preview_component(design), definition)
 
-    def _update_grid(self, _spacing):
-        self.viewport().update()
-
-    def drawForeground(self, painter, rect):
-        super().drawForeground(painter, rect)
-        spacing = self._grid_settings.spacing_mm
-        if spacing is not None:
-            pitch = spacing * SYMBOL_UNITS_PER_MM
-            self.paint_symbol_grid(painter, rect, (pitch, pitch))
-
+    def display_catalog(self, kind, definition):
+        """@brief Render the registered symbol and pin metadata without translating them to a draft."""
+        self.set_component({"id": "preview", "kind": kind, "label": definition["name"],
+                            "properties": definition["defaultProperties"], "rotation": 0}, definition)
 
 def _preview_component(design):
     return {
@@ -97,31 +90,36 @@ class ComponentEditorPanel(QWidget):
     @param close_action Optional callback for a standalone editor's Close button.
     @param confirm_selection Optional callback that may decline leaving the selected component kind.
     @param parent Optional Qt parent that hosts the panel.
+    @param preferences Optional application authoring preferences to share with the drawing editor.
     """
 
     saved = Signal(str)
     selection_changed = Signal(str)
 
     def __init__(self, library, *, initial_kind=None, compact=False, close_action=None,
-                 confirm_selection: Callable[[str], bool] | None = None, parent=None):
+                 confirm_selection: Callable[[str], bool] | None = None, parent=None, preferences=None):
         super().__init__(parent)
         self.setObjectName("componentEditorPanel")
         self.library = library
         self._confirm_selection = confirm_selection
-        self._model_defs = library.models
+        base_models = library.models
+        self._model_defs = library.authoring_models
         stock_presets = library.stock_presets
-        self._stock_defs = {**self._model_defs, **stock_presets}
+        self._editable_stock = self._model_defs.keys() | stock_presets.keys()
+        self._stock_defs = {}
         if not self._model_defs:
             raise ValueError("The component library has no simulation models.")
         self._loading = False
+        self._import_draft = False
         self._entry_kind = ""
         self._stock_kind = ""
+        self._read_only_stock = False
         self._model_kind = ""
         self._auto_kind = True
         self._pins: list[PinDesign] = []
         self._property_fields = {}
         self._baseline: ComponentDesign | None = None
-        self.grid_settings = EditorGridSettings(self)
+        self.grid_settings = EditorGridSettings(self, preferences=preferences, schematic=True)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
@@ -135,10 +133,10 @@ class ComponentEditorPanel(QWidget):
         symbol = self._build_symbol(compact)
         if compact:
             self.preview.setMinimumHeight(128)
-        appearance = self._build_appearance(compact)
-        self.tabs = self._build_tabs(appearance if compact else None)
+        self.appearance = self._build_appearance(compact)
+        self.tabs = self._build_tabs(self.appearance if compact else None)
         if not compact:
-            symbol.layout().addWidget(appearance)
+            symbol.layout().addWidget(self.appearance)
         panels.addWidget(symbol)
         panels.addWidget(self.tabs)
         panels.setSizes([235, 205] if compact else [430, 530])
@@ -153,16 +151,21 @@ class ComponentEditorPanel(QWidget):
         commands.addWidget(self.assign_model_button)
         self.save_button = _button("Save to Library", "saveComponentDesign", self._save)
         commands.addWidget(self.save_button)
-        commands.addWidget(_button("Save As…", "saveComponentDesignAs", self._save_as, icon="save"))
+        self.save_as_button = _button("Save As…", "saveComponentDesignAs", self._save_as, icon="save")
+        commands.addWidget(self.save_as_button)
         if close_action is not None:
             commands.addWidget(_button("Close", "closeComponentEditor", close_action))
         layout.addLayout(commands)
 
         local = library.designs.get(initial_kind)
-        self._default_model = initial_kind if initial_kind in self._model_defs else (
-            "led" if "led" in self._model_defs else next(iter(self._model_defs))
+        self._default_model = initial_kind if initial_kind in base_models else (
+            "led" if "led" in base_models else next(iter(base_models))
         )
-        self._load(local, stock_kind=initial_kind if local is None and initial_kind in stock_presets else "")
+        self.refresh_library_entries()
+        stock_kind = initial_kind if local is None and initial_kind in self._stock_defs and (
+            initial_kind in stock_presets or initial_kind not in base_models
+        ) else ""
+        self._load(local, stock_kind=stock_kind)
 
     def focus_editor(self) -> None:
         """@brief Give keyboard focus to the component library selector."""
@@ -172,6 +175,18 @@ class ComponentEditorPanel(QWidget):
     def selected_kind(self) -> str:
         """@brief Return the selected library component or the registered model of a draft."""
         return self._entry_kind or self._stock_kind or ("" if self._import_draft else self._model_kind)
+
+    def select_kind(self, kind: str) -> bool:
+        """@brief Select a catalog component using the normal unsaved-draft safeguards.
+        @param kind Registered component kind to inspect.
+        @return Whether the requested catalog row was selected.
+        """
+        if not kind:
+            return False
+        index = self.entry.findData(kind)
+        if index >= 0:
+            self.entry.setCurrentIndex(index)
+        return self._current_entry() == kind
 
     def _build_identity(self, compact):
         form = QGridLayout()
@@ -189,7 +204,7 @@ class ComponentEditorPanel(QWidget):
         self.models = _named(GroupedLibraryComboBox(), "componentDesignModel")
         self.models.setToolTip("A saved component ID keeps its simulation model.")
         for kind, model in sorted(self._model_defs.items(), key=lambda pair: pair[1]["name"].casefold()):
-            self.models.add_grouped_item(model["name"], kind, model["category"])
+            self.models.add_grouped_item(model["name"], kind, catalog_category(model["category"]))
         self.models.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.models.setMinimumContentsLength(12 if compact else 18)
         if compact:
@@ -239,12 +254,12 @@ class ComponentEditorPanel(QWidget):
         self.preview = _ComponentPreview(self.grid_settings)
         import_symbol = _button("Import KiCad…", "importKiCadSymbol", self._import_kicad_symbol,
                                 icon="import", icon_only=compact)
-        external = _button("KiCad Edit…", "editComponentInKiCad", self._edit_in_kicad, icon="external-edit")
-        external.setToolTip("Edit the current symbol in a separate KiCad project and import the saved result.")
+        self.external_edit_button = _button("KiCad Edit…", "editComponentInKiCad", self._edit_in_kicad, icon="external-edit")
+        self.external_edit_button.setToolTip("Edit the current symbol in a separate KiCad project and import the saved result.")
         grid_bar = QHBoxLayout()
         if compact:
             grid_bar.addWidget(import_symbol)
-            grid_bar.addWidget(external)
+            grid_bar.addWidget(self.external_edit_button)
         else:
             grid_bar.addWidget(QLabel("Circuit symbol"))
         grid_bar.addStretch(1)
@@ -253,9 +268,10 @@ class ComponentEditorPanel(QWidget):
         header = QHBoxLayout()
         if not compact:
             header.addWidget(import_symbol)
-        header.addWidget(_button("Edit Drawing…", "editComponentDrawing", self._edit_drawing, icon="edit"))
+        self.edit_drawing_button = _button("Edit Drawing…", "editComponentDrawing", self._edit_drawing, icon="edit")
+        header.addWidget(self.edit_drawing_button)
         if not compact:
-            header.addWidget(external)
+            header.addWidget(self.external_edit_button)
         header.addWidget(_button("Pins", "editComponentPins", self._open_pins, icon="pins"))
         header.addStretch(1)
         scale = _named(QLabel(), "muted")
@@ -297,7 +313,8 @@ class ComponentEditorPanel(QWidget):
         form.addRow("Symbol height", height_controls)
         for attribute, key, label, default in (
             ("body_color", "BodyColor", "Body color", "#1d2c3a"),
-            ("outline_color", "OutlineColor", "Outline color", "#425a6b"),
+            ("outline_color", "OutlineColor", "Default outline color", DEFAULT_SYMBOL_OUTLINE),
+            ("body_outline_color", "BodyOutlineColor", "Body line color", DEFAULT_SYMBOL_OUTLINE),
             ("lead_color", "LeadColor", "Terminal color", "#8ca4b6"),
             ("text_color", "TextColor", "Label color", "#f0f7fb"),
         ):
@@ -317,6 +334,7 @@ class ComponentEditorPanel(QWidget):
             color_controls.addWidget(pick)
             form.addRow(label, color_controls)
             field.textChanged.connect(self._refresh)
+        self.body_outline_color.setToolTip("Sets only the body border. Clear the value to use the default outline color.")
         self.outline_width = self._appearance_size(form, "OutlineWidth", "Outline width", 0.5, 8)
         self.lead_width = self._appearance_size(form, "LeadWidth", "Terminal width", 0.5, 8)
         self.lead_length = self._appearance_size(form, "LeadLength", "Lead length", LEAD_LENGTH_MIN, LEAD_LENGTH_MAX)
@@ -338,6 +356,8 @@ class ComponentEditorPanel(QWidget):
     def _set_symbol_geometry(self, design):
         self._artwork = design.artwork
         self._body_bounds = design.body_bounds
+        self._body_pin_layout = design.body_pin_layout
+        self._drawing_origin = design.drawing_origin
         self._replace_model_glyph = design.replace_model_glyph
         self.symbol_width.set_value_mm(design.width / SYMBOL_UNITS_PER_MM)
         self.symbol_height.set_value_mm((design.height or 128) / SYMBOL_UNITS_PER_MM)
@@ -416,7 +436,21 @@ class ComponentEditorPanel(QWidget):
 
     def _stock_variant(self, kind):
         definition = self._stock_defs[kind]
-        draft = make_component_design("component-draft", definition.get("engineKind", kind), definition)
+        if not self._read_only_stock:
+            try:
+                draft = self._editable_stock_variant(kind, definition)
+                component_definition(draft, self._model_defs[draft.model])
+                return draft
+            except ValueError:
+                self._read_only_stock = True
+        # The catalog renderer can inspect native geometry outside the draft format.
+        geometry = {key: value for key, value in (definition.get("symbol") or {}).items() if key != "artwork"}
+        inspection = make_component_design(kind, "", {**definition, "symbol": geometry})
+        return replace(inspection, category=definition["category"], description=definition["description"])
+
+    def _editable_stock_variant(self, kind, definition):
+        model = kind if kind in self._model_defs else definition.get("engineKind", kind)
+        draft = make_component_design("component-draft", model, definition)
         if kind in SINGLE_LED_KINDS:
             edge_position = 100 * COMPACT_LED_WIRE_Y / COMPACT_LED_HEIGHT
             pins = tuple(replace(pin, edge_position=edge_position) for pin in draft.pins)
@@ -439,6 +473,7 @@ class ComponentEditorPanel(QWidget):
             self._import_draft = importing
             self._entry_kind = design.kind if design and not importing else ""
             self._stock_kind = stock_kind
+            self._read_only_stock = bool(stock_kind and stock_kind not in self._editable_stock)
             if design is None:
                 design = self._stock_variant(stock_kind) if stock_kind else replace(self._seed(self._default_model), kind="", name="")
             self._model_kind = design.model
@@ -450,16 +485,23 @@ class ComponentEditorPanel(QWidget):
             self._auto_kind = bool(design.model and not (self._entry_kind or importing))
             self.refresh_library_entries()
             no_model = self.models.findData("")
+            model_label = ("Catalog symbol" if self._read_only_stock else
+                           "KiCad · Schematic and PCB" if design.kicad_on_board else "KiCad · Schematic")
             if not design.model and no_model < 0:
-                self.models.addItem("KiCad · Schematic and PCB" if design.kicad_on_board else "KiCad · Schematic", "")
+                self.models.addItem(model_label, "")
             elif not design.model:
-                self.models.setItemText(no_model, "KiCad · Schematic and PCB" if design.kicad_on_board else "KiCad · Schematic")
+                self.models.setItemText(no_model, model_label)
             elif design.model and no_model >= 0:
                 self.models.removeItem(no_model)
             self.models.setCurrentIndex(self.models.findData(design.model))
             self.models.setEnabled(bool(design.model and not (self._entry_kind or self._stock_kind or importing)))
-            self.assign_model_button.setVisible(not design.model and bool(design.pins))
-            self.kind.setReadOnly(bool(self._entry_kind))
+            self.assign_model_button.setVisible(not self._read_only_stock and not design.model and bool(design.pins))
+            self.kind.setReadOnly(bool(self._entry_kind or self._read_only_stock))
+            for field in (self.name, self.category, self.description):
+                field.setReadOnly(self._read_only_stock)
+            for widget in (self.appearance, self.save_button, self.save_as_button, self.edit_drawing_button,
+                           self.external_edit_button):
+                widget.setEnabled(not self._read_only_stock)
             self.kind.setText(design.kind)
             self.name.setText(design.name)
             self.category.setText(design.category)
@@ -467,6 +509,7 @@ class ComponentEditorPanel(QWidget):
             self._set_symbol_geometry(design)
             self.body_color.setText(design.body_color)
             self.outline_color.setText(design.outline_color)
+            self.body_outline_color.setText(design.body_outline_color)
             self.lead_color.setText(design.lead_color)
             self.text_color.setText(design.text_color)
             self.outline_width.set_value_mm(design.outline_width / SYMBOL_UNITS_PER_MM)
@@ -477,7 +520,9 @@ class ComponentEditorPanel(QWidget):
             self._show_properties(design.properties)
             self._baseline = None if importing else self.design()
             self.save_button.setText("Save as Variant" if self._stock_kind else "Save to Library")
-            if not design.model:
+            if self._read_only_stock:
+                guidance = "Read-only catalog symbol. Inspect its drawing, pins, and parameters."
+            elif not design.model:
                 usage = "schematic and PCB design" if design.kicad_on_board else "schematic design"
                 guidance = f"KiCad symbol for {usage}. Save to Library to add it to Components."
             elif self._stock_kind:
@@ -495,15 +540,16 @@ class ComponentEditorPanel(QWidget):
 
     def refresh_library_entries(self):
         """@brief Refresh available library parts without replacing the current draft."""
+        catalog = self.library.catalog
+        local = self.library.designs
+        self._stock_defs = {kind: definition for kind, definition in catalog.items() if kind not in local}
         with QSignalBlocker(self.entry):
             self.entry.clear()
             self.entry.addItem("New component", "")
             if self._import_draft:
                 self.entry.addItem("Imported KiCad draft", _KICAD_DRAFT_ENTRY)
-            for saved in sorted(self.library.designs.values(), key=lambda item: (item.name.casefold(), item.kind)):
-                self.entry.add_grouped_item(f"{saved.name} ({saved.kind})", saved.kind, saved.category)
-            for kind, definition in sorted(self._stock_defs.items(), key=lambda pair: (pair[1]["name"].casefold(), pair[0])):
-                self.entry.add_grouped_item(f"{definition['name']} (built-in)", kind, definition["category"])
+            for kind, definition in sorted(catalog.items(), key=lambda pair: (pair[1]["name"].casefold(), pair[0])):
+                self.entry.add_grouped_item(definition["name"], kind, catalog_category(definition["category"]))
             self.entry.setCurrentIndex(self.entry.findData(self._current_entry()))
 
     def _assign_kicad_model(self):
@@ -593,7 +639,7 @@ class ComponentEditorPanel(QWidget):
             self._show_pins()
             self._show_properties(seed.properties)
             defaults = {name: getattr(seed, name) for name in ("width", "height", "shape", "artwork", "body_bounds",
-                                                                "replace_model_glyph")
+                                                                "body_pin_layout", "drawing_origin", "replace_model_glyph")
                         if getattr(draft, name) == getattr(old, name)}
             self._set_symbol_geometry(replace(draft, **defaults))
             if draft.lead_length == old.lead_length:
@@ -623,6 +669,8 @@ class ComponentEditorPanel(QWidget):
 
     def _pick_color(self, field, label, fallback):
         current = QColor(field.text())
+        if field is self.body_outline_color and not current.isValid():
+            current = QColor(self.outline_color.text())
         color = QColorDialog.getColor(current if current.isValid() else QColor(fallback), self, label)
         if color.isValid():
             field.setText(color.name())
@@ -636,12 +684,16 @@ class ComponentEditorPanel(QWidget):
                 identifier.setToolTip(identifier.text())
                 identifier.setFlags(identifier.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 self.pin_table.setItem(row, 0, identifier)
-                self.pin_table.setItem(row, 1, QTableWidgetItem(pin.label))
+                label = QTableWidgetItem(pin.label)
+                if self._read_only_stock:
+                    label.setFlags(label.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                self.pin_table.setItem(row, 1, label)
                 side = QComboBox()
                 side.setAccessibleName(f"Side for pin {pin.pin_id}")
                 for edge in PIN_SIDES:
                     side.addItem(edge.title(), edge)
                 side.setCurrentIndex(side.findData(pin.side))
+                side.setEnabled(not self._read_only_stock)
                 side.currentIndexChanged.connect(lambda _index, row=row, side=side: self._set_pin_side(row, side))
                 self.pin_table.setCellWidget(row, 2, side)
             self.pin_table.setCurrentCell(selected if self._pins else -1, 1)
@@ -650,7 +702,7 @@ class ComponentEditorPanel(QWidget):
     def _pin_selection_changed(self):
         row = self.pin_table.currentRow()
         valid_row = 0 <= row < len(self._pins)
-        self.pin_position.setEnabled(valid_row)
+        self.pin_position.setEnabled(valid_row and not self._read_only_stock)
         pin = self._pins[row] if valid_row else None
         imported = pin.kicad if pin else None
         with QSignalBlocker(self.pin_position):
@@ -659,8 +711,8 @@ class ComponentEditorPanel(QWidget):
             )
             self.pin_position.setSpecialValueText(mode)
             self.pin_position.setValue((pin.edge_position or 0) if pin and pin.drawn_position is None else 0)
-        self.pin_up.setEnabled(row > 0)
-        self.pin_down.setEnabled(0 <= row < len(self._pins) - 1)
+        self.pin_up.setEnabled(row > 0 and not self._read_only_stock)
+        self.pin_down.setEnabled(0 <= row < len(self._pins) - 1 and not self._read_only_stock)
 
     def _open_pins(self):
         self.tabs.setCurrentWidget(self.pins_tab)
@@ -702,10 +754,12 @@ class ComponentEditorPanel(QWidget):
         if self._model_kind == "led":
             properties = {**properties, **{key: value for key, value in LED_DEFAULTS.items() if key not in properties}}
         if not properties:
-            message = "This model has no default parameters." if self._model_kind else "KiCad symbols have no simulation parameters."
+            message = ("This catalog entry has no configurable parameters." if self._read_only_stock else
+                       "This model has no default parameters." if self._model_kind else "KiCad symbols have no simulation parameters.")
             self.property_form.addRow(QLabel(message))
             return
-        editable = editable_model_properties(self._model_kind, self._model_defs[self._model_kind])
+        editable = set() if self._read_only_stock else editable_model_properties(
+            self._model_kind, self._model_defs[self._model_kind])
         for key, value in properties.items():
             label, help_text = parameter_presentation(key)
             if isinstance(value, bool):
@@ -726,7 +780,7 @@ class ComponentEditorPanel(QWidget):
                     validator.setNotation(QDoubleValidator.Notation.ScientificNotation)
                     field.setValidator(validator)
                 field.textChanged.connect(self._refresh)
-            if key not in editable:
+            if key not in editable and not self._read_only_stock:
                 help_text = " ".join(filter(None, (help_text, "Fixed by the bundled simulation model.")))
             field.setToolTip(help_text)
             field.setObjectName(f"componentDesignProperty_{key}")
@@ -755,10 +809,13 @@ class ComponentEditorPanel(QWidget):
             description=self.description.text().strip(), width=round(_schematic_length(self.symbol_width)),
             body_color=self.body_color.text().strip(), shape=self.shape.currentData(),
             outline_color=self.outline_color.text().strip(), lead_color=self.lead_color.text().strip(),
+            body_outline_color=self.body_outline_color.text().strip(),
             text_color=self.text_color.text().strip(), outline_width=_schematic_length(self.outline_width),
             lead_width=_schematic_length(self.lead_width), lead_length=_schematic_length(self.lead_length),
             height=0 if self.auto_height.isChecked() else round(_schematic_length(self.symbol_height)), artwork=self._artwork,
             body_bounds=self._body_bounds, replace_model_glyph=self._replace_model_glyph,
+            body_pin_layout=self._body_pin_layout,
+            drawing_origin=self._drawing_origin,
             designator_prefix=self.designator.text().strip().upper().removesuffix("?"),
             kicad_footprint=self._kicad_footprint, kicad_reference=self._kicad_reference, kicad_on_board=self._kicad_on_board,
             kicad_origin=self._kicad_origin,
@@ -784,10 +841,10 @@ class ComponentEditorPanel(QWidget):
         replace_model_glyph = preview.replace_model_glyph
         initial_object = None
         editable_lens = ()
+        rows = max(sum(pin.side == side for pin in preview.pins) for side in ("left", "right"))
+        original_height = symbol_body_height(preview.height, rows)
         if preview.model == "led" and preview.shape != "none" and not replace_model_glyph:
-            rows = max(sum(pin.side == side for pin in preview.pins) for side in ("left", "right"))
-            height = symbol_body_height(preview.height, rows)
-            lens = editable_led_lens(preview.properties, preview.width, height, body_bounds=preview.body_bounds)
+            lens = editable_led_lens(preview.properties, preview.width, original_height, body_bounds=preview.body_bounds)
             if lens and len(artwork) + len(lens) <= SYMBOL_ARTWORK_MAX:
                 editable_lens = lens
                 artwork = (*lens, *artwork)
@@ -798,16 +855,35 @@ class ComponentEditorPanel(QWidget):
                                      grid_settings=self.grid_settings, initial_object=initial_object)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             artwork = dialog.artwork
-            if editable_lens and artwork[:len(editable_lens)] == editable_lens:
+            body = dialog.body_style
+            if body["shape"] != "none" and editable_lens and artwork[:len(editable_lens)] == editable_lens:
                 artwork = artwork[len(editable_lens):]
                 replace_model_glyph = False
+            if dialog.frame_size is not None:
+                width, height = dialog.frame_size
+                self.symbol_width.set_value_mm(width / SYMBOL_UNITS_PER_MM)
+                if height != original_height:
+                    with QSignalBlocker(self.auto_height):
+                        self.auto_height.setChecked(False)
+                    self.symbol_height.setEnabled(True)
+                    self.symbol_height.set_value_mm(height / SYMBOL_UNITS_PER_MM)
             self._artwork = artwork
             self._body_bounds = dialog.body_bounds
+            self._body_pin_layout = body["bodyPinLayout"]
+            self._drawing_origin = dialog.drawing_origin
             self._replace_model_glyph = replace_model_glyph
             lengths, positions = dialog.pin_lengths, dialog.pin_positions
-            self._pins = [replace(pin, lead_length=lengths.get(pin.pin_id), drawn_position=positions.get(pin.pin_id))
+            labels, appearances = dialog.pin_labels, dialog.pin_appearance
+            self._pins = [replace(pin, lead_length=lengths.get(pin.pin_id), drawn_position=positions.get(pin.pin_id),
+                                  label=labels.get(pin.pin_id, pin.label), appearance=appearances.get(pin.pin_id))
                           for pin in self._pins]
-            self._pin_selection_changed()
+            with (QSignalBlocker(self.shape), QSignalBlocker(self.body_color),
+                  QSignalBlocker(self.body_outline_color), QSignalBlocker(self.outline_width)):
+                self.shape.setCurrentIndex(self.shape.findData(body["shape"]))
+                self.body_color.setText(body["bodyColor"])
+                self.body_outline_color.setText(body["bodyOutlineColor"])
+                self.outline_width.set_value_mm(body["outlineWidth"] / SYMBOL_UNITS_PER_MM)
+            self._show_pins(max(0, self.pin_table.currentRow()))
             self._refresh()
         dialog.deleteLater()
 
@@ -848,6 +924,7 @@ class ComponentEditorPanel(QWidget):
             self._show_pins()
             self.body_color.setText(updated.body_color)
             self.outline_color.setText(updated.outline_color)
+            self.body_outline_color.setText(updated.body_outline_color)
             self.outline_width.set_value_mm(updated.outline_width / SYMBOL_UNITS_PER_MM)
             self.lead_length.set_value_mm(updated.lead_length / SYMBOL_UNITS_PER_MM)
         finally:
@@ -857,6 +934,11 @@ class ComponentEditorPanel(QWidget):
 
     def _refresh(self):
         if self._loading:
+            return
+        if self._read_only_stock or (
+                self._stock_kind == self._model_kind and self._stock_kind
+                and self._stock_defs[self._stock_kind].get("engineKind") and self.design() == self._baseline):
+            self.preview.display_catalog(self._stock_kind, self._stock_defs[self._stock_kind])
             return
         try:
             preview, definition = self._preview_definition()
@@ -870,11 +952,15 @@ class ComponentEditorPanel(QWidget):
         self.status.clear()
 
     def _save(self):
+        if self._read_only_stock:
+            return False
         draft = self.design()
         kind = self._entry_kind or draft.kind or self.library.available_kind(component_kind_from_name(draft.name))
         return self._save_design(replace(draft, kind=kind), creating=not self._entry_kind)
 
     def _save_as(self):
+        if self._read_only_stock:
+            return
         draft = self.design()
         name, accepted = QInputDialog.getText(self, "Save Component As", "New component name",
                                              text=f"{draft.name[:75]} Copy" if draft.name else "")
@@ -904,7 +990,7 @@ class ComponentEditorPanel(QWidget):
         """@brief Ask whether an unsaved draft can be left or the editor can close.
         @return True when the draft is clean, saved successfully or explicitly discarded.
         """
-        if self.design() == self._baseline:
+        if self._read_only_stock or self.design() == self._baseline:
             return True
         answer = QMessageBox.question(
             self, "Unsaved component", "Save changes to this component?",

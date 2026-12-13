@@ -1,16 +1,16 @@
 """@brief Interactive millimetre coordinates for editing standard KiCad pads."""
 
 from dataclasses import replace
-from math import atan2, ceil, degrees, floor, hypot
+from math import atan2, degrees, hypot
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPalette, QPen, QTransform
 from PySide6.QtWidgets import QWidget
 
 from ..footprints.preview_style import FootprintPreviewColors
-from .editor_grid import visible_grid_step
-from .editor_preferences import CanvasCrosshair
+from .editor_preferences import CanvasCrosshair, editor_preferences
 from .footprint_canvas_tools import EditableBounds, FootprintCanvasTools
+from .schematic_grid import paint_schematic_grid
 
 
 def _paths(pad):
@@ -114,7 +114,9 @@ class KiCadPadCanvas(QWidget):
         self._tools = FootprintCanvasTools(self, transform=self._transform, pick=self._pick,
                                            selection_changed=self.pad_selected.emit,
                                            commit=self.geometry_changed.emit, snap=lambda: self.snap_mm)
-        self._crosshair = CanvasCrosshair(self, preferences)
+        self._editor_preferences = preferences if preferences is not None else editor_preferences()
+        self._crosshair = CanvasCrosshair(self, self._editor_preferences)
+        self._editor_preferences.schematic_grid_changed.connect(self._refresh_grid)
 
     def set_pads(self, pads, selection):
         """@brief Update displayed geometry while retaining a user-positioned view.
@@ -187,15 +189,15 @@ class KiCadPadCanvas(QWidget):
     def _world_position(self, point):
         return self._transform().inverted()[0].map(point)
 
-    def _grid(self, painter, bounds, scale):
+    def _refresh_grid(self, _settings):
+        self.update()
+
+    def _grid(self, painter, bounds):
         palette = self.palette()
         ink = palette.color(QPalette.ColorRole.Text)
         ink.setAlpha(65)
-        painter.setPen(QPen(ink, 0))
-        step = visible_grid_step(self.grid_mm, scale, minimum_pixels=18)
-        for column in range(ceil(bounds.left() / step), floor(bounds.right() / step) + 1):
-            for row in range(ceil(bounds.top() / step), floor(bounds.bottom() / step) + 1):
-                painter.drawPoint(QPointF(column * step, row * step))
+        paint_schematic_grid(painter, bounds, ink,
+                             replace(self._editor_preferences.schematic_grid, spacing=self.grid_mm), minimum_pixels=18)
         axis = palette.color(QPalette.ColorRole.Highlight)
         axis.setAlpha(110)
         painter.setPen(QPen(axis, 0, Qt.PenStyle.DashLine))
@@ -210,7 +212,7 @@ class KiCadPadCanvas(QWidget):
         painter.fillRect(self.rect(), background)
         transform = self._transform()
         painter.setTransform(transform)
-        self._grid(painter, transform.inverted()[0].mapRect(QRectF(self.rect())), transform.m11())
+        self._grid(painter, transform.inverted()[0].mapRect(QRectF(self.rect())))
         self._draw_outlines(painter)
         accent = self.palette().color(QPalette.ColorRole.Highlight)
         pads = sorted(self._pads.values(), key=lambda pad: pad.index in self._tools.selected)

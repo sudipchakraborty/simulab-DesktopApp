@@ -55,7 +55,7 @@ def delete_components(project: dict, component_ids) -> dict:
 
 
 def move_sheet(project: dict, sheet_id: str, offset: int) -> dict:
-    """@brief Reorder a sheet without changing component or image membership.
+    """@brief Reorder a sheet without changing component or annotation membership.
     @param project Validated circuit before the change.
     @param sheet_id Stable ID of the sheet to move.
     @param offset Signed number of positions to move within the tab order.
@@ -71,13 +71,14 @@ def move_sheet(project: dict, sheet_id: str, offset: int) -> dict:
     result = deepcopy(project)
     result["sheets"] = sheets
     if sheets[0]["id"] != old_first:
-        for item in (*result["components"], *result.get("images", ())):
-            item.setdefault("sheetId", old_first)
+        for key in ("components", "images", "drawings"):
+            for item in result.get(key, ()):
+                item.setdefault("sheetId", old_first)
     return result
 
 
 def remove_sheet(project: dict, sheet_id: str) -> dict:
-    """@brief Delete one sheet and the components, wires, and images placed on it.
+    """@brief Delete one sheet and the components, wires, and annotations placed on it.
     @param project Validated circuit before the deletion.
     @param sheet_id Stable ID of the sheet to remove.
     @return Edited circuit, or the input when the sheet is absent or is the last sheet.
@@ -89,8 +90,9 @@ def remove_sheet(project: dict, sheet_id: str) -> dict:
     components = {part["id"] for part in project["components"] if component_sheet_id(part, project) == sheet_id}
     result = delete_components(project, components)
     result["sheets"] = remaining
-    if "images" in result:
-        result["images"] = [image for image in result["images"] if component_sheet_id(image, project) != sheet_id]
+    for key in ("images", "drawings"):
+        if key in result:
+            result[key] = [item for item in result[key] if component_sheet_id(item, project) != sheet_id]
     return result
 
 
@@ -135,10 +137,11 @@ def toggle_no_connect(project: dict, endpoint: dict, registry: ComponentRegistry
 
 def connect(project: dict, from_endpoint: dict, to_endpoint: dict, registry: ComponentRegistry,
             color: str | None = None, label: str = "", *, routing: str | None = None,
-            route: tuple[Point, ...] = ()) -> dict:
+            route: tuple[Point, ...] = (), routing_bias: float = .5) -> dict:
     """@brief Connect two named pins; shared pins branch, self and duplicate wires fail.
     @param color Optional hexadecimal override. None uses the schematic profile.
     @param route Optional full drawn polyline whose bends should be retained.
+    @param routing_bias Offset for automatic bends when no drawn polyline is supplied.
     """
     if not has_endpoint(project, from_endpoint, registry) or not has_endpoint(project, to_endpoint, registry):
         raise ValueError("Connect to a defined component pin")
@@ -157,6 +160,8 @@ def connect(project: dict, from_endpoint: dict, to_endpoint: dict, registry: Com
         wire["routing"] = validate_wire_routing(routing)
     if route:
         _store_wire_route(wire, route)
+    elif routing_bias != .5:
+        wire["routingBias"] = routing_bias
     result["wires"].append(wire)
     connected_parts = {a[0], b[0]}
     for component in result["components"]:
@@ -193,8 +198,14 @@ def clone_components(project: dict, component_ids, dx: float = 30, dy: float = 3
     return result
 
 
-def move_components(project: dict, positions: dict[str, dict]) -> dict:
-    """@brief Move named components and translate manual routes whose two terminals move together."""
+def move_components(project: dict, positions: dict[str, dict], *,
+                    wire_routes: dict[str, tuple[Point, ...]] | None = None) -> dict:
+    """@brief Move components and commit any cleaned incident wire routes in the same edit.
+    @param project Original circuit with its saved wire artwork.
+    @param positions Component IDs and new positions in schematic coordinates.
+    @param wire_routes Optional replacement polylines computed from the exact new terminal positions.
+    @return Detached circuit with unchanged electrical endpoints.
+    """
     result = deepcopy(project)
     offsets = {}
     for component in result["components"]:
@@ -205,7 +216,9 @@ def move_components(project: dict, positions: dict[str, dict]) -> dict:
             offsets[component["id"]] = (x - previous["x"], y - previous["y"])
             component["position"] = {"x": x, "y": y}
     for wire in result["wires"]:
-        if "routingPoints" in wire:
+        if wire_routes and (route := wire_routes.get(wire["id"])) is not None:
+            _store_wire_route(wire, route)
+        elif "routingPoints" in wire:
             first = offsets.get(wire["from"]["componentId"], (0, 0))
             second = offsets.get(wire["to"]["componentId"], (0, 0))
             _translate_wire_points(wire, common_wire_offset(first, second))
@@ -311,7 +324,7 @@ def split_wire(project: dict, wire_id: str, x: float, y: float, registry: Compon
 
 def connect_wire_points(project: dict, source: dict | WirePoint | Point, target: dict | WirePoint | Point,
                         registry: ComponentRegistry, *, routing: str | None = None,
-                        route: tuple[Point, ...] = (), sheet_id: str | None = None) -> dict:
+                        route: tuple[Point, ...] = (), routing_bias: float = .5, sheet_id: str | None = None) -> dict:
     """@brief Atomically connect pins, selected wire sections, or new junctions in open space.
     @param project Current circuit. It is unchanged even if validation fails.
     @param source Starting pin, point on a selected wire, or open position for a junction.
@@ -319,11 +332,12 @@ def connect_wire_points(project: dict, source: dict | WirePoint | Point, target:
     @param registry Component and pin definitions.
     @param routing Optional routing for the additional wire.
     @param route Optional full drawn polyline used to preserve the route's bends.
+    @param routing_bias Offset for automatic bends when no drawn polyline is supplied.
     @param sheet_id Active sheet for new junctions in open space.
     @return Circuit with all needed junctions and the new electrical connection.
     """
     if isinstance(source, dict) and isinstance(target, dict):
-        return connect(project, source, target, registry, routing=routing, route=route)
+        return connect(project, source, target, registry, routing=routing, route=route, routing_bias=routing_bias)
     if isinstance(source, tuple) and isinstance(target, tuple) and source == target:
         raise ValueError("A wire needs two distinct endpoints")
     same_position = False
@@ -344,7 +358,7 @@ def connect_wire_points(project: dict, source: dict | WirePoint | Point, target:
         target = _append_junction(result, target, registry, sheet_id)
     if same_position and endpoint_key(source) == endpoint_key(target):
         return _validate(result, registry)
-    return connect(result, source, target, registry, routing=routing, route=route)
+    return connect(result, source, target, registry, routing=routing, route=route, routing_bias=routing_bias)
 
 
 # Simple names support hosts with their own command/toolbar naming conventions.

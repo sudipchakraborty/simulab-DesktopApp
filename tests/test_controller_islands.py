@@ -129,7 +129,9 @@ def test_two_real_controller_images_from_canvas_menu_run_together(qtbot, tmp_pat
         window.close()
 
 
-def test_avr_hex_and_s3_bin_run_with_separate_devices_and_clocks(qtbot, tmp_path, monkeypatch):
+@pytest.mark.parametrize("s3_kind", ["yd-esp32-s3-n16r8", "yd-esp32-s3-n16r8-grouped"],
+                         ids=["original", "grouped"])
+def test_avr_hex_and_s3_bin_run_with_separate_devices_and_clocks(qtbot, tmp_path, monkeypatch, s3_kind):
     window = MainWindow(create_registry(), data_dir=tmp_path, restore=False)
     qtbot.addWidget(window)
     window.show()
@@ -143,7 +145,7 @@ def test_avr_hex_and_s3_bin_run_with_separate_devices_and_clocks(qtbot, tmp_path
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args: (str(selections[args[3]]), ""))
     try:
         window.place_component("uno", 230, 130)
-        window.place_component("yd-esp32-s3-n16r8", 555, 130)
+        window.place_component(s3_kind, 555, 130)
         window.place_component("serial-monitor", 555, 375)
         uno, s3, console = window.project["components"]
         assert window._controller_targets() == {uno["id"]: "uno", s3["id"]: "esp32s3"}

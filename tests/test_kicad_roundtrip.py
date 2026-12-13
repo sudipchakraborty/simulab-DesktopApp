@@ -9,7 +9,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QPushButton
 
 from simulab_desktop.components import ComponentLibrary, SymbolPrimitive
-from simulab_desktop.components.design import component_definition, make_component_design
+from simulab_desktop.components.design import PinAppearance, component_definition, make_component_design
 from simulab_desktop.components.kicad_symbols import KiCadSymbolLibrary
 from simulab_desktop.core.registry import create_registry
 from simulab_desktop.pcb.footprint_assignments import ComponentFootprintAssignments
@@ -91,19 +91,39 @@ def test_drawn_terminal_position_reopens_and_exports_with_same_direction(tmp_pat
     assert '(pin passive line (at -1 -1.875 0) (length 1.27)' in edit.item_file.read_text(encoding="utf-8")
 
 
+def test_rotated_terminal_exports_with_fixed_wiring_point_and_accepts_kicad_orientation(tmp_path):
+    original, _ = _led_draft()
+    pin = replace(original.pins[0], lead_length=20.32, drawn_position=(.4, .75),
+                  appearance=PinAppearance(direction=(0, 1), stroke="#ac4621"))
+    draft = replace(original, pins=(pin, original.pins[1]))
+    model = create_registry().get("led")
+    edit = stage_symbol_edit(tmp_path, draft, component_definition(draft, model))
+    native_geometry = "(at -1 -1.875 270) (length 1.27)"
+    source = edit.item_file.read_text(encoding="utf-8")
+    assert native_geometry in source
+    edit.item_file.write_text(source.replace(native_geometry, "(at -1 -1.875 90) (length 1.27)"), encoding="utf-8")
+    imported = apply_symbol_edit(edit, draft).pins[0]
+    assert imported.pin_id == pin.pin_id and imported.appearance == PinAppearance(stroke="#ac4621")
+    assert imported.kicad.inner_point[0] == pytest.approx(imported.kicad.point[0])
+    assert imported.kicad.inner_point[1] < imported.kicad.point[1]
+
+
 def test_kicad_round_trip_preserves_native_body_and_separate_drawing_overlays(tmp_path):
     original, _ = _led_draft()
-    overlay = SymbolPrimitive("line", ((.2, .3), (.8, .3)), stroke="#768956")
-    draft = replace(original, artwork=(overlay,))
+    default_outline = "#768956"
+    overlay = SymbolPrimitive("line", ((.2, .3), (.8, .3)))
+    draft = replace(original, artwork=(overlay,), outline_color=default_outline, body_outline_color="#d31755")
     model = create_registry().get("led")
     edit = stage_symbol_edit(tmp_path, draft, component_definition(draft, model))
     original_source = edit.item_file.read_text(encoding="utf-8")
-    updated_source = original_source.replace("(start -5 3.75)", "(start -4 2.75)")
+    updated_source = original_source.replace("(start -5 3.75)", "(start -4 2.75)").replace(
+        "(color 211 23 85 1)", "(color 17 127 38 1)")
     assert updated_source != original_source
     edit.item_file.write_text(updated_source, encoding="utf-8")
     edited = apply_symbol_edit(edit, draft)
     assert edited.shape == "rectangle" and edited.body_bounds[0] > 0
-    assert len(edited.artwork) == 1 and edited.artwork[0].stroke == overlay.stroke
+    assert edited.body_outline_color == "#117f26" and edited.outline_color == default_outline
+    assert len(edited.artwork) == 1 and edited.artwork[0].stroke == default_outline
 
 
 def test_real_kicad_reads_both_staged_libraries_and_returns_changed_footprint(tmp_path):

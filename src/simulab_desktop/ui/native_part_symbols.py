@@ -6,6 +6,7 @@ from PySide6.QtGui import QColor, QFont, QPen
 from ..core.native_parts import KEYPAD_KEYS
 from ..core.bench import BENCH_KINDS, WATTMETER_KIND
 from .led_symbol_artwork import LED_OFF_FILL
+from .theme import canvas_stroke
 
 
 def _key_rect(center_x, center_y, index):
@@ -18,8 +19,10 @@ def keypad_key_at(point, center_x, center_y):
                  if _key_rect(center_x, center_y, index).contains(point)), None)
 
 
-def paint_native_symbol(painter, kind, x, y, values, properties):
-    """@brief Draw supported parts from resolved values in canvas coordinates."""
+def paint_native_symbol(painter, kind, x, y, values, properties, *, transparent_body: bool = False):
+    """@brief Draw supported parts from resolved values in canvas coordinates.
+    @param transparent_body Draw display and keypad surfaces as outlines over the schematic page.
+    """
     if kind == WATTMETER_KIND:
         power = values.get("powerW")
         painter.setPen(QColor("#65c6aa"))
@@ -31,10 +34,10 @@ def paint_native_symbol(painter, kind, x, y, values, properties):
         return True
     elif kind in {"lcd1602", "lcd1604"}:
         rows = 2 if kind == "lcd1602" else 4
-        painter.setBrush(QColor("#18382e"))
+        painter.setBrush(Qt.BrushStyle.NoBrush if transparent_body else QColor("#18382e"))
         painter.setPen(QPen(QColor("#697e70"), 1))
         painter.drawRoundedRect(QRectF(x - 56, y - 25, 112, 50), 4, 4)
-        painter.setPen(QColor("#c1ef98"))
+        painter.setPen(canvas_stroke("#c1ef98") if transparent_body else QColor("#c1ef98"))
         painter.setFont(QFont("Consolas", 8))
         for index in range(rows):
             text = values.get(f"row{index + 1}", "")
@@ -60,17 +63,27 @@ def paint_native_symbol(painter, kind, x, y, values, properties):
         painter.setFont(QFont("Segoe UI", 8))
         for index, key in enumerate(KEYPAD_KEYS):
             rect = _key_rect(x, y, index)
-            painter.setPen(QPen(QColor("#4e7786"), 1))
-            painter.setBrush(QColor("#217969" if key in keys else "#263c47"))
+            pressed = key in keys
+            if transparent_body:
+                painter.setPen(QPen(canvas_stroke("#65c6aa" if pressed else "#4e7786"), 2 if pressed else 1))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+            else:
+                painter.setPen(QPen(QColor("#4e7786"), 1))
+                painter.setBrush(QColor("#217969" if pressed else "#263c47"))
             painter.drawRoundedRect(rect, 2, 2)
-            painter.setPen(QColor("#f1f8fa"))
+            painter.setPen(canvas_stroke("#f1f8fa") if transparent_body else QColor("#f1f8fa"))
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, key)
     elif kind in {"p15-panel", "p10-panel"}:
         rgb = kind == "p15-panel"
         width, height = (64, 64) if rgb else (32, 16)
         scale = 1.35 if rgb else 2.6
         area = QRectF(x - width * scale / 2, y - height * scale / 2, width * scale, height * scale)
-        painter.fillRect(area, QColor("#303030"))
+        if transparent_body:
+            painter.setPen(QPen(canvas_stroke("#697e70"), 1))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(area)
+        else:
+            painter.fillRect(area, QColor("#303030"))
         pixel_value = values.get("pixels")
         pixels = pixel_value.split("/") if isinstance(pixel_value, str) else ()
         colors = [QColor(255 if i & 1 else 0, 255 if i & 2 else 0, 255 if i & 4 else 0) for i in range(8)]

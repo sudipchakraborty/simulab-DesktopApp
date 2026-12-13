@@ -4,7 +4,9 @@ from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QCursor, QPainter, QPalette, QPen
 from PySide6.QtWidgets import QApplication, QWidget
 
+from .center_guides import CenterGuideSettings
 from .schematic_colors import SchematicColorProfile
+from .schematic_grid import SchematicGridSettings
 
 
 DEFAULT_SCHEMATIC_ROTATION_STEP = 90
@@ -14,19 +16,40 @@ class EditorPreferences(QObject):
     """@brief Store display defaults apart from geometry and project data."""
 
     unit_changed = Signal(str)
+    measurement_unit_changed = Signal(str)
     cursor_mode_changed = Signal(str)
+    schematic_grid_changed = Signal(SchematicGridSettings)
+    center_guides_changed = Signal(CenterGuideSettings)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._unit = "mm"
+        self._measurement_unit = "mm"
         self._cursor_mode = "arrow"
         self._rotation_step = DEFAULT_SCHEMATIC_ROTATION_STEP
         self._schematic_colors = SchematicColorProfile()
+        self._schematic_grid = SchematicGridSettings()
+        self._center_guides = CenterGuideSettings()
 
     @property
     def unit(self) -> str:
         """@brief Return the default physical display unit."""
         return self._unit
+
+    @property
+    def measurement_unit(self) -> str:
+        """@brief Return the application-wide schematic ruler unit."""
+        return self._measurement_unit
+
+    @property
+    def schematic_grid(self) -> SchematicGridSettings:
+        """@brief Return the shared appearance and spacing for schematic authoring grids."""
+        return self._schematic_grid
+
+    @property
+    def center_guides(self) -> CenterGuideSettings:
+        """@brief Return the application-wide appearance of the drawing center guides."""
+        return self._center_guides
 
     @property
     def cursor_mode(self) -> str:
@@ -63,6 +86,30 @@ class EditorPreferences(QObject):
         if unit in ("mm", "mil"):
             self._unit = unit
             self.unit_changed.emit(unit)
+
+    def set_measurement_unit(self, unit: str) -> None:
+        """@brief Apply a display unit to all schematic rulers.
+        @param unit Millimetres (`mm`) or thousandths of an inch (`mil`).
+        """
+        if unit in ("mm", "mil") and unit != self._measurement_unit:
+            self._measurement_unit = unit
+            self.measurement_unit_changed.emit(unit)
+
+    def set_schematic_grid(self, settings: SchematicGridSettings) -> None:
+        """@brief Notify every schematic editor of a grid preference change.
+        @param settings Selected grid appearance and spacing in schematic units.
+        """
+        if settings != self._schematic_grid:
+            self._schematic_grid = settings
+            self.schematic_grid_changed.emit(settings)
+
+    def set_center_guides(self, settings: CenterGuideSettings) -> None:
+        """@brief Apply shared center guide preferences to the drawing editors.
+        @param settings Validated line style, width and color.
+        """
+        if settings != self._center_guides:
+            self._center_guides = settings
+            self.center_guides_changed.emit(settings)
 
     def set_cursor_mode(self, mode: str) -> None:
         """@brief Apply a pointer mode while leaving active drag/resize cues intact.

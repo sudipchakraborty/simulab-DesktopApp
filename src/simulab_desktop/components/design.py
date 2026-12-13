@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import re
 
@@ -13,13 +13,25 @@ from ..core.physics_parameters import (
 )
 from ..core.schematic_geometry import LEAD_LENGTH_MAX, LEAD_LENGTH_MIN, symbol_body_height, symbol_pin_origin
 from ..core.units import SYMBOL_UNITS_PER_MM
-from .artwork import SymbolPrimitive, decode_symbol_artwork, encode_symbol_artwork, normalize_symbol_body
+from .artwork import (
+    SymbolPrimitive, decode_symbol_artwork, encode_symbol_artwork, normalize_symbol_body, validate_symbol_font_family,
+)
 
 
 PIN_SIDES = ("left", "right", "top", "bottom")
 _OUTWARD = {"left": (-1, 0), "right": (1, 0), "top": (0, -1), "bottom": (0, 1)}
 SYMBOL_DIMENSION_MIN = 40
-SYMBOL_DIMENSION_MAX = 1000
+SYMBOL_DIMENSION_MAX = 2048
+DEFAULT_SYMBOL_OUTLINE = "#425a6b"
+PIN_APPEARANCE_KEY = "drawnPinAppearance"
+PIN_STROKE_MIN, PIN_STROKE_MAX = 0.5, 12.0
+PIN_TEXT_MIN, PIN_TEXT_MAX = 4.0, 72.0
+PIN_TEXT_DEFAULT_SIZE = 8.0
+DEFAULT_PIN_FONT_FAMILY = "Consolas"
+PIN_CAPTION_GAP_MAX = 1000.0
+PIN_CAPTION_OFFSET_LIMIT = 4 * SYMBOL_DIMENSION_MAX
+PIN_POSITION_MIN, PIN_POSITION_MAX = -4.0, 5.0
+PIN_NUMBER_MAX_LENGTH = 48
 _KIND = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 _DEVICE = re.compile(r"con|prn|aux|nul|com[0-9]|lpt[0-9]")
 _COLOR = re.compile(r"#[0-9a-fA-F]{6}")
@@ -48,12 +60,27 @@ _FIXED_PROPERTIES = {
 }
 _SYMBOL_APPEARANCE = {
     "outline_color": ("outlineColor", "", "Outline color"),
+    "body_outline_color": ("bodyOutlineColor", "", "Body line color"),
     "lead_color": ("leadColor", "", "Terminal color"),
     "text_color": ("textColor", "", "Label color"),
     "outline_width": ("outlineWidth", 1.2, "Outline width"),
     "lead_width": ("leadWidth", 1.8, "Terminal width"),
     "lead_length": ("leadLength", 0.0, "Lead length"),
 }
+
+
+def normalize_symbol_origin(origin: object) -> tuple[float, float] | None:
+    """@brief Validate the optional drawing datum without altering symbol geometry.
+    @param origin Coordinate pair normalized to the drawing width and height.
+    @return The explicit datum or None for the top-left drawing origin.
+    """
+    if origin is None:
+        return None
+    if not isinstance(origin, (list, tuple)) or len(origin) != 2 or any(
+        type(axis) not in (int, float) or not PIN_POSITION_MIN <= axis <= PIN_POSITION_MAX for axis in origin
+    ):
+        raise ValueError("Drawing origin must be a coordinate pair within the supported symbol drawing area.")
+    return tuple(origin) if tuple(origin) != (0, 0) else None
 
 
 def component_kind_from_name(name: str) -> str:
@@ -88,6 +115,89 @@ class KiCadPinPresentation:
 
 
 @dataclass(frozen=True)
+class PinAppearance:
+    """@brief Optional lead and caption styling for an authored symbol terminal.
+
+    @param stroke Lead color in #RRGGBB notation or empty to inherit the symbol color.
+    @param width Lead width in scene units or None to inherit the symbol width.
+    @param label_size Name font size in points or None for the standard size.
+    @param number_size Number font size in points or None for the standard size.
+    @param number Cosmetic caption number, None for the pad number, or empty to omit it.
+    @param show_name Name visibility or None to inherit the original presentation.
+    @param show_number Number visibility or None to inherit the original presentation.
+    @param text_color Caption color in #RRGGBB notation or empty to inherit the symbol color.
+    @param lead_gap Distance in scene units from the inner lead end to the first visible caption.
+    @param name_gap Distance in scene units between the number and name captions.
+    @param number_offset Displacement from the automatic number position in local scene units.
+    @param name_offset Displacement from the automatic name position in local scene units.
+    @param number_font_family Font family for the number, or empty to inherit the default.
+    @param name_font_family Font family for the name, or empty to inherit the default.
+    @param direction Optional cardinal direction from the wiring endpoint toward the inner lead in local scene axes.
+    """
+
+    stroke: str = ""
+    width: float | None = None
+    label_size: float | None = None
+    number_size: float | None = None
+    number: str | None = None
+    show_name: bool | None = None
+    show_number: bool | None = None
+    text_color: str = ""
+    lead_gap: float | None = None
+    name_gap: float | None = None
+    number_offset: tuple[float, float] | None = None
+    name_offset: tuple[float, float] | None = None
+    number_font_family: str = ""
+    name_font_family: str = ""
+    direction: tuple[int, int] | None = None
+
+    def __post_init__(self):
+        for color, name in ((self.stroke, "Pin lead color"), (self.text_color, "Pin text color")):
+            if not isinstance(color, str) or (color and not _COLOR.fullmatch(color)):
+                raise ValueError(f"{name} must be in #RRGGBB notation.")
+        for value, lower, upper, name in (
+            (self.width, PIN_STROKE_MIN, PIN_STROKE_MAX, "Pin stroke width"),
+            (self.label_size, PIN_TEXT_MIN, PIN_TEXT_MAX, "Pin name font size"),
+            (self.number_size, PIN_TEXT_MIN, PIN_TEXT_MAX, "Pin number font size"),
+            (self.lead_gap, 0, PIN_CAPTION_GAP_MAX, "Pin lead to number gap"),
+            (self.name_gap, 0, PIN_CAPTION_GAP_MAX, "Pin number to name gap"),
+        ):
+            if value is not None and (type(value) not in (int, float) or not lower <= value <= upper):
+                raise ValueError(f"{name} must be {lower:g}–{upper:g}.")
+        if self.number is not None:
+            _text(self.number, "Displayed pin number", PIN_NUMBER_MAX_LENGTH, empty=True)
+        for visibility in (self.show_name, self.show_number):
+            if visibility is not None and type(visibility) is not bool:
+                raise ValueError("Pin caption visibility must be a boolean.")
+        validate_symbol_font_family(self.number_font_family)
+        validate_symbol_font_family(self.name_font_family)
+        if self.direction is not None:
+            direction = self.direction
+            if (not isinstance(direction, (list, tuple)) or len(direction) != 2
+                    or any(type(axis) is not int for axis in direction)
+                    or sum(abs(axis) for axis in direction) != 1):
+                raise ValueError("Pin direction must be a cardinal unit vector.")
+            object.__setattr__(self, "direction", tuple(direction))
+        for field in ("number_offset", "name_offset"):
+            offset = getattr(self, field)
+            if offset is None:
+                continue
+            if not isinstance(offset, (list, tuple)) or len(offset) != 2 or any(
+                type(axis) not in (int, float) or not -PIN_CAPTION_OFFSET_LIMIT <= axis <= PIN_CAPTION_OFFSET_LIMIT
+                for axis in offset
+            ):
+                raise ValueError(f"Pin caption offsets require two coordinates within ±{PIN_CAPTION_OFFSET_LIMIT}.")
+            object.__setattr__(self, field, tuple(offset) if tuple(offset) != (0, 0) else None)
+
+    def overrides(self) -> dict:
+        """@brief Encode only explicit values for the registry and saved component library."""
+        values = asdict(self)
+        inherited_if_empty = ("stroke", "text_color", "number_font_family", "name_font_family")
+        return {key: value for key, value in values.items()
+                if value is not None and (key not in inherited_if_empty or value)}
+
+
+@dataclass(frozen=True)
 class PinDesign:
     """@brief Change the appearance of a terminal without changing its connection identity.
 
@@ -99,6 +209,7 @@ class PinDesign:
     @param model_pin_id Optional model terminal shared by multiple visible module terminals.
     @param lead_length Optional drawn lead length in scene units, keeping the terminal fixed.
     @param drawn_position Optional free terminal position normalized to the symbol bounds.
+    @param appearance Optional cosmetic lead and pin caption overrides.
     """
 
     pin_id: str
@@ -109,6 +220,7 @@ class PinDesign:
     model_pin_id: str = ""
     lead_length: float | None = None
     drawn_position: tuple[float, float] | None = None
+    appearance: PinAppearance | None = None
 
 
 @dataclass(frozen=True)
@@ -116,7 +228,7 @@ class ComponentDesign:
     """@brief One reusable component symbol with optional simulated behavior.
 
     @param kind Stable ID used in project JSON.
-    @param model ID of the existing electrical model, empty for a KiCad import.
+    @param model ID of a simulation model or compatible catalog template, empty for an unmodeled KiCad import.
     @param name Default label for a new instance.
     @param pins Ordered model pin presentations.
     @param properties Model property defaults for new instances.
@@ -133,13 +245,16 @@ class ComponentDesign:
     @param lead_length Default visible terminal extension in scene units.
     @param height Symbol height in scene units, or zero to fit automatically.
     @param artwork Ordered drawing primitives within the symbol canvas.
-    @param body_bounds Optional normalized outer body rectangle independent of terminal positions and artwork.
+    @param body_bounds Optional normalized outer rectangle for the generated body and its attached leads.
+    @param drawing_origin Optional normalized position for the drawing editor's coordinate datum.
     @param kicad_footprint Optional footprint identifier declared by an imported symbol.
     @param kicad_reference Optional imported PCB reference prefix.
     @param kicad_on_board Whether an imported symbol is eligible for a physical footprint.
     @param kicad_origin Fingerprint of the local library source, unit and body style for repeat imports.
     @param replace_model_glyph Whether a native model glyph was made editable as artwork.
     @param designator_prefix Optional schematic designator override such as L or U.
+    @param body_outline_color Optional override for the body border. Empty uses the inherited outline.
+    @param body_pin_layout Use the generated body's pin layout when the body is removed.
     """
 
     kind: str
@@ -167,6 +282,9 @@ class ComponentDesign:
     body_bounds: tuple[float, float, float, float] | None = None
     replace_model_glyph: bool = False
     designator_prefix: str = ""
+    body_outline_color: str = ""
+    drawing_origin: tuple[float, float] | None = None
+    body_pin_layout: bool = False
 
 
 def make_component_design(kind: str, model: str, model_definition: dict) -> ComponentDesign:
@@ -193,6 +311,7 @@ def make_component_design(kind: str, model: str, model_definition: dict) -> Comp
                 pin.get("edgePosition"),
                 lead_length=pin.get("drawnLeadLength"),
                 drawn_position=pin.get("drawnPinPosition"),
+                appearance=PinAppearance(**pin[PIN_APPEARANCE_KEY]) if PIN_APPEARANCE_KEY in pin else None,
             )
             for index, pin in enumerate(pins)
         ),
@@ -203,6 +322,8 @@ def make_component_design(kind: str, model: str, model_definition: dict) -> Comp
         shape=symbol.get("shape", "rounded"),
         artwork=decode_symbol_artwork(symbol.get("artwork", [])),
         body_bounds=normalize_symbol_body(symbol.get("bodyBounds")),
+        drawing_origin=normalize_symbol_origin(symbol.get("drawingOrigin")),
+        body_pin_layout=symbol.get("bodyPinLayout", False),
         replace_model_glyph=symbol.get("replaceModelGlyph", False),
         **{attribute: symbol.get(key, default) for attribute, (key, default, _) in _SYMBOL_APPEARANCE.items()},
     )
@@ -215,7 +336,8 @@ def editable_model_properties(model: str, model_definition: dict) -> set[str]:
     @param model_definition Model catalogue entry.
     @return Editable property names, with fixed runtime metadata excluded.
     """
-    return model_definition.get("defaultProperties", {}).keys() - _FIXED_PROPERTIES.get(model, ())
+    engine = model_definition.get("engineKind", model)
+    return model_definition.get("defaultProperties", {}).keys() - _FIXED_PROPERTIES.get(engine, ())
 
 
 def _text(value: str, label: str, max_length: int, *, empty: bool = False):
@@ -268,12 +390,12 @@ def _typed_defaults(model: str, values: dict, model_definition: dict) -> dict:
     return normalized
 
 
-def _check_pin_positions(design):
+def _check_pin_positions(design, definitions):
     counts = Counter(pin.side for pin in design.pins)
     rows = Counter()
     height = symbol_body_height(design.height, max(counts["left"], counts["right"]))
     positions = {}
-    for pin in design.pins:
+    for pin, definition in zip(design.pins, definitions, strict=True):
         if pin.drawn_position is not None:
             x, y = pin.drawn_position[0] * design.width, pin.drawn_position[1] * height
         elif pin.kicad is not None and pin.kicad.point is not None:
@@ -281,9 +403,10 @@ def _check_pin_positions(design):
         else:
             x, y = symbol_pin_origin(
                 pin.side, rows[pin.side], counts[pin.side], design.width, height,
-                evenly_spaced=bool(design.height) or design.shape == "none", edge_position=pin.edge_position,
+                evenly_spaced=bool(design.height) or (design.shape == "none" and not design.body_pin_layout),
+                edge_position=pin.edge_position,
             )
-        if pin.drawn_position is None:
+        if pin.drawn_position is None and not definition.get("electricalType", "").startswith("virtual"):
             dx, dy = _OUTWARD[pin.side]
             x += dx * design.lead_length
             y += dy * design.lead_length
@@ -323,7 +446,7 @@ def component_definition(design: ComponentDesign, model_definition: dict | None)
     """@brief Build a detached registry definition for a modeled or imported symbol.
 
     @param design Complete design to validate.
-    @param model_definition Original model schema, or None for a schematic and PCB symbol from KiCad.
+    @param model_definition Trusted model or template schema, or None for a schematic and PCB symbol from KiCad.
     @return Definition with renderer metadata and a model binding when execution is available.
     """
     if not isinstance(design.kind, str) or not _KIND.fullmatch(design.kind) or _DEVICE.fullmatch(design.kind):
@@ -345,12 +468,18 @@ def component_definition(design: ComponentDesign, model_definition: dict | None)
     if design.shape not in ("rounded", "rectangle", "none"):
         raise ValueError("Choose a rounded, rectangular, or hidden symbol body.")
     symbol = {"width": design.width, "bodyColor": design.body_color, "shape": design.shape}
+    if type(design.body_pin_layout) is not bool:
+        raise ValueError("Body pin layout must be boolean.")
+    if design.body_pin_layout:
+        symbol["bodyPinLayout"] = True
     if type(design.replace_model_glyph) is not bool:
         raise ValueError("Model glyph replacement must be boolean.")
     if design.replace_model_glyph:
         symbol["replaceModelGlyph"] = True
     if (body_bounds := normalize_symbol_body(design.body_bounds)) is not None:
         symbol["bodyBounds"] = body_bounds
+    if (origin := normalize_symbol_origin(design.drawing_origin)) is not None:
+        symbol["drawingOrigin"] = origin
     if design.height:
         symbol["height"] = design.height
     artwork = encode_symbol_artwork(design.artwork)
@@ -414,15 +543,21 @@ def component_definition(design: ComponentDesign, model_definition: dict | None)
         if pin.drawn_position is not None:
             point = pin.drawn_position
             if not isinstance(point, tuple) or len(point) != 2 or any(
-                type(value) not in (int, float) or not 0 <= value <= 1 for value in point
+                type(value) not in (int, float) or not PIN_POSITION_MIN <= value <= PIN_POSITION_MAX for value in point
             ):
-                raise ValueError(f"Position of pin {pin.pin_id} must lie inside the symbol bounds.")
+                raise ValueError(f"Position of pin {pin.pin_id} is outside the supported symbol drawing area.")
             definition["drawnPinPosition"] = point
+        definition.pop(PIN_APPEARANCE_KEY, None)
+        if pin.appearance is not None:
+            if not isinstance(pin.appearance, PinAppearance):
+                raise ValueError("Invalid pin appearance.")
+            if appearance := pin.appearance.overrides():
+                definition[PIN_APPEARANCE_KEY] = appearance
         pins.append(definition)
         seen.add(pin.pin_id)
     if imported or any(pin.kicad is not None or pin.edge_position is not None or pin.drawn_position is not None
                        for pin in design.pins):
-        _check_pin_positions(design)
+        _check_pin_positions(design, pins)
     if not imported and model_groups.keys() != model_pins.keys():
         raise ValueError("The design must include every model pin.")
 
@@ -460,5 +595,6 @@ def component_definition(design: ComponentDesign, model_definition: dict | None)
             ties.append([pin for target in targets for pin in model_groups[target]])
         if ties:
             result["internalNets"] = ties
-    return {**deepcopy(model_definition), **result, "engineKind": design.model,
-            "defaultProperties": _typed_defaults(design.model, design.properties, model_definition)}
+    engine = model_definition.get("engineKind", design.model)
+    return {**deepcopy(model_definition), **result, "engineKind": engine,
+            "defaultProperties": _typed_defaults(engine, design.properties, model_definition)}

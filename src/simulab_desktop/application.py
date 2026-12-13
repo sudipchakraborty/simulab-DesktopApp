@@ -21,7 +21,7 @@ def main(argv=None):
     @return Qt application exit status.
     """
     parser = argparse.ArgumentParser(description="SimuLab native Python desktop circuit studio")
-    parser.add_argument("project", nargs="?", help="Portable workspace or circuit JSON")
+    parser.add_argument("project", nargs="?", help="Open a SimuLab .sml workspace")
     parser.add_argument("--pcb", type=Path, help="Open a saved PCB project directly in SimuLab's board editor")
     parser.add_argument("--data-dir", type=Path, help="Override local recovery, settings and private build directory")
     parser.add_argument("--plugin", action="append", default=[], help="Trusted local Python plugin file/directory")
@@ -36,11 +36,11 @@ def main(argv=None):
     apply_theme(application)
     registry = create_registry(options.plugin)
     window = MainWindow(registry, data_dir=options.data_dir, restore=not options.no_restore)
+    window.show()
     if options.project:
-        window.open_path(Path(options.project), confirm=False)
+        window.open_path(Path(options.project), show_error=True)
     elif options.example:
         window.open_path(resource_path("examples", options.example + ".json"), example=True, confirm=False)
-    window.show()
     if options.pcb:
         window._open_pcb_workspace()
         window._pcb_workspace.open_board(options.pcb, confirm=False)

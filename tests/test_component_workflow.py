@@ -82,7 +82,7 @@ def test_design_place_wire_run_and_reopen_custom_led(qtbot, tmp_path):
         assert window.runtime.session == session and window.runtime_state == "paused"
         assert window.project == committed
 
-        workspace = tmp_path / "panel.simulab.json"
+        workspace = tmp_path / "panel.sml"
         assert window.save_to(workspace)
         reopened = MainWindow(create_registry(), data_dir=tmp_path, restore=False)
         qtbot.addWidget(reopened)

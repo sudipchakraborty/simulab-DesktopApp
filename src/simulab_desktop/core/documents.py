@@ -1,4 +1,4 @@
-"""@brief Bounded portable browser-compatible JSON and atomic local persistence."""
+"""@brief Validate portable workspace data and persist native SML or imported JSON."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -18,10 +18,12 @@ from .bench import GENERATOR_KINDS, validate_generator
 from .physics_parameters import LED_DEFAULTS, validate_led_parameters
 from .ports import (MAX_PORT_NAME_LENGTH, NET_FLAG_KINDS, NET_FLAG_MAX_WIDTH, NET_FLAG_MIN_WIDTH, NET_FLAG_WIDTH,
                     PORT_DEFAULT_NETS, PORT_KINDS)
+from .schematic_drawings import normalize_schematic_drawings
 from .schematic_geometry import (DEFAULT_WIRE_COLOR, LEAD_LENGTH_MAX, LEAD_LENGTH_MIN, SCHEMATIC_DISPLAY_PROPERTIES,
                                  WIRE_COLOR_OVERRIDE, validate_schematic_display, validate_wire_color,
                                  validate_wire_routing, validate_wire_width)
 from .schematic_images import MAX_SCHEMATIC_IMAGES, MAX_SCHEMATIC_IMAGE_SIZE, MIN_SCHEMATIC_IMAGE_SIZE, validate_image_asset
+from .sml_format import MAX_SML_FILE_BYTES, MAX_SML_WORKSPACE_BYTES, SML_EXTENSION, decode_sml, encode_sml
 from .sheets import (CUSTOM_PAPER_SIZE, MAX_SHEETS, MAX_SHEET_NAME_LENGTH, MAX_SHEET_SIZE,
                      MIN_SHEET_SIZE, PAPER_SIZES_MM, SHEET_ORIENTATIONS, TITLE_BLOCK_FIELDS,
                      component_sheet_id, project_sheets, sheet_border_inset_limit_mm)
@@ -31,6 +33,7 @@ from .variants import (DC_SUPPLY_BOUNDS, DPDT_COIL_RESISTANCE_MAX, MOMENTARY_SWI
 
 SCHEMAS = ("1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0")
 BOARDS = ("uno", "nano", "mega2560", "esp32", "esp32s3", "yd-n16r8")
+_WORKSPACE_TEXT_LIMIT = 3_100_000
 BLANK_SKETCH = "void setup() {\n}\n\nvoid loop() {\n}\n"
 _BASE = {"uno", "led", "resistor", "switch", "junction"}
 _DEVICES = {"ds3231", "mux4067", "dc-motor", "ws2812", "relay", "h-bridge"}
@@ -232,7 +235,7 @@ def parse_project(text: str, registry: ComponentRegistry) -> dict:
 
     @param text CircuitProject schemas 1.0.0 through 1.4.0 and optional desktop sheet metadata.
     @param registry Allowed built-in and explicitly installed plugin kinds.
-    @return Sanitized circuit dictionary with sheet placement, images and logical port assignments.
+    @return Sanitized circuit dictionary with sheet placement, annotations and logical port assignments.
     """
     root = _object(_json(text, 2_000_000), "circuit")
     version = root.get("schemaVersion")
@@ -248,6 +251,8 @@ def parse_project(text: str, registry: ComponentRegistry) -> dict:
     sheet_ids = {sheet["id"] for sheet in project_sheets(result)}
     if "images" in root:
         result["images"] = _parse_images(root["images"], sheet_ids)
+    if "drawings" in root:
+        result["drawings"] = normalize_schematic_drawings(root["drawings"], sheet_ids=sheet_ids)
     endpoints = set()
     no_connect = set()
     ids = set()
@@ -376,7 +381,7 @@ def new_workspace(registry: ComponentRegistry, board_kind: str | None = None) ->
 
 
 def _parse_document_source(text: str, registry: ComponentRegistry) -> tuple[dict, bool]:
-    root = _object(_json(text, 3_100_000), "workspace")
+    root = _object(_json(text, _WORKSPACE_TEXT_LIMIT), "workspace")
     if "schemaVersion" in root and "components" in root:
         workspace = new_workspace(registry)
         workspace["circuit"] = parse_project(text, registry)
@@ -426,27 +431,37 @@ def parse_document(text: str, registry: ComponentRegistry) -> dict:
     return _parse_document_source(text, registry)[0]
 
 
-def serialize_document(workspace: dict, registry: ComponentRegistry) -> str:
-    """@brief Serialize validated portable fields only; tokens and runtime artifacts never persist."""
+def serialize_document(workspace: dict, registry: ComponentRegistry, *, compact: bool = False) -> str:
+    """@brief Serialize validated portable fields without private runtime credentials or artifacts.
+    @param compact Use compact JSON within a native binary workspace.
+    """
     try:
         clean = parse_document(json.dumps(workspace, ensure_ascii=True, allow_nan=False), registry)
+        if compact:
+            text = json.dumps(clean, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
+            if len(text) > _WORKSPACE_TEXT_LIMIT:
+                raise ValueError("Workspace document exceeds the supported size limit.")
+            return text
         return json.dumps(clean, ensure_ascii=True, indent=2, allow_nan=False) + "\n"
     except (TypeError, RecursionError) as error:
         raise ValueError(f"Invalid portable document: {error}") from error
 
 
 def save_document(path: str | Path, workspace: dict, registry: ComponentRegistry, *,
-                  expected_revision: str | None = None, prepare_assets: Callable[[], None] | None = None) -> str:
+                  expected_revision: str | None = None, prepare_assets: Callable[[], None] | None = None,
+                  image_assets: Callable[[], dict[str, bytes]] | None = None) -> str:
     """@brief Validate and atomically save a portable workspace.
     @param path Workspace destination.
     @param workspace Workspace data to validate and save.
     @param registry Component registry used to validate the workspace.
     @param expected_revision Require this on-disk digest before replacing an opened file.
     @param prepare_assets Optional publication of referenced assets after validating the destination.
+    @param image_assets Optional provider for the exact PNGs referenced by a native SML workspace.
     @return Digest of the saved workspace bytes.
     """
-    data = serialize_document(workspace, registry).encode("utf-8")
     target = Path(path).expanduser().absolute()
+    sml = target.suffix.casefold() == SML_EXTENSION
+    data = serialize_document(workspace, registry, compact=sml).encode("utf-8")
     if expected_revision is None:
         target.parent.mkdir(parents=True, exist_ok=True)
 
@@ -461,15 +476,21 @@ def save_document(path: str | Path, workspace: dict, registry: ComponentRegistry
             check()
         if prepare_assets is not None:
             prepare_assets()
+        if sml:
+            assets = image_assets() if image_assets is not None else {}
+            _check_image_assets(workspace, assets)
+            data = encode_sml(data, assets)
         write_atomic_bytes(target, data, before_replace=check)
     return sha256(data).hexdigest()
 
 
 def _read_document_bytes(path: str | Path) -> bytes:
-    with Path(path).open("rb") as stream:
-        raw = stream.read(12_400_005)
-    if len(raw) > 12_400_004:
-        raise ValueError("Document exceeds maximum UTF-8 size")
+    path = Path(path)
+    limit = MAX_SML_FILE_BYTES if path.suffix.casefold() == SML_EXTENSION else MAX_SML_WORKSPACE_BYTES
+    with path.open("rb") as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError("Workspace file exceeds the supported size limit.")
     return raw
 
 
@@ -490,22 +511,35 @@ class WorkspaceSnapshot(NamedTuple):
     document: dict
     revision: str
     native: bool
+    assets: dict[str, bytes] | None = None
+
+
+def _check_image_assets(workspace: dict, assets: dict[str, bytes]) -> None:
+    references = {image["asset"] for image in workspace.get("circuit", workspace).get("images", ())}
+    if references != assets.keys():
+        raise ValueError("The SML file's embedded images do not match its schematic.")
 
 
 def load_document_snapshot(path: str | Path, registry: ComponentRegistry) -> WorkspaceSnapshot:
     """@brief Load a workspace and its exact on-disk revision together.
     @param path Workspace source.
     @param registry Component registry used to validate the workspace.
-    @return Validated workspace, digest and whether the input had the native workspace envelope.
+    @return Validated workspace, revision digest, envelope type, and SML image bytes if present.
     """
+    path = Path(path)
     raw = _read_document_bytes(path)
+    workspace, assets = decode_sml(raw) if path.suffix.casefold() == SML_EXTENSION else (raw, None)
     try:
-        document, native = _parse_document_source(raw.decode("utf-8-sig"), registry)
-        return WorkspaceSnapshot(document, sha256(raw).hexdigest(), native)
+        document, native = _parse_document_source(workspace.decode("utf-8-sig"), registry)
     except UnicodeError as error:
         raise ValueError("Document must use valid UTF-8") from error
+    if assets is not None:
+        if not native:
+            raise ValueError("An SML file must contain a complete SimuLab workspace.")
+        _check_image_assets(document, assets)
+    return WorkspaceSnapshot(document, sha256(raw).hexdigest(), native, assets)
 
 
 def load_document(path: str | Path, registry: ComponentRegistry) -> dict:
-    """@brief Read a bounded UTF-8 document from a host-selected local path."""
+    """@brief Read a validated workspace, including explicitly imported legacy JSON."""
     return load_document_snapshot(path, registry).document

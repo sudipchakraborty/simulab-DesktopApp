@@ -1,11 +1,13 @@
 """@brief Shared physical grid and length controls for native editors."""
 
-from math import ceil, floor, log2
+from dataclasses import replace
 
-from PySide6.QtCore import QObject, QSignalBlocker, Signal
-from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QWidget
+from PySide6.QtCore import QObject, QSignalBlocker, Qt, Signal
+from PySide6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QLineEdit, QWidget
 
+from ..core.units import SYMBOL_UNITS_PER_MM
 from .editor_preferences import editor_preferences
+from .schematic_grid import GRID_SPACINGS, GRID_STYLES, SchematicGridSettings
 
 
 MIL_IN_MM = 0.0254
@@ -26,53 +28,31 @@ def format_length_mm(value: float, unit: str, *, decimals: int = 6) -> str:
     return "0" if number == "-0" else number
 
 
-def visible_grid_step(spacing: float, scale: float, minimum_pixels: float = 12) -> float:
-    """@brief Thin a physical grid at low zoom while retaining its snap alignment.
-    @param spacing Actual snap spacing in scene units.
-    @param scale Visible pixels per scene unit.
-    @param minimum_pixels Target minimum distance between rendered lines or dots.
-    @return An integer multiple of the snap spacing.
-    """
-    ratio = minimum_pixels / (spacing * scale)
-    return spacing * 2 ** max(0, ceil(log2(ratio)))
-
-
-def snap_grid_coordinate(value: float, spacing: float, limit: float) -> float:
-    """@brief Keep a coordinate within the document bounds and on the selected grid.
-    @param value Candidate coordinate in scene units.
-    @param spacing Snap spacing in the same units, or zero for free placement.
-    @param limit Maximum absolute coordinate.
-    @return Bounded placement coordinate.
-    """
-    if not spacing:
-        return min(limit, max(-limit, value))
-    max_index = floor(limit / spacing)
-    index = min(max_index, max(-max_index, round(value / spacing)))
-    return index * spacing
-
-
 class EditorGridSettings(QObject):
-    """@brief Share a grid preference between an editor and its drawing tools.
+    """@brief Select either the application schematic grid or an independent physical grid.
     @param parent Optional Qt owner.
     @param spacing_mm Initial physical spacing, or None for the host's automatic grid.
     @param preferences Optional source of authoring defaults for the owning app.
+    @param schematic Use the shared schematic grid for resolution, style and updates.
     """
 
     unit_changed = Signal(str)
     spacing_changed = Signal(object)
 
-    def __init__(self, parent=None, *, spacing_mm: float | None = None, preferences=None):
+    def __init__(self, parent=None, *, spacing_mm: float | None = None, preferences=None, schematic=False):
         super().__init__(parent)
         self.preferences = preferences if preferences is not None else editor_preferences()
+        self._schematic = schematic
         self._unit = self.preferences.unit
         self.preferences.unit_changed.connect(self.set_unit)
         self._spacing_mm = spacing_mm
-        physical = set(GRID_PRESETS_MM)
-        if spacing_mm is not None:
-            physical.add(spacing_mm)
-        self.presets_mm = tuple(sorted(physical, reverse=True))
-        if spacing_mm is None:
-            self.presets_mm = (None, *self.presets_mm)
+        if schematic:
+            self.presets_mm = tuple(spacing / SYMBOL_UNITS_PER_MM for spacing in reversed(GRID_SPACINGS))
+            self.preferences.schematic_grid_changed.connect(self._refresh_schematic_grid)
+        elif spacing_mm is None:
+            self.presets_mm = (None, *GRID_PRESETS_MM)
+        else:
+            self.presets_mm = tuple(sorted({spacing_mm, *GRID_PRESETS_MM}, reverse=True))
 
     @property
     def unit(self) -> str:
@@ -82,7 +62,15 @@ class EditorGridSettings(QObject):
     @property
     def spacing_mm(self) -> float | None:
         """@brief Return the physical resolution, or None for automatic spacing."""
+        grid = self.schematic_grid
+        if grid is not None:
+            return grid.spacing / SYMBOL_UNITS_PER_MM
         return self._spacing_mm
+
+    @property
+    def schematic_grid(self) -> SchematicGridSettings | None:
+        """@brief Return the active schematic profile for editors using the shared grid."""
+        return self.preferences.schematic_grid if self._schematic else None
 
     def set_unit(self, unit: str) -> None:
         """@brief Change display units without changing physical spacing.
@@ -96,15 +84,32 @@ class EditorGridSettings(QObject):
         """@brief Select an available physical resolution in millimetres.
         @param spacing_mm Spacing in millimetres, or None for an automatic grid.
         """
-        if spacing_mm in self.presets_mm and spacing_mm != self._spacing_mm:
+        if spacing_mm not in self.presets_mm or spacing_mm == self.spacing_mm:
+            return
+        grid = self.schematic_grid
+        if grid is not None:
+            spacing = round(spacing_mm * SYMBOL_UNITS_PER_MM)
+            self.preferences.set_schematic_grid(replace(grid, spacing=spacing))
+        else:
             self._spacing_mm = spacing_mm
             self.spacing_changed.emit(spacing_mm)
 
+    def set_grid_style(self, style: str) -> None:
+        """@brief Set the appearance of the shared schematic grid.
+        @param style Dots or lines, by stable ID.
+        """
+        grid = self.schematic_grid
+        if grid is not None and style in GRID_STYLES:
+            self.preferences.set_schematic_grid(replace(grid, style=style))
+
+    def _refresh_schematic_grid(self, grid):
+        self.spacing_changed.emit(grid.spacing / SYMBOL_UNITS_PER_MM)
+
 
 class EditorGridControls(QWidget):
-    """@brief Compact toolbar selector for grid resolution and displayed units.
+    """@brief Compact toolbar selector for grid style, resolution and displayed units.
     @param settings Grid preference shared with the host view.
-    @param prefix Object name prefix for the two selectors.
+    @param prefix Object name prefix for the toolbar selectors.
     @param parent Optional owning widget.
     """
 
@@ -125,6 +130,18 @@ class EditorGridControls(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(caption)
+        if settings.schematic_grid is not None:
+            style = QComboBox()
+            self._style = style
+            style.setObjectName(f"{prefix}GridStyle")
+            style.setAccessibleName("Grid style")
+            style.setToolTip("Grid style shared by schematic editors")
+            for key, label in GRID_STYLES.items():
+                style.addItem(label, key)
+            self._display_style(settings.schematic_grid)
+            style.currentIndexChanged.connect(self._select_style)
+            settings.preferences.schematic_grid_changed.connect(self._display_style)
+            layout.addWidget(style)
         layout.addWidget(self.resolution)
         layout.addWidget(self.units)
         self._display_unit(settings.unit)
@@ -137,18 +154,45 @@ class EditorGridControls(QWidget):
         if index >= 0:
             self.settings.set_spacing_mm(self.resolution.itemData(index))
 
+    def _select_style(self, index: int) -> None:
+        if index >= 0:
+            self.settings.set_grid_style(self._style.itemData(index))
+
+    def _display_style(self, settings: SchematicGridSettings) -> None:
+        with QSignalBlocker(self._style):
+            self._style.setCurrentIndex(self._style.findData(settings.style))
+
     def _display_unit(self, unit: str) -> None:
         with QSignalBlocker(self.units), QSignalBlocker(self.resolution):
             self.units.setCurrentText(unit)
             self.resolution.clear()
+            decimals = 4 if self.settings.schematic_grid is not None and unit == "mm" else 3
             for spacing in self.settings.presets_mm:
-                label = "Auto" if spacing is None else format_length_mm(spacing, unit, decimals=3)
+                label = "Auto" if spacing is None else format_length_mm(spacing, unit, decimals=decimals)
                 self.resolution.addItem(label, spacing)
             self._display_spacing(self.settings.spacing_mm)
 
     def _display_spacing(self, spacing: float | None) -> None:
         with QSignalBlocker(self.resolution):
             self.resolution.setCurrentIndex(self.settings.presets_mm.index(spacing))
+
+
+class _ClickReplaceLineEdit(QLineEdit):
+    def __init__(self, spin_box):
+        super().__init__(spin_box)
+        self._spin_box = spin_box
+        self._press = None
+
+    def mousePressEvent(self, event):
+        self._press = event.position() if event.button() == Qt.MouseButton.LeftButton else None
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        press, self._press = self._press, None
+        super().mouseReleaseEvent(event)
+        if (press is not None and event.button() == Qt.MouseButton.LeftButton
+                and (event.position() - press).manhattanLength() < QApplication.startDragDistance()):
+            self._spin_box.selectAll()
 
 
 class LengthSpinBox(QDoubleSpinBox):
@@ -158,12 +202,16 @@ class LengthSpinBox(QDoubleSpinBox):
     @param parent Optional owning widget.
     @param decimals Precision of the displayed value.
     @param step_mm Arrow and wheel increment in millimetres.
+    @param replace_on_click Select the numeric value on a single click, retaining the unit suffix.
     """
 
     value_mm_changed = Signal(float)
 
-    def __init__(self, minimum_mm: float, maximum_mm: float, parent=None, *, decimals=6, step_mm=0.1):
+    def __init__(self, minimum_mm: float, maximum_mm: float, parent=None, *, decimals=6, step_mm=0.1,
+                 replace_on_click=False):
         super().__init__(parent)
+        if replace_on_click:
+            self.setLineEdit(_ClickReplaceLineEdit(self))
         self._unit = "mm"
         self._mm = 0.0
         self._step_mm = step_mm

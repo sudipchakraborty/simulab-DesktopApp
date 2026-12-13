@@ -1,6 +1,7 @@
 """Exercise compact signal symbols and their actual schematic attachments."""
 
 import json
+import math
 
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QImage, QPainter
@@ -10,21 +11,16 @@ import pytest
 from simulab_desktop.core.documents import new_workspace, parse_project
 from simulab_desktop.core.editing import connect
 from simulab_desktop.core.netlist import build_nets
+from simulab_desktop.core.ports import PORT_DEFAULT_NETS, SUPPLY_PORT_KINDS
 from simulab_desktop.core.registry import create_registry
 from simulab_desktop.ui.canvas import CircuitScene, CircuitView
 from simulab_desktop.ui.port_symbols import paint_port
 
 
-def test_ground_draws_a_half_length_stem_from_its_existing_terminal(qtbot):
-    registry = create_registry()
-    ground = registry.create("power-ground", 100, 120)
-    scene = CircuitScene(registry)
-    scene.set_project({**scene.project, "components": [ground]})
-    pin, = scene.parts[ground["id"]].pins.values()
-    assert pin.pos() == QPointF(42, 0)
-    assert scene.attachment_at(QPointF(142, 120)) == pin.endpoint
-
-    image = QImage(352, 112, QImage.Format.Format_ARGB32)
+@pytest.mark.parametrize(("kind", "stem"), [("power-ground", 6), ("power-earth", 12), ("power-analog-ground", 12)])
+def test_ground_stem_is_half_its_previous_length(qtbot, kind, stem):
+    ground = create_registry().create(kind)
+    image = QImage(352, 176, QImage.Format.Format_ARGB32)
     image.fill(Qt.GlobalColor.transparent)
     painter = QPainter(image)
     try:
@@ -37,12 +33,42 @@ def test_ground_draws_a_half_length_stem_from_its_existing_terminal(qtbot):
     def ink_at(x, y):
         return image.pixelColor((x + 2) * 4, (y + 2) * 4).alpha() > 0
 
-    assert all(ink_at(42, y) for y in range(13))
-    assert not any(ink_at(38, y) for y in range(12))
-    assert not ink_at(42, 13)
-    for y, half_width in ((12, 14), (17, 9), (22, 4)):
-        assert ink_at(42 - half_width + 1, y) and ink_at(42 + half_width - 1, y)
-        assert not ink_at(42 + half_width + 2, y)
+    assert all(ink_at(42, y) for y in range(stem + 1))
+    assert not ink_at(38, 0)
+    if kind != "power-earth":
+        assert all(not ink_at(38, y) for y in range(1, stem))
+    assert ink_at(30, stem) and ink_at(54, stem)
+    if kind == "power-ground":
+        assert not ink_at(42, stem + 1)
+        for y, half_width in ((stem, 14), (stem + 5, 9), (stem + 10, 4)):
+            assert ink_at(42 - half_width + 1, y) and ink_at(42 + half_width - 1, y)
+            assert not ink_at(42 + half_width + 2, y)
+
+
+@pytest.mark.parametrize(("rotation", "vertical_flip"), [(0, False), (90, False), (37, True)])
+def test_reopened_power_wires_keep_their_terminal_anchors(qapp, rotation, vertical_flip):
+    registry = create_registry()
+    scene = CircuitScene(registry)
+    for kind in PORT_DEFAULT_NETS:
+        port = registry.create(kind, 100, 120)
+        port["rotation"] = rotation
+        port["properties"].update(flipHorizontal=True, flipVertical=vertical_flip)
+        resistor = registry.create("resistor", 400, 300)
+        project = new_workspace(registry)["circuit"]
+        project["components"] = [port, resistor]
+        terminal = {"componentId": port["id"], "pinId": "P"}
+        project = connect(project, terminal, {"componentId": resistor["id"], "pinId": "1"}, registry)
+        scene.set_project(parse_project(json.dumps(project), registry))
+
+        # The original 84 × 62 symbol frame defines the rotation and flip pivot.
+        stem_offset = 31 if kind in SUPPLY_PORT_KINDS else -31
+        offset = -stem_offset if vertical_flip else stem_offset
+        radians = math.radians(rotation)
+        x, y = 142 - offset * math.sin(radians), 151 + offset * math.cos(radians)
+        pin = scene.pin_position(terminal)
+        assert (pin.x(), pin.y()) == pytest.approx((x, y)), kind
+        assert scene.attachment_at(QPointF(x, y)) == terminal, kind
+        assert scene.wires[project["wires"][0]["id"]]._route[0] == pytest.approx((x, y)), kind
 
 
 @pytest.mark.parametrize(("kind", "rotation", "drag"), [

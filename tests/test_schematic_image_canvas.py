@@ -1,10 +1,11 @@
-"""Exercise image placement, the clipboard, and project-folder persistence."""
+"""Exercise image placement, the clipboard, and portable workspace persistence."""
 
 import pytest
 from PySide6.QtCore import QMimeData, QObject, QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QApplication, QFileDialog, QToolButton
 
+from simulab_desktop.core.documents import load_document_snapshot
 from simulab_desktop.core.registry import create_registry
 from simulab_desktop.ui.main_window import MainWindow
 from simulab_desktop.ui.schematic_images import SchematicImageLibrary
@@ -47,7 +48,7 @@ def test_image_tool_places_copies_moves_and_reopens_a_local_image(qtbot, tmp_pat
     window.show()
     window.code_window.hide()
     qtbot.waitExposed(window)
-    window.quick_parts_action.trigger()
+    assert window.quick_parts_action.isChecked()
     tool = window.quick_parts.findChild(QToolButton, "quick-part-schematic-image")
     assert tool is not None and not tool.icon().isNull()
     qtbot.mouseClick(tool, Qt.MouseButton.LeftButton)
@@ -76,16 +77,22 @@ def test_image_tool_places_copies_moves_and_reopens_a_local_image(qtbot, tmp_pat
     assert window.project["images"][1]["position"] != duplicate["position"]
     saved_images = window.project["images"]
 
-    path = tmp_path / "project" / "schematic.simulab.json"
+    path = tmp_path / "project" / "schematic.sml"
     assert window.save_to(path)
-    assert (path.parent / original["asset"]).is_file()
-    assert len(list((path.parent / "images").glob("*.png"))) == 1
+    assert not (path.parent / "images").exists()
+    snapshot = load_document_snapshot(path, window.registry)
+    assert set(snapshot.assets) == {original["asset"]}
     copied_path = tmp_path / "copy" / path.name
-    assert window.save_to(copied_path)
-    assert (copied_path.parent / original["asset"]).is_file()
-    assert window.open_path(copied_path, confirm=False)
-    assert window.project["images"] == saved_images
-    assert len(scene.images) == 2
+    copied_path.parent.mkdir()
+    copied_path.write_bytes(path.read_bytes())
+    reopened = MainWindow(create_registry(), data_dir=tmp_path / "clean-profile", restore=False)
+    qtbot.addWidget(reopened, before_close_func=lambda widget: setattr(widget, "dirty", False))
+    assert reopened.open_path(copied_path, confirm=False)
+    assert reopened.project["images"] == saved_images
+    assert len(reopened.scene.images) == 2
+    for item in reopened.scene.images.values():
+        assert item.pixmap().size() == photo.size()
+        assert item.pixmap().toImage().pixelColor(20, 20) == QColor("steelblue")
 
     window.new_project()
     clipboard.setImage(photo)

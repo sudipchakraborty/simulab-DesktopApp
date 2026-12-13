@@ -29,13 +29,12 @@ _FLAG_TOP_Y = 2
 _FLAG_MIDDLE_Y = 8
 _FLAG_BOTTOM_Y = 14
 _GROUND_ICON_SCALES = {"power-ground": 0.43, "power-earth": 0.34, "power-analog-ground": 0.40}
-_STANDARD_GROUND_STEM = 24
+_GROUND_STEMS = {"power-ground": 6, "power-earth": 12, "power-analog-ground": 12}
+_GROUND_MARK_HEIGHTS = {"power-ground": 10, "power-earth": 27, "power-analog-ground": 15}
+_GROUND_BODY_HEIGHT = 38
+_SUPPLY_STEM = 18
+# The original height defines the connection point and rotation origin of saved power symbols.
 POWER_PORT_HEIGHT = 62
-
-
-def _ground_stem_length(kind: str) -> int:
-    return _STANDARD_GROUND_STEM // 2 if kind == "power-ground" else _STANDARD_GROUND_STEM
-
 
 def port_layout(kind: str) -> tuple[int, int, float, float]:
     """@brief Give a port's body dimensions and its physical connection point.
@@ -44,7 +43,7 @@ def port_layout(kind: str) -> tuple[int, int, float, float]:
     """
     if kind in PORT_DEFAULT_NETS:
         if kind in GROUND_PORT_KINDS:
-            height = POWER_PORT_HEIGHT - _STANDARD_GROUND_STEM + _ground_stem_length(kind)
+            height = _GROUND_STEMS[kind] + max(_GROUND_BODY_HEIGHT, _GROUND_MARK_HEIGHTS[kind] + 15)
             return 84, height, 42, 0
         return 84, POWER_PORT_HEIGHT, 42, POWER_PORT_HEIGHT
     if kind in NET_FLAG_KINDS:
@@ -124,7 +123,7 @@ def _named_marker_glyph(painter, kind, *, schematic=False, flag_extension=0) -> 
 
 
 def _ground(painter, kind, center, top, scale=1) -> None:
-    bar_top = top + _ground_stem_length(kind) * scale
+    bar_top = top + _GROUND_STEMS[kind] * scale
     _line(painter, (center, top), (center, bar_top))
     if kind == "power-analog-ground":
         _line(painter, (center - 13 * scale, bar_top), (center + 13 * scale, bar_top),
@@ -134,11 +133,13 @@ def _ground(painter, kind, center, top, scale=1) -> None:
         y = bar_top + row * 5 * scale
         _line(painter, (center - half_width * scale, y), (center + half_width * scale, y))
     if kind == "power-earth":
-        painter.drawEllipse(QPointF(center, bar_top + 5 * scale), 18 * scale, 18 * scale)
+        # Keep a visible gap between the terminal and the top of the ground mark.
+        painter.drawEllipse(QPointF(center, bar_top + (_GROUND_MARK_HEIGHTS[kind] - 18) * scale),
+                            18 * scale, 18 * scale)
 
 
 def _supply_bar(center, pin, scale=1) -> QLineF:
-    top = pin - 36 * scale
+    top = pin - _SUPPLY_STEM * scale
     half_width = 14 * scale
     return QLineF(center - half_width, top, center + half_width, top)
 
@@ -159,23 +160,33 @@ def _paint_supply(painter, bar, pin) -> None:
     painter.drawLine(QLineF(bar.center(), pin))
 
 
-def port_icon(kind: str, color) -> QIcon:
-    """@brief Render a small native tool-button icon using the host's current foreground."""
+def port_icon(kind: str, color, *, flip_horizontal: bool = False) -> QIcon:
+    """@brief Render a native tool-button icon in the requested orientation.
+    @param kind Registered port kind.
+    @param color Host toolbar foreground color.
+    @param flip_horizontal Mirror the glyph and its terminal across the icon.
+    @return Tool button icon for the port.
+    """
     image = QPixmap(28, 18)
     image.fill(Qt.GlobalColor.transparent)
     painter = QPainter(image)
     try:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(QPen(color, 1.3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        if flip_horizontal:
+            painter.translate(image.width(), 0)
+            painter.scale(-1, 1)
         if kind in LABELED_PORT_KINDS:
             painter.translate(1, 1)
             _named_marker_glyph(painter, kind)
         elif kind in GROUND_PORT_KINDS:
             scale = _GROUND_ICON_SCALES[kind]
-            top = 1 + (_STANDARD_GROUND_STEM - _ground_stem_length(kind)) * scale / 2
+            top = (image.height() - (_GROUND_STEMS[kind] + _GROUND_MARK_HEIGHTS[kind]) * scale) / 2
             _ground(painter, kind, 14, top, scale=scale)
         else:
-            _paint_supply(painter, _supply_bar(14, 16, scale=0.39), QPointF(14, 16))
+            scale = 0.39
+            pin = QPointF(14, (image.height() + _SUPPLY_STEM * scale) / 2)
+            _paint_supply(painter, _supply_bar(pin.x(), pin.y(), scale=scale), pin)
     finally:
         painter.end()
     return QIcon(image)
@@ -223,7 +234,7 @@ def paint_port(painter: QPainter, component: dict, *, selected: bool = False, sh
                 text_rect = QRectF(0, 25, width, height - 25)
         elif kind in GROUND_PORT_KINDS:
             _ground(painter, kind, width / 2, pin_y)
-            label_y = 49 if kind == "power-earth" else _ground_stem_length(kind) + 16
+            label_y = _GROUND_STEMS[kind] + max(16, _GROUND_MARK_HEIGHTS[kind] + 2)
             text_rect = QRectF(2, label_y, width - 4, height - label_y)
         else:
             bar = _supply_bar(pin_x, pin_y)

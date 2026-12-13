@@ -22,6 +22,8 @@ DPDT_PINS = tuple(f"{pin}{pole}" for pole in (1, 2) for pin in CONTACTS)
 CHANGEOVER_SWITCHES = frozenset({"switch-spdt", "switch-dpdt"})
 MOMENTARY_SWITCH = "switch-push-to-on"
 MAGNETIC_SWITCH = "magnetic-proximity-switch"
+N16R8_KIND = "yd-esp32-s3-n16r8"
+GROUPED_N16R8_KIND = "yd-esp32-s3-n16r8-grouped"
 SWITCH_VARIANTS = CHANGEOVER_SWITCHES | {"switch-spst", MOMENTARY_SWITCH, "switch-toggle", MAGNETIC_SWITCH}
 DPDT_COIL_RESISTANCE_MAX = 50_000
 DC_SUPPLY_BOUNDS = (.1, 24)
@@ -31,10 +33,18 @@ _PORTABLE_ALIASES = {
     "resistor-rectangle": "resistor", "resistor-zigzag": "resistor",
     "switch-spst": "switch", MOMENTARY_SWITCH: "switch", "switch-toggle": "switch", MAGNETIC_SWITCH: "switch",
     "relay-spdt": "electromagnetic-switch", "relay-spst-12v": "electromagnetic-switch",
-    "yd-esp32-s3-n16r8": "yd-esp32-s3",
+    N16R8_KIND: "yd-esp32-s3", GROUPED_N16R8_KIND: "yd-esp32-s3",
 }
 _NATIVE_ONLY = CHANGEOVER_SWITCHES | {"relay-dpdt", "dc-supply"} | BENCH_KINDS
 NATIVE_VARIANT_KINDS = frozenset(_PORTABLE_ALIASES) | _NATIVE_ONLY
+
+
+def catalog_category(category: str) -> str:
+    """@brief Resolve legacy optoelectronics names to a common catalog heading.
+    @param category Category from a registered component definition.
+    @return Displayed category shared by the canvas and authoring selectors.
+    """
+    return OPTOELECTRONICS if category.casefold() in ("leds", OPTOELECTRONICS.casefold()) else category
 
 
 def variant_definitions(get_definition: Callable[[str], dict]) -> dict[str, dict]:
@@ -43,8 +53,10 @@ def variant_definitions(get_definition: Callable[[str], dict]) -> dict[str, dict
     @return Definitions keyed by stable native kind.
     """
     from ..components.yd_esp32_s3 import yd_esp32_s3_n16r8_definition
+    from ..components.yd_esp32_s3_grouped import grouped_n16r8_definition
 
-    definitions = {"yd-esp32-s3-n16r8": yd_esp32_s3_n16r8_definition(get_definition("yd-esp32-s3"))}
+    n16r8 = yd_esp32_s3_n16r8_definition(get_definition("yd-esp32-s3"))
+    definitions = {N16R8_KIND: n16r8, GROUPED_N16R8_KIND: grouped_n16r8_definition(n16r8)}
 
     def variant(kind, model, name, description, defaults=None, pins=None):
         definition = get_definition(model)

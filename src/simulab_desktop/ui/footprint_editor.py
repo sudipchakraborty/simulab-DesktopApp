@@ -75,11 +75,12 @@ def _measure(name, minimum, maximum, suffix=None):
 
 class FootprintEditorPanel(QWidget):
     """@brief Edit physical pads and optional body geometry for a catalog component.
-    @param components Mapping of component kind to name, category, and physical pin definitions.
+    @param components Component catalog with physical pin definitions and optional footprintEligible flags.
     @param directory Default local directory for native footprint and KiCad file dialogs.
     @param initial_kind Optional kind to select when opening a fresh editor.
     @param compact Stack the top view and scrollable pad controls in a narrow pane.
-    @param managed Lock component selection and let a host own the source commands.
+    @param managed Let the host own source commands and disable a selector left inside the panel.
+    @param component_requested Optional host callback for component changes. When supplied, the host lays out the selector.
     @param appearance_requested Optional host callback for the preview appearance controls.
     @param edit_in_kicad_requested Optional host callback for editing the draft in KiCad.
     @param close_requested Optional owning window callback for a Close button.
@@ -89,10 +90,12 @@ class FootprintEditorPanel(QWidget):
     draft_changed = Signal()
 
     def __init__(self, components, *, directory, initial_kind=None, compact=False, managed=False,
-                 appearance_requested=None, edit_in_kicad_requested=None, close_requested=None, parent=None):
+                 component_requested=None, appearance_requested=None, edit_in_kicad_requested=None,
+                 close_requested=None, parent=None):
         super().__init__(parent)
         self.setObjectName("footprintEditorPanel")
         self._components = dict(components)
+        self._component_requested = component_requested
         self._pads: list[Pad] = []
         self._path: Path | None = None
         self._updating = False
@@ -103,7 +106,7 @@ class FootprintEditorPanel(QWidget):
         self.grid_settings = EditorGridSettings(self, spacing_mm=0.5)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setContentsMargins(14, 0 if component_requested is not None else 12, 14, 12)
         layout.addLayout(self._build_identity(compact, managed))
 
         preview = self._build_preview(compact, appearance_requested, edit_in_kicad_requested)
@@ -143,10 +146,13 @@ class FootprintEditorPanel(QWidget):
             layout.addLayout(commands)
             commands = QHBoxLayout()
         commands.addStretch(1)
-        commands.addWidget(_button("Save", "saveFootprint", self._save, None if compact else "save"))
-        commands.addWidget(_button("Save As…", "saveFootprintAs", lambda: self._save(save_as=True),
-                                   None if compact else "save"))
-        commands.addWidget(_button("Export KiCad…", "exportFootprint", self._export, None if compact else "export"))
+        self._write_buttons = (
+            _button("Save", "saveFootprint", self._save, None if compact else "save"),
+            _button("Save As…", "saveFootprintAs", lambda: self._save(save_as=True), None if compact else "save"),
+            _button("Export KiCad…", "exportFootprint", self._export, None if compact else "export"),
+        )
+        for button in self._write_buttons:
+            commands.addWidget(button)
         if close_requested is not None:
             commands.addWidget(_button("Close", "closeFootprint", close_requested, None if compact else "close"))
         layout.addLayout(commands)
@@ -176,6 +182,24 @@ class FootprintEditorPanel(QWidget):
         self.component.setCurrentIndex(self.component.findData(kind))
         return self._kind == kind
 
+    def is_footprint_eligible(self, kind: str) -> bool:
+        """@brief Determine whether a catalog entry can own physical PCB geometry.
+        @param kind Registered component identifier.
+        @return True for a PCB-capable entry, including legacy catalogs without an eligibility flag.
+        """
+        component = self._components.get(kind)
+        return component is not None and component.get("footprintEligible", True) is not False
+
+    def physical_pins(self, kind: str) -> tuple[dict, ...]:
+        """@brief Read the pin catalog used for physical pad mapping.
+        @param kind Registered component identifier.
+        @return Pin records for an eligible component with simulation-only virtual pins excluded.
+        """
+        if not self.is_footprint_eligible(kind):
+            return ()
+        return tuple(pin for pin in self._components[kind].get("pins", ())
+                     if not str(pin.get("electricalType", "")).startswith("virtual-"))
+
     def show_document(self, document: Footprint, path: Path | None = None, *, notice: str = "") -> None:
         """@brief Display a source resolved by the host after it checks the current draft.
         @param document Footprint and logical pin mapping to show.
@@ -197,7 +221,7 @@ class FootprintEditorPanel(QWidget):
         form = QGridLayout()
         form.setColumnStretch(1, 3)
         form.setColumnStretch(3, 2)
-        self.component = GroupedLibraryComboBox()
+        self.component = GroupedLibraryComboBox(self)
         self.component.setObjectName("footprintComponent")
         self.component.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.component.setMinimumContentsLength(5)
@@ -211,8 +235,10 @@ class FootprintEditorPanel(QWidget):
         self.description.setObjectName("footprintDescription")
         self.description.setPlaceholderText("Optional")
         self.description.setMaxLength(500)
-        for row, column, label, control, span in (
+        fields = () if self._component_requested is not None else (
             (0, 0, "Part" if compact else "Component", self.component, 3 if managed else 2),
+        )
+        for row, column, label, control, span in (*fields,
             (1, 0, "Name" if compact else "Footprint name", self.name, 1),
             (1, 2, "Description", self.description, 1),
         ):
@@ -220,10 +246,10 @@ class FootprintEditorPanel(QWidget):
             caption.setBuddy(control)
             form.addWidget(caption, row, column)
             form.addWidget(control, row, column + 1, 1, span)
-        if managed:
+        if managed and self._component_requested is None:
             self.component.setEnabled(False)
             self.component.setToolTip("Choose a component in the left editor.")
-        else:
+        elif self._component_requested is None:
             search = _button("Search", "searchFootprintComponents", self.component.showPopup)
             search.setToolTip("Search components by name, category, or ID.")
             form.addWidget(search, 0, 3)
@@ -510,11 +536,12 @@ class FootprintEditorPanel(QWidget):
         self._selected_pad_changed()
 
     def _set_pin_choices(self):
-        pins = self._components.get(self._kind, {}).get("pins", [])
-        self._pin_labels = {
-            pin["id"]: f"{pin['label']} ({pin['id']})" if pin.get("label", pin["id"]) != pin["id"] else pin["id"]
-            for pin in pins
-        }
+        eligible = self.is_footprint_eligible(self._kind)
+        self._pin_labels = {}
+        for pin in self.physical_pins(self._kind):
+            pin_id = pin["id"]
+            label = pin.get("displayLabel") or pin.get("label") or pin_id
+            self._pin_labels[pin_id] = f"{label} ({pin_id})" if label != pin_id else pin_id
         with QSignalBlocker(self.pad_pin):
             self.pad_pin.clear()
             self.pad_pin.addItem("Unassigned", "")
@@ -523,7 +550,9 @@ class FootprintEditorPanel(QWidget):
             for pin_id in self._unavailable_pins():
                 self.pad_pin.addItem(f"{pin_id} (unavailable)", pin_id)
                 self.pad_pin.model().item(self.pad_pin.count() - 1).setEnabled(False)
-        self.add_pad.setEnabled(self._kind in self._components)
+        self.add_pad.setEnabled(eligible)
+        for button in self._write_buttons:
+            button.setEnabled(eligible)
 
     def _unavailable_pins(self):
         return sorted({pad.pin_id for pad in self._pads if pad.pin_id and pad.pin_id not in self._pin_labels})
@@ -533,6 +562,11 @@ class FootprintEditorPanel(QWidget):
             return
         kind = self.component.currentData() or ""
         if kind == self._kind:
+            return
+        if self._component_requested is not None:
+            with QSignalBlocker(self.component):
+                self.component.setCurrentIndex(self.component.findData(self._kind))
+            self._component_requested(kind)
             return
         if any(pad.pin_id for pad in self._pads):
             action = QMessageBox.question(
@@ -664,6 +698,8 @@ class FootprintEditorPanel(QWidget):
             self._append_pad(replace(pad, number=number, pin_id=""))
 
     def _append_pad(self, pad: Pad):
+        if not self.is_footprint_eligible(self._kind):
+            return
         position = self._next_pad_position(pad)
         if position is None:
             self._notify("Move the existing pads closer to the origin before adding a new pad.")
@@ -813,7 +849,9 @@ class FootprintEditorPanel(QWidget):
             document = load_footprint(path)
             if document.component_kind not in self._components:
                 raise ValueError(f"Component '{document.component_kind}' is unavailable in the current catalog.")
-            pins = [pin["id"] for pin in self._components[document.component_kind]["pins"]]
+            if not self.is_footprint_eligible(document.component_kind):
+                raise ValueError(f"Component '{document.component_kind}' has no physical PCB footprint.")
+            pins = [pin["id"] for pin in self.physical_pins(document.component_kind)]
             self._require_valid(document, pins)
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, "Footprint could not be opened", str(error))
@@ -827,6 +865,9 @@ class FootprintEditorPanel(QWidget):
             raise ValueError("\n".join(errors[:8]))
 
     def _write(self, *, export: bool, save_as: bool = False) -> bool:
+        if not self.is_footprint_eligible(self._kind):
+            self._notify("This component has no physical PCB footprint.")
+            return False
         document = self.footprint()
         extension = ".kicad_mod" if export else ".simulab-footprint.json"
         path = self._path

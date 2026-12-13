@@ -91,5 +91,8 @@ def test_active_sheet_limits_graphics_and_preserves_hidden_circuit_edits(qtbot):
     scene.commit_positions()
     assert edits[-1]["components"][0] == project["components"][0]
     assert edits[-1]["components"][1]["position"] == {"x": 424.0, "y": 276.0}
-    assert edits[-1]["wires"] == project["wires"]
+    original_wire, = project["wires"]
+    moved_wire, = edits[-1]["wires"]
+    assert moved_wire["routingPoints"]
+    assert {key: value for key, value in moved_wire.items() if key != "routingPoints"} == original_wire
     assert scene.sheet_id == "sheet-2"

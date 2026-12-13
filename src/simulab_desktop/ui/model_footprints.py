@@ -63,18 +63,20 @@ def _resolve_kicad_reference(source, imported_library, toolchain_loader):
 
 class ModelFootprintEditor(QWidget):
     """@brief Compose native footprint editing and actual KiCad previews for a selected model.
-    @param components Physical component and pin definitions supplied by the host.
+    @param components Shared component catalog with physical pins and optional footprintEligible flags.
     @param directory Default footprint folder and parent of immutable saved copies.
     @param assignments Injected store for PCB default bindings.
     @param source_loader Optional real footprint resolver for another toolchain or host.
     @param toolchain_loader Optional KiCad discovery function for browsing and importing.
+    @param request_selection Optional callback that applies selections through the host's editor guards.
+    @param parent Optional parent widget.
     """
 
     follow_requested = Signal()
     saving_changed = Signal(bool)
 
     def __init__(self, components, *, directory, assignments, source_loader=load_footprint_source,
-                 toolchain_loader=installed_kicad_toolchain, parent=None):
+                 toolchain_loader=installed_kicad_toolchain, request_selection=None, parent=None):
         super().__init__(parent)
         self.directory = Path(directory)
         self.assignments = assignments
@@ -82,6 +84,7 @@ class ModelFootprintEditor(QWidget):
         self.toolchain_loader = toolchain_loader
         self.imported_library = KiCadFootprintLibrary(self.directory / "kicad-libraries")
         self._components = components
+        self._request_selection = request_selection
         self._kind = ""
         self._source = ""
         self._descriptor = None
@@ -96,8 +99,18 @@ class ModelFootprintEditor(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.native = FootprintEditorPanel(components, directory=directory, compact=True, managed=True,
+                                          component_requested=self._choose_component,
                                           appearance_requested=self._edit_preview_colors,
                                           edit_in_kicad_requested=self._edit_in_kicad)
+        chooser = QHBoxLayout()
+        chooser.setContentsMargins(14, 12, 14, 0)
+        label = QLabel("Part")
+        label.setBuddy(self.native.component)
+        self.native.component.setAccessibleName("Footprint component")
+        self.native.component.setToolTip("Choose a component from the shared schematic and PCB catalog.")
+        chooser.addWidget(label)
+        chooser.addWidget(self.native.component, 1)
+        layout.addLayout(chooser)
         self.pages = QStackedWidget()
         self.pages.addWidget(self.native)
         self.kicad_page = QWidget()
@@ -146,6 +159,7 @@ class ModelFootprintEditor(QWidget):
         self.map_button.setToolTip("Save this footprint and pin-to-pad mapping as the component's default for PCB Design.")
         layout.addLayout(footer)
         self.native.draft_changed.connect(self._controls)
+        self.select_kind("")
 
     @staticmethod
     def _button(layout, text, name, callback, *, icon):
@@ -158,9 +172,24 @@ class ModelFootprintEditor(QWidget):
         return button
 
     def set_components(self, components) -> None:
-        """@brief Refresh the physical pin catalog while retaining the visible draft."""
+        """@brief Refresh the catalog while retaining drafts for their current component.
+        @param components Updated shared component catalog and physical footprint capabilities.
+        """
+        was_eligible = self.native.is_footprint_eligible(self._kind)
         self._components = components
         self.native.set_components(components)
+        if was_eligible != self.native.is_footprint_eligible(self._kind):
+            self.select_kind(self._kind)
+        else:
+            self._controls()
+
+    def _choose_component(self, kind):
+        if self._saving or kind not in self._components:
+            return
+        if self._request_selection is not None:
+            self._request_selection(kind)
+        elif self.confirm_leave():
+            self.select_kind(kind)
 
     @property
     def component_kind(self) -> str:
@@ -169,11 +198,11 @@ class ModelFootprintEditor(QWidget):
 
     def _pins(self) -> dict[str, str]:
         return {pin["id"]: pin.get("displayLabel") or pin.get("label") or pin["id"]
-                for pin in self._components.get(self._kind, {}).get("pins", ())}
+                for pin in self.native.physical_pins(self._kind)}
 
     def _suggested_mapping(self):
         mapping = {}
-        for pin in self._components.get(self._kind, {}).get("pins", ()):
+        for pin in self.native.physical_pins(self._kind):
             numbers = pin.get("padNumbers") or (pin.get("padNumber"),)
             if isinstance(numbers, (tuple, list)) and all(isinstance(number, str) and number for number in numbers):
                 mapping[pin["id"]] = tuple(dict.fromkeys(numbers))
@@ -199,8 +228,9 @@ class ModelFootprintEditor(QWidget):
         self._source, self._descriptor, self._mapping = "", None, {}
         self.native.show_document(Footprint("", kind))
         component = self._components.get(kind)
+        eligible = self.native.is_footprint_eligible(kind)
         try:
-            self._colors = self.preview_preferences.get(kind) if component else FootprintPreviewColors()
+            self._colors = self.preview_preferences.get(kind) if eligible else FootprintPreviewColors()
         except (OSError, ValueError):
             self._colors = FootprintPreviewColors()
         self.native.preview.set_colors(self._colors)
@@ -210,6 +240,9 @@ class ModelFootprintEditor(QWidget):
             else:
                 self._show_message("No physical footprint", "This component has no PCB footprint.")
             return
+        if not eligible:
+            self._show_message(component["name"], "This component has no physical PCB footprint.")
+            return
         try:
             saved = self.assignments.get(kind)
             declared = component.get("kicadFootprint")
@@ -218,7 +251,8 @@ class ModelFootprintEditor(QWidget):
             elif isinstance(declared, str) and declared:
                 binding = FootprintBinding(declared, self._suggested_mapping())
             else:
-                profile = catalog_footprint_for(kind, component.get("model", kind), component.get("properties", {}), self._pins())
+                profile = catalog_footprint_for(kind, component.get("model", kind), component.get("properties", {}),
+                                                self._pins(), template_kind=component.get("footprintCatalogKind"))
                 binding = FootprintBinding(profile.board_source, dict(profile.pins)) if profile else None
         except (OSError, ValueError) as error:
             self._show_message(component["name"], str(error))
@@ -237,7 +271,7 @@ class ModelFootprintEditor(QWidget):
         @param mapping Optional pin-to-pad proposal checked against verified footprint pads.
         @return True when the asynchronous preview was requested.
         """
-        if self._kind not in self._components or not self.confirm_leave():
+        if not self.native.is_footprint_eligible(self._kind) or not self.confirm_leave():
             return False
         source = str(source)
         if mapping is None and source == self._source:
@@ -256,12 +290,13 @@ class ModelFootprintEditor(QWidget):
         self._controls()
 
     def _controls(self):
-        physical = self._kind in self._components
+        physical = self.native.is_footprint_eligible(self._kind)
+        self.native.component.setEnabled(not self._saving)
         self.new_button.setEnabled(physical and not self._busy)
         self.open_button.setEnabled(physical and not self._busy)
         self.library_button.setEnabled(physical and not self._busy)
         self.colors_button.setEnabled(physical)
-        self.assigned_button.setEnabled(not self._busy)
+        self.assigned_button.setEnabled(physical and not self._busy)
         raw = self.pages.currentWidget() is self.kicad_page
         map_ready = self._descriptor is not None if raw else bool(self.native.footprint().pads)
         self.edit_button.setVisible(raw and bool(self._descriptor and
@@ -351,7 +386,7 @@ class ModelFootprintEditor(QWidget):
         self.svg.setVisible(self.svg.renderer().isValid())
 
     def _edit_preview_colors(self):
-        if self._kind not in self._components:
+        if not self.native.is_footprint_eligible(self._kind):
             return
         dialog = FootprintColorsDialog(self._colors, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -386,7 +421,7 @@ class ModelFootprintEditor(QWidget):
 
     def new_design(self) -> None:
         """@brief Start an editable footprint for the current component."""
-        if self._kind not in self._components or not self.confirm_leave():
+        if not self.native.is_footprint_eligible(self._kind) or not self.confirm_leave():
             return
         self._source, self._descriptor, self._mapping = "", None, {}
         self.native.show_document(Footprint("", self._kind))
@@ -394,6 +429,8 @@ class ModelFootprintEditor(QWidget):
         self._controls()
 
     def _choose_library(self):
+        if not self.native.is_footprint_eligible(self._kind):
+            return
         dialog = KiCadFootprintBrowser(self.imported_library, self.toolchain_loader,
                                        current_source=self._source, parent=self)
         if dialog.exec() == QDialog.DialogCode.Accepted:
@@ -401,6 +438,8 @@ class ModelFootprintEditor(QWidget):
         dialog.deleteLater()
 
     def _choose_file(self):
+        if not self.native.is_footprint_eligible(self._kind):
+            return
         path, _ = QFileDialog.getOpenFileName(self, "Open Footprint", str(self.directory),
                                             "PCB footprints (*.simulab-footprint.json *.kicad_mod);;All files (*)")
         if not path:
@@ -435,6 +474,8 @@ class ModelFootprintEditor(QWidget):
         return self.directory / "model-footprints" / self._kind / uuid4().hex / filename
 
     def _update_mapping(self):
+        if not self.native.is_footprint_eligible(self._kind):
+            return
         pins = self._pins()
         native = self.pages.currentWidget() is self.native
         document = self.native.footprint() if native else None
@@ -514,7 +555,7 @@ class ModelFootprintEditor(QWidget):
         from ..services.kicad_roundtrip import stage_footprint_edit
         from .kicad_edit_dialog import KiCadEditDialog
 
-        if self._busy or self._kind not in self._components:
+        if self._busy or not self.native.is_footprint_eligible(self._kind):
             return
         source = self._descriptor if self.pages.currentWidget() is self.kicad_page else None
         directory = self.directory / ".kicad-edits"

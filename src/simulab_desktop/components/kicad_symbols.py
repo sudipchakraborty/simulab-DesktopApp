@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 
 from .artwork import (SYMBOL_ARTWORK_MAX, SYMBOL_PATH_MAX_POINTS, SYMBOL_STROKE_MAX,
-                     SYMBOL_STROKE_MIN, SYMBOL_TEXT_MAX_LENGTH, SymbolPrimitive)
+                      SYMBOL_STROKE_MIN, SYMBOL_TEXT_MAX_LENGTH, SymbolPrimitive, validate_symbol_font_family)
 from .design import SYMBOL_DIMENSION_MAX, SYMBOL_DIMENSION_MIN, SYMBOL_UNITS_PER_MM
 
 
@@ -119,6 +119,7 @@ class _Graphic:
     stroke: str = ""
     fill: str = ""
     text: str = ""
+    font_family: str = ""
 
 
 class KiCadSymbolLibrary:
@@ -507,6 +508,12 @@ def _text_items(item: list, notices: list[str]):
     if _number(at, 3, 0) % 360:
         notices.append("Rotated KiCad text uses upright text in the drawing editor.")
     font = _child(effects, "font")
+    family = _atom(_child(font, "face"), 1).strip()
+    try:
+        validate_symbol_font_family(family)
+    except ValueError:
+        family = ""
+        notices.append("An invalid KiCad font family uses the default drawing font.")
     size = _child(font, "size")
     height = max(.01, _number(size, 1, 1.27))
     char_width = max(.01, _number(size, 2, 1.27)) * .65
@@ -524,7 +531,7 @@ def _text_items(item: list, notices: list[str]):
         width = len(line) * char_width
         left = x if "left" in justify else x - (width if "right" in justify else width / 2)
         upper = top - i * height
-        yield _Graphic("text", ((left, upper), (left + width, upper - height)), 0, text=line)
+        yield _Graphic("text", ((left, upper), (left + width, upper - height)), 0, text=line, font_family=family)
 
 
 def _graphics(item: list, notices: list[str]):
@@ -603,7 +610,7 @@ def _normalize(graphics, pins, pin_names_hidden, pin_numbers_hidden):
     artwork = tuple(SymbolPrimitive(
         graphic.kind, tuple(normalized(point) for point in graphic.points), graphic.stroke, graphic.fill,
         min(SYMBOL_STROKE_MAX, max(SYMBOL_STROKE_MIN, graphic.width * scale)) if graphic.width else 1.8,
-        text=graphic.text,
+        text=graphic.text, font_family=graphic.font_family,
     ) for graphic in graphics)
     positions = []
     for pin in pins:

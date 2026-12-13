@@ -6,7 +6,7 @@ from threading import Event
 
 import pytest
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication, QCheckBox, QMessageBox
+from PySide6.QtWidgets import QApplication, QCheckBox, QFileDialog, QMessageBox
 
 from simulab_desktop.core import documents
 from simulab_desktop.core.documents import load_document, new_workspace, save_document
@@ -41,7 +41,7 @@ def cancelled_questions(monkeypatch):
 
 
 def _open_saved_workspace(window, tmp_path):
-    path = tmp_path / "workspace.json"
+    path = tmp_path / "workspace.sml"
     save_document(path, new_workspace(window.registry), window.registry)
     assert window.open_path(path)
     return path
@@ -49,7 +49,7 @@ def _open_saved_workspace(window, tmp_path):
 
 def test_only_one_concurrent_save_can_replace_the_same_workspace_revision(tmp_path, monkeypatch):
     registry = create_registry()
-    path = tmp_path / "shared.simulab.json"
+    path = tmp_path / "shared.sml"
     first, second = (new_workspace(registry) for _ in range(2))
     revision = save_document(path, first, registry)
     first["circuit"]["name"] = "First editor"
@@ -171,23 +171,27 @@ def test_saving_before_replacing_a_workspace_preserves_external_edits(make_windo
     assert "changed on disk" in window.statusBar().currentMessage()
 
 
-def test_opened_bare_circuit_requires_an_explicit_save(make_window, tmp_path, cancelled_questions):
+def test_imported_bare_circuit_requires_an_explicit_save(make_window, tmp_path, cancelled_questions, monkeypatch):
     window = make_window()
     path = tmp_path / "bare-circuit.simulab.json"
     original = json.dumps(new_workspace(window.registry)["circuit"])
     path.write_text(original, encoding="utf-8")
-    assert window.open_path(path)
+    assert window.open_path(path, as_copy=True)
+    assert window.file_path is None and window.dirty
     window.place_component("resistor", 240, 200)
 
     assert not window.close()
     assert len(cancelled_questions) == 1
     assert path.read_text(encoding="utf-8") == original
 
-    assert window.save_project()
+    destination = tmp_path / "converted.sml"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_: (str(destination), ""))
+    assert window.save_project() and window.file_path == destination
     window.place_component("led", 410, 260)
     assert window.close()
     assert len(cancelled_questions) == 1
-    assert len(load_document(path, window.registry)["circuit"]["components"]) == 2
+    assert len(load_document(destination, window.registry)["circuit"]["components"]) == 2
+    assert path.read_text(encoding="utf-8") == original
 
 
 def test_close_save_error_keeps_the_file_open_and_keeps_recovery(make_window, tmp_path, cancelled_questions, monkeypatch):
@@ -219,7 +223,7 @@ def test_close_does_not_publish_to_a_changed_or_deleted_workspace(
     window.place_component("resistor", 240, 200)
     assets = []
     questions = []
-    monkeypatch.setattr(window._schematic_images, "save_referenced", lambda *_: assets.append(path.parent))
+    monkeypatch.setattr(window._schematic_images, "read_referenced", lambda *_: assets.append(path.parent) or {})
 
     def choose_save(_parent, _title, message, _buttons, _default):
         questions.append(message)

@@ -14,7 +14,7 @@ from .model_footprints import ModelFootprintEditor
 class ComponentDesignWorkspace(QDialog):
     """@brief Host both authoring panels while each keeps its own document and save flow.
     @param library Host-owned schematic component library.
-    @param components Catalog of physical components and pins for footprint editing.
+    @param components Full component catalog with physical footprint eligibility and pins.
     @param directory Default directory for footprint files.
     @param assignments Store for the physical footprint assigned to each component.
     @param initial_kind Optional component kind selected on the host canvas.
@@ -30,11 +30,15 @@ class ComponentDesignWorkspace(QDialog):
         self._library = library
         self._folder_task = None
 
-        self.footprint_pane = ModelFootprintEditor(components, directory=directory, assignments=assignments)
+        self.footprint_pane = ModelFootprintEditor(components, directory=directory, assignments=assignments,
+                                                  request_selection=self.select_kind)
         self.footprint = self.footprint_pane.native
         self._confirmed_selection = None
         self.component = ComponentEditorPanel(library, initial_kind=initial_kind, compact=True,
                                               confirm_selection=self._confirm_component_selection)
+        if initial_kind is not None:
+            self.component.select_kind(initial_kind)
+        self._confirmed_selection = None
         self.component.selection_changed.connect(self._show_selected_footprint)
         self.footprint_pane.follow_requested.connect(self._load_selected_assignment)
         self.footprint_pane.saving_changed.connect(self.component.setDisabled)
@@ -135,6 +139,20 @@ class ComponentDesignWorkspace(QDialog):
     def _load_selected_assignment(self):
         if self.footprint_pane.confirm_leave():
             self.footprint_pane.select_kind(self.component.selected_kind)
+
+    def select_kind(self, kind: str) -> bool:
+        """@brief Select a catalog item in both editors through their existing draft checks.
+        @param kind Registry ID chosen from the canvas, component list or footprint list.
+        @return True when the selection is accepted.
+        """
+        return self.component.select_kind(kind)
+
+    def refresh_catalog(self, components: dict) -> None:
+        """@brief Refresh both catalog selectors without replacing their active drafts.
+        @param components Latest footprint eligibility and pins for the registry catalog.
+        """
+        self.footprint_pane.set_components(components)
+        self.component.refresh_library_entries()
 
     def show_editor(self, *, focus_footprint: bool = False) -> None:
         """@brief Restore the shared window and focus the pane requested by the host.

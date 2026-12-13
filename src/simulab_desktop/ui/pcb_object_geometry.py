@@ -6,10 +6,13 @@ from math import dist
 from PySide6.QtCore import QPointF, QRectF
 from PySide6.QtGui import QFont, QFontMetricsF, QPainterPath, QTransform
 
+from ..pcb.native_artwork import MAX_REFERENCE_IMAGE_MM
 from ..pcb.native_clearance import arc_points
 
 
 _SHAPES = {"line", "rect", "circle", "arc", "poly", "curve"}
+_IMAGE_EDGES = (("x", -1.), ("x", 1.), ("y", -1.), ("y", 1.))
+IMAGE_EDGE_HANDLE_START = 4
 
 
 def _corners(rect):
@@ -66,6 +69,37 @@ def _label(row):
     return transform.map(text), tuple(transform.map(handle) for handle in _corners(text.boundingRect()))
 
 
+def _image_transform(row):
+    """@brief Map the image's local rectangle into rotated board coordinates."""
+    transform = QTransform()
+    transform.translate(*row["center"])
+    transform.rotate(-row["angle"])
+    return transform
+
+
+def _image_edge_resize(row, edge, target):
+    """@brief Stretch an image along one local axis with the opposite edge fixed.
+    @param row Inspected image geometry in board millimetres.
+    @param edge Index into the image's local edge handles.
+    @param target Current pointer location in board coordinates.
+    @return Image geometry for the resize request and its preview path on the board.
+    """
+    axis, direction = _IMAGE_EDGES[edge]
+    transform = _image_transform(row)
+    local_pointer = transform.inverted()[0].map(target)
+    width, height = row["width"], row["height"]
+    initial_size, cursor = (width, local_pointer.x()) if axis == "x" else (height, local_pointer.y())
+    fixed_edge = -direction * initial_size / 2
+    size = max(initial_size * .01, min(initial_size * 100., MAX_REFERENCE_IMAGE_MM, direction * (cursor - fixed_edge)))
+    middle = fixed_edge + direction * size / 2
+    local_center = QPointF(middle, 0.) if axis == "x" else QPointF(0., middle)
+    dimensions = (size, height) if axis == "x" else (width, size)
+    rect = QRectF(0., 0., *dimensions)
+    rect.moveCenter(local_center)
+    fields = {"image_axis": axis, "image_size": dimensions, "image_center": transform.map(local_center).toTuple()}
+    return fields, transform.map(_rectangle(rect))
+
+
 @dataclass(frozen=True)
 class CanvasObject:
     """@brief Selectable PCB geometry with optional board-space resize handles."""
@@ -82,7 +116,12 @@ class CanvasObject:
         return self.row.get("locked") or self.row.get("group_locked")
 
     def resize(self, handle, target):
-        """@brief Return native request fields and tentative display geometry for a handle drag."""
+        """@brief Return native request fields and tentative display geometry for a handle drag.
+        @param handle Index of the dragged handle.
+        @param target Pointer location in board coordinates.
+        """
+        if self.kind == "image" and handle >= IMAGE_EDGE_HANDLE_START:
+            return _image_edge_resize(self.row, handle - IMAGE_EDGE_HANDLE_START, target)
         if self.kind in {"text", "image"}:
             center = QPointF(*self.row["center"]) if self.kind == "image" else QPointF(self.row["x"], self.row["y"])
             vector, next_vector = self.handles[handle] - center, target - center
@@ -134,10 +173,10 @@ def canvas_objects(info, design, layers):
             continue
         width, height = row["width"], row["height"]
         rect = QRectF(-width / 2, -height / 2, width, height)
-        transform = QTransform()
-        transform.translate(*row["center"])
-        transform.rotate(-row["angle"])
-        handles = tuple(transform.map(handle) for handle in _corners(rect))
+        transform = _image_transform(row)
+        edges = tuple(QPointF(direction * width / 2, 0.) if axis == "x" else QPointF(0., direction * height / 2)
+                      for axis, direction in _IMAGE_EDGES)
+        handles = tuple(transform.map(handle) for handle in (*_corners(rect), *edges))
         yield CanvasObject(row["uuid"], "image", row, transform.map(_rectangle(rect)), True, handles)
     for row in info.get("footprint_locations", ()):
         placement_layer = row.get("layer") or ("B.Cu" if row.get("side") == "back" else "F.Cu")

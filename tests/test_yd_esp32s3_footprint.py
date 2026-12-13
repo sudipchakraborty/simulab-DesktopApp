@@ -4,8 +4,10 @@ from shutil import copyfile
 
 import pytest
 
-from simulab_desktop.core.documents import new_workspace, parse_document, serialize_document
+from simulab_desktop.components.yd_esp32_s3 import yd_esp32_s3_n16r8_definition
+from simulab_desktop.core.documents import load_document, new_workspace, parse_document, save_document, serialize_document
 from simulab_desktop.core.editing import connect
+from simulab_desktop.core.netlist import build_nets
 from simulab_desktop.core.registry import create_registry
 from simulab_desktop.footprints import load_footprint
 from simulab_desktop.footprints.catalog import footprint_catalog
@@ -18,6 +20,7 @@ _KIND = "yd-esp32-s3"
 _LEGACY = "Connector_PinHeader_2.54mm:PinHeader_2x22_P2.54mm_Vertical"
 _PINS = {f"P{side}.{row}": (str(2 * (row - 1) + side),) for row in range(1, 23) for side in (1, 2)}
 _N16R8 = "yd-esp32-s3-n16r8"
+_GROUPED_N16R8 = "yd-esp32-s3-n16r8-grouped"
 
 
 def _carrier():
@@ -92,6 +95,103 @@ def test_n16r8_schematic_engine_and_pcb_share_the_manufacturer_header_pins(qtbot
     assert carrier["pads"].keys() == {"29"}
 
 
+def test_grouped_n16r8_saves_independently_and_reuses_electrical_and_pcb_models(tmp_path):
+    registry = create_registry()
+    original_definition = registry.get(_N16R8)
+    expected_original = yd_esp32_s3_n16r8_definition(registry.get(_KIND))
+    grouped_definition = registry.get(_GROUPED_N16R8)
+    assert original_definition["symbol"] == expected_original["symbol"]
+    assert original_definition["pins"] == expected_original["pins"]
+    assert grouped_definition["symbol"] != original_definition["symbol"]
+    electrical_fields = ("id", "label", "electricalType", "enginePinId", "padNumber", "padNumbers")
+    assert [tuple(pin.get(field) for field in electrical_fields) for pin in grouped_definition["pins"]] == [
+        tuple(pin.get(field) for field in electrical_fields) for pin in original_definition["pins"]
+    ]
+
+    workspace = new_workspace(registry, _GROUPED_N16R8)
+    circuit = workspace["circuit"]
+    grouped = circuit["components"][0]
+    original = registry.create(_N16R8, 900, 0)
+    circuit["components"].append(original)
+    nets = build_nets(circuit, registry)
+    terminal_groups = {}
+    for controller in (original, grouped):
+        terminal_groups[controller["id"]] = {
+            frozenset(pin["pinId"] for pin in net["endpoints"])
+            for net in nets if all(pin["componentId"] == controller["id"] for pin in net["endpoints"])
+        }
+    assert terminal_groups[original["id"]] == terminal_groups[grouped["id"]]
+    assert sum(map(len, terminal_groups[grouped["id"]])) == 46
+
+    for position, pin_id in enumerate(("P1.4", "P1.5"), start=1):
+        load = registry.create("resistor", -100, 40 * position)
+        circuit["components"].append(load)
+        circuit = connect(circuit, {"componentId": grouped["id"], "pinId": pin_id},
+                          {"componentId": load["id"], "pinId": "1"}, registry)
+    workspace["circuit"] = circuit
+    path = tmp_path / "grouped-controller.sml"
+    save_document(path, workspace, registry)
+    reopened = load_document(path, create_registry())["circuit"]
+    by_id = {part["id"]: part for part in reopened["components"]}
+    assert by_id[grouped["id"]]["kind"] == _GROUPED_N16R8
+    assert by_id[original["id"]]["kind"] == _N16R8
+    assert reopened["wires"] == circuit["wires"]
+    for projection in (registry.engine_project, registry.browser_project):
+        mapped = projection(reopened)
+        by_id = {part["id"]: part for part in mapped["components"]}
+        assert by_id[grouped["id"]]["kind"] == by_id[original["id"]]["kind"] == _KIND
+        assert by_id[grouped["id"]]["properties"]["memoryVariant"] == "N16R8"
+        assert mapped["wires"] == reopened["wires"]
+
+    project = PcbProject("Grouped N16R8 carrier", 110, 95)
+    plan = build_board_plan(reopened, registry, project)
+    carrier = next(part for part in plan["parts"] if part["id"] == grouped["id"])
+    reference = footprint_catalog()[_N16R8]
+    grouped_footprint = footprint_catalog()[_GROUPED_N16R8]
+    assert grouped_footprint.pins == reference.pins
+    assert grouped_footprint.native_path() == reference.native_path()
+    assert carrier["footprint"] == reference.board_source
+    assert set(carrier["mapped_pads"]) == {str(number) for number in range(1, 45)}
+    assert carrier["pads"].keys() == {"4", "5"}
+    assert carrier["pads"]["4"] != carrier["pads"]["5"]
+
+
+def test_grouped_n16r8_is_discoverable_and_shows_functional_groups(qtbot):
+    from PySide6.QtCore import QRectF
+
+    from simulab_desktop.ui.component_symbol_view import ComponentSymbolView
+    from simulab_desktop.ui.panels import LibraryPanel
+    from simulab_desktop.ui.symbol_artwork import symbol_artwork_path
+
+    registry = create_registry()
+    library = LibraryPanel(registry)
+    qtbot.addWidget(library)
+    library.search.setText("n16r8")
+    assert {_N16R8, _GROUPED_N16R8} <= set(library.visible_kinds())
+    library.search.setText("n16r8 grouped")
+    assert library.visible_kinds() == [_GROUPED_N16R8]
+
+    component = registry.create(_GROUPED_N16R8)
+    view = ComponentSymbolView(schematic_presentation=True)
+    qtbot.addWidget(view)
+    view.set_component(component, registry.get(_GROUPED_N16R8))
+    symbol = view._symbol
+    bounds = QRectF(0, 0, symbol.width, symbol.height)
+    captions = {primitive["text"] for primitive in symbol._artwork if primitive["kind"] == "text"
+                and not symbol_artwork_path(bounds, primitive).isEmpty()}
+    assert {"DEBUG", "MODBUS", "I2S", "CD4067 MUX", "SPI / MICROSD", "PWM", "PROGRAM UPLOAD",
+            "RESERVED FOR PSRAM", "I2C", "NATIVE USB"} <= captions
+    reset, tx, rx, modbus = (symbol.pins[pin].pos().y() for pin in ("P1.3", "P1.4", "P1.5", "P1.6"))
+    assert 0 < rx - tx < min(tx - reset, modbus - rx)
+    assert any(
+        reset < box.top() < tx < rx < box.bottom() < modbus and box.right() < bounds.center().x()
+        for box in (symbol_artwork_path(bounds, primitive).boundingRect() for primitive in symbol._artwork
+                    if primitive["kind"] in ("rectangle", "polyline"))
+    )
+    labels = {label.text() for label in symbol._pin_labels if label.isVisible()}
+    assert {"4 GPIO4 / UART1 TX", "5 GPIO5 / UART1 RX", "42 GPIO44 / UART0 RX", "43 GPIO43 / UART0 TX"} <= labels
+
+
 def test_n16r8_reference_pad_shapes_spacing_and_export():
     from simulab_desktop.pcb.native_document import parse
 
@@ -122,9 +222,10 @@ def test_n16r8_reference_pad_shapes_spacing_and_export():
     assert not module.all("segment")
 
 
-def test_n16r8_external_kicad_reads_carrier_and_connected_pads(kicad, tmp_path):
+@pytest.mark.parametrize("kind", [_N16R8, _GROUPED_N16R8], ids=["original", "grouped"])
+def test_n16r8_external_kicad_reads_carrier_and_connected_pads(kicad, tmp_path, kind):
     registry = create_registry()
-    circuit = new_workspace(registry, _N16R8)["circuit"]
+    circuit = new_workspace(registry, kind)["circuit"]
     controller, resistor = circuit["components"][0], registry.create("resistor")
     circuit["components"].append(resistor)
     circuit = connect(circuit, {"componentId": controller["id"], "pinId": "P2.22"},

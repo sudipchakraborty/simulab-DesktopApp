@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from simulab_desktop.components import ComponentLibrary, component_definition, make_component_design
+from simulab_desktop.components import SYMBOL_DIMENSION_MAX, ComponentLibrary, component_definition, make_component_design
 from simulab_desktop.core.registry import create_registry
 
 
@@ -75,7 +75,8 @@ def test_open_paths_and_text_are_preserved_in_the_component_library(tmp_path):
 
 @pytest.mark.parametrize(("overrides", "expected_error"), [
     ({"height": 25}, "Symbol height"),
-    ({"width": 1001}, "Symbol width"),
+    ({"height": SYMBOL_DIMENSION_MAX + 1}, "Symbol height"),
+    ({"width": SYMBOL_DIMENSION_MAX + 1}, "Symbol width"),
     ({"body_bounds": [0.8, 0.2, 0.2, 0.9]}, "Symbol body bounds"),
     ({"artwork": [{"kind": "line", "points": [[0.5, float("nan")], [0.9, 0.8]]}]}, "coordinates"),
     ({"artwork": [{"kind": "polygon", "points": [[0.1, 0.2], [0.9, 0.8]]}]}, "points"),

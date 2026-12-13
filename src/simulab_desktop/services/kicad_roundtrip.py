@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory, mkdtemp
 
-from ..components.design import KiCadPinPresentation
+from ..components.design import DEFAULT_SYMBOL_OUTLINE, KiCadPinPresentation
 from ..components.kicad_symbol_export import encode_kicad_symbol, symbol_pin_numbers
 from ..components.kicad_symbols import KiCadSymbolLibrary
 from ..footprints import export_kicad_footprint
@@ -161,8 +161,13 @@ def apply_symbol_edit(edit: KiCadEditProject, original):
         source_numbers = symbol_pin_numbers(native)
         imported = observed[frozenset(source_numbers)]
         label = " ".join(imported.name.split())[:48] or native.label
+        appearance = native.appearance
+        if appearance is not None and appearance.direction is not None:
+            appearance = replace(appearance, direction=None)
+            if not appearance.overrides():
+                appearance = None
         pins.append(replace(native, label=label, side=imported.side, edge_position=None, lead_length=None,
-                            drawn_position=None,
+                            drawn_position=None, appearance=appearance,
                             kicad=KiCadPinPresentation(source_numbers, imported.electrical_type,
                                                        imported.point, imported.inner_point,
                                                        imported.show_name, imported.show_number)))
@@ -177,7 +182,9 @@ def apply_symbol_edit(edit: KiCadEditProject, original):
             index, body = bodies[0]
             (x1, y1), (x2, y2) = body.points
             box = min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)
+            exported_outline = original.body_outline_color or original.outline_color or DEFAULT_SYMBOL_OUTLINE
+            body_outline = original.body_outline_color if body.stroke.casefold() == exported_outline.casefold() else body.stroke
             body_patch.update(shape=original.shape, body_bounds=box, body_color=body.fill,
-                              outline_color=body.stroke, outline_width=body.width,
+                              body_outline_color=body_outline, outline_width=body.width,
                               artwork=symbol.artwork[:index] + symbol.artwork[index + 1:])
     return replace(original, width=symbol.width, height=symbol.height, pins=tuple(pins), lead_length=0, **body_patch)

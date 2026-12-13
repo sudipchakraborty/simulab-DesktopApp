@@ -4,12 +4,13 @@ from collections import Counter
 from math import cos, pi, sin
 import json
 
-from ..core.schematic_geometry import symbol_body_height, symbol_pin_origin
+from ..core.schematic_geometry import symbol_body_height, symbol_pin_body_start, symbol_pin_origin
 from .artwork import SYMBOL_PATH_MAX_POINTS, SymbolPrimitive
-from .design import SYMBOL_UNITS_PER_MM
+from .design import DEFAULT_SYMBOL_OUTLINE, SYMBOL_UNITS_PER_MM
 
 
 _DIRECTIONS = {"left": (-1, 0, 0), "bottom": (0, 1, 90), "right": (1, 0, 180), "top": (0, -1, 270)}
+_ANGLES_BY_INWARD = {(-dx, -dy): angle for dx, dy, angle in _DIRECTIONS.values()}
 _PIN_TYPES = {"input", "output", "bidirectional", "tri_state", "passive", "free", "unspecified", "power_in",
               "power_out", "open_collector", "open_emitter", "no_connect"}
 _PIN_TYPE_ALIAS = {"power": "power_in", "ground": "power_in", "analog-input": "input", "digital-input": "input",
@@ -50,8 +51,9 @@ def _graphic(primitive: SymbolPrimitive, width: int, height: int, outline: str) 
         anchor = min(x1, x2), max(y1, y2)
         font_width = max(.05, abs(x2 - x1) / (.6 * len(primitive.text)))
         font_height = max(.05, abs(y2 - y1))
+        face = f"(face {_quoted(primitive.font_family)}) " if primitive.font_family else ""
         return (f'(text {_quoted(primitive.text)} (at {_xy(anchor)} 0) '
-                f'(effects (font (size {_xy((font_width, font_height))})) (justify left top)))')
+                f'(effects (font {face}(size {_xy((font_width, font_height))})) (justify left top)))')
     if primitive.kind == "ellipse":
         (x1, y1), (x2, y2) = points
         rx, ry = abs(x2 - x1) / 2, abs(y2 - y1) / 2
@@ -86,6 +88,11 @@ def _pins(design, definition, width, height):
     rows = Counter()
     counts = Counter(pin.side for pin in design.pins)
     electrical = {pin["id"]: pin["electricalType"] for pin in definition["pins"]}
+    freeform = design.shape == "none" and not design.body_pin_layout
+    body = None
+    if design.body_bounds is not None and not freeform:
+        left, top, right, bottom = design.body_bounds
+        body = (left * width, top * height, right * width, bottom * height)
     for pin in design.pins:
         side = pin.side
         dx, dy, angle = _DIRECTIONS[side]
@@ -93,10 +100,11 @@ def _pins(design, definition, width, height):
             point = pin.kicad.point[0] * width, pin.kicad.point[1] * height
             inner = pin.kicad.inner_point[0] * width, pin.kicad.inner_point[1] * height
         else:
-            point = inner = symbol_pin_origin(
+            point = symbol_pin_origin(
                 side, rows[side], counts[side], width, height,
-                evenly_spaced=design.shape == "none" or bool(design.height), edge_position=pin.edge_position,
+                evenly_spaced=freeform or bool(design.height), edge_position=pin.edge_position,
             )
+            inner = symbol_pin_body_start(point, (dx, dy), body) if body is not None else point
         rows[side] += 1
         connection = point[0] + design.lead_length * dx, point[1] + design.lead_length * dy
         if pin.lead_length is not None:
@@ -106,6 +114,8 @@ def _pins(design, definition, width, height):
             raise ValueError(f"Pin {pin.pin_id} has a lead incompatible with KiCad's four pin directions.")
         if pin.drawn_position is not None:
             connection = pin.drawn_position[0] * width, pin.drawn_position[1] * height
+        if pin.appearance is not None and pin.appearance.direction is not None:
+            angle = _ANGLES_BY_INWARD[pin.appearance.direction]
         pin_type = electrical[pin.pin_id]
         pin_type = pin_type if pin_type in _PIN_TYPES else _PIN_TYPE_ALIAS.get(pin_type, "passive")
         number = _encoded_number(symbol_pin_numbers(pin))
@@ -124,11 +134,11 @@ def encode_kicad_symbol(design, definition: dict, name: str) -> str:
     """
     counts = Counter(pin.side for pin in design.pins)
     width, height = design.width, symbol_body_height(design.height, max(counts["left"], counts["right"]))
-    outline = design.outline_color or "#425a6b"
+    outline = design.outline_color or DEFAULT_SYMBOL_OUTLINE
     artwork = list(design.artwork)
     if design.shape != "none":
         left, top, right, bottom = design.body_bounds or (0, 0, 1, 1)
-        artwork.insert(0, SymbolPrimitive("rectangle", ((left, top), (right, bottom)), outline,
+        artwork.insert(0, SymbolPrimitive("rectangle", ((left, top), (right, bottom)), design.body_outline_color or outline,
                                          design.body_color, design.outline_width))
     elements = [*(_graphic(primitive, width, height, outline) for primitive in artwork), *_pins(design, definition, width, height)]
     reference = definition.get("designatorPrefix") or design.kicad_reference or "U"

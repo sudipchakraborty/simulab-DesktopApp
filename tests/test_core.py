@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 import tempfile
 import unittest
@@ -16,8 +17,10 @@ from simulab_desktop.core.history import History
 from simulab_desktop.core.netlist import build_nets, validate_circuit
 from simulab_desktop.core.editing import (
     add_component, clone_components, connect, delete_components,
-    move_components, split_wire,
+    move_components, move_sheet, remove_sheet, split_wire,
 )
+from simulab_desktop.core.schematic_drawings import normalize_schematic_drawing
+from simulab_desktop.core.sheet_revisions import revise_sheets
 
 
 CATALOG = {
@@ -61,6 +64,67 @@ class CoreTests(unittest.TestCase):
         project = add_component(project, self.part("uno", "board"))
         project = add_component(project, self.part("led", "lamp", 200, 0))
         return project
+
+    def test_schematic_drawings_survive_workspace_save_with_no_electrical_effect(self):
+        circuit = connect(self.circuit(), {"componentId": "board", "pinId": "D13"},
+                          {"componentId": "lamp", "pinId": "A"}, self.registry)
+        shapes = [
+            ("rectangle", [[12, 12], [75, 36]], {}),
+            ("polygon", [[25, 26], [37, 41], [43, 5]], {}),
+            ("circle", [[60, 25], [90, 55]], {}),
+            ("line", [[-5, 70], [100, 70]], {}),
+            ("text", [[60, 80]], {"text": "Controller pins\nA & B"}),
+        ]
+        drawings = [
+            normalize_schematic_drawing({
+                "id": kind, "kind": kind, "points": points, **extra,
+                "style": {"strokeColor": "#aabb33", "fillColor": "#556622", "filled": True,
+                          "lineWidth": 3, "lineStyle": "dashed", "fontSize": 16},
+            })
+            for kind, points, extra in shapes
+        ]
+        self.workspace["circuit"] = {**circuit, "drawings": drawings}
+        path = self.root / "drawn.sml"
+        save_document(path, self.workspace, self.registry)
+        reopened = load_document(path, self.registry)["circuit"]
+        self.assertEqual(reopened["drawings"], drawings)
+        self.assertEqual(parse_document(serialize_document(self.workspace, self.registry), self.registry)["circuit"],
+                         reopened)
+        self.assertEqual(build_nets(reopened, self.registry), build_nets(circuit, self.registry))
+        for project in (self.registry.browser_project, self.registry.engine_project):
+            self.assertEqual(project(reopened), project(circuit))
+
+    def test_schematic_drawing_membership_and_automatic_revision(self):
+        before = {**self.circuit(), "sheets": [
+            {"id": "first", "name": "First sheet", "width": 600, "height": 400, "titleBlock": {"revision": "2"}},
+            {"id": "second", "name": "Second sheet", "width": 600, "height": 400, "titleBlock": {"revision": "3"}},
+        ]}
+        line = {"id": "guide", "kind": "line", "points": [[30, 40], [70, 90]]}
+        second = {"id": "guide-2", "kind": "line", "sheetId": "second", "points": [[30, 40], [70, 90]]}
+        after = revise_sheets(before, {**before, "drawings": [line]}, day=date(2026, 12, 12))
+        self.assertEqual([s["titleBlock"]["revision"] for s in after["sheets"]], ["3", "3"])
+        self.assertEqual(after["sheets"][0]["titleBlock"]["date"], "2026-12-12")
+        after["drawings"].append(second)
+        reordered = move_sheet(after, "first", 1)
+        self.assertEqual([item["sheetId"] for item in reordered["drawings"]], ["first", "second"])
+        self.assertEqual(remove_sheet(reordered, "first")["drawings"], [second])
+
+    def test_schematic_drawings_reject_invalid_values_and_duplicate_ids(self):
+        circuit = self.circuit()
+        line = {"id": "guide", "kind": "line", "points": [[1, 2], [3, 4]]}
+        for override in (
+            {"points": [[True, -5], [3, 4]]},
+            {"points": [[1, 2], [1, 2]]},
+            {"sheetId": "unknown"},
+            {"style": {"filled": "yes"}},
+            {"style": {"strokeColor": "red"}},
+            {"style": {"fontSize": 200}},
+            {"kind": "circle", "points": [[10, 20], [100, 40]]},
+        ):
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                parse_project(json.dumps({**circuit, "drawings": [{**line, **override}]}), self.registry)
+        with self.assertRaisesRegex(ValueError, "Duplicate schematic drawing ID"):
+            parse_project(json.dumps({**circuit, "drawings": [line, line]}), self.registry)
 
     def test_blank_workspace_and_roundtrip_strip_runtime_credentials(self):
         self.assertEqual([], self.workspace["circuit"]["components"])

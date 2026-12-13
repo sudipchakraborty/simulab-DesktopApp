@@ -1,17 +1,30 @@
 """@brief Resolve independent reference and value text from a schematic component."""
 
 from .capacitors import CAPACITANCE_PROPERTY, CAPACITOR_MODEL, format_capacitance
-from .ports import NET_FLAG_KINDS, PORT_DEFAULT_NETS, PORT_KINDS, port_net_name
+from .ports import GROUND_PORT_KINDS, NET_FLAG_KINDS, PORT_DEFAULT_NETS, PORT_KINDS, port_net_name
 
 
 def caption_defaults(kind: str) -> dict[str, bool]:
-    """@brief Return canvas annotation defaults for the supplied component kind.
+    """@brief Resolve missing caption properties when displaying a stored component.
     @param kind Registered component kind.
     @return Reference, value or net name, and terminal label visibility defaults.
     """
     if kind == "junction":
         return {}
     return {"showReference": True, "showValue": True, "showPinLabels": False}
+
+
+def placement_caption_defaults(kind: str) -> dict[str, bool]:
+    """@brief Set the initial caption preferences for a new placement.
+    @param kind Registered component kind.
+    @return Visibility overrides to store on the new instance.
+    """
+    if kind in GROUND_PORT_KINDS:
+        return {"showReference": False, "showValue": False}
+    if kind in PORT_KINDS or kind == "junction":
+        # The value caption identifies the named connection or supply rail.
+        return {}
+    return {"showValue": False}
 
 
 _MEASUREMENTS = (

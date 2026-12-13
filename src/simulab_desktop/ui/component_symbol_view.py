@@ -6,24 +6,27 @@ from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QTransform
 from PySide6.QtWidgets import QGraphicsScene, QGraphicsView
 
+from ..core.grid_geometry import visible_grid_step
 from .canvas import ComponentItem, visible_scene_bounds
-from .editor_grid import visible_grid_step
-from .editor_preferences import CanvasCrosshair
-from .schematic_grid import paint_schematic_grid
+from .editor_preferences import CanvasCrosshair, editor_preferences
+from .schematic_grid import paint_themed_schematic_grid
 from .theme import canvas_colors
 
 
 class ComponentSymbolView(QGraphicsView):
     """@brief Display a component using the native renderer without canvas interactions.
     @param parent Optional Qt owner.
-    @param preview_grid Display grid dots across the preview.
+    @param preview_grid Display the shared schematic grid across the preview.
     @param preferences Optional editor display preferences.
     @param schematic_presentation Render placed schematic annotations instead of model authoring details.
+    @param show_authoring_heading Show the generated title inside a preview body.
+    @param split_pin_captions Give the editor separate items for the visible pin numbers and names.
     """
 
     zoom_changed = Signal(float)
 
-    def __init__(self, parent=None, *, preview_grid=True, preferences=None, schematic_presentation=False):
+    def __init__(self, parent=None, *, preview_grid=True, preferences=None, schematic_presentation=False,
+                 show_authoring_heading=True, split_pin_captions=False):
         super().__init__(parent)
         self._auto_fit = True
         self._symbol = None
@@ -35,7 +38,12 @@ class ComponentSymbolView(QGraphicsView):
         self.setScene(QGraphicsScene(self))
         self._preview_grid = preview_grid
         self._schematic_presentation = schematic_presentation
-        self._crosshair = CanvasCrosshair(self.viewport(), preferences)
+        self._show_authoring_heading = show_authoring_heading
+        self._split_pin_captions = split_pin_captions
+        self._editor_preferences = preferences if preferences is not None else editor_preferences()
+        self._crosshair = CanvasCrosshair(self.viewport(), self._editor_preferences)
+        if preview_grid:
+            self._editor_preferences.schematic_grid_changed.connect(self._refresh_viewport)
         self.refresh_theme()
 
     def set_component(self, component, definition):
@@ -47,7 +55,9 @@ class ComponentSymbolView(QGraphicsView):
         scene = self.scene()
         scene.clear()
         self._symbol = ComponentItem({**component, "position": {"x": 0, "y": 0}}, definition, None,
-                                     schematic_presentation=self._schematic_presentation)
+                                     schematic_presentation=self._schematic_presentation,
+                                     show_authoring_heading=self._show_authoring_heading,
+                                     split_pin_captions=self._split_pin_captions)
         scene.addItem(self._symbol)
         scene.setSceneRect(visible_scene_bounds(scene.items()).adjusted(-16, -16, 16, 16))
         if self._auto_fit:
@@ -101,18 +111,14 @@ class ComponentSymbolView(QGraphicsView):
         painter.drawPoints([QPointF(x * x_step, y * y_step) for x in columns for y in rows])
         painter.restore()
 
-    def drawForeground(self, painter, rect):
-        """@brief Continue the authoring grid into the surrounding viewport."""
-        super().drawForeground(painter, rect)
-        if self._preview_grid and not self._schematic_presentation and self._symbol is not None:
-            pitch = max(4, self._symbol.width / 20)
-            self.paint_symbol_grid(painter, rect, (pitch, pitch))
+    def _refresh_viewport(self, _settings):
+        self.viewport().update()
 
     def drawBackground(self, painter, rect):
-        """@brief Use the schematic canvas grid behind a placed-style preview."""
+        """@brief Draw the configured schematic grid behind the component preview."""
         super().drawBackground(painter, rect)
-        if self._preview_grid and self._schematic_presentation and self._symbol is not None:
-            paint_schematic_grid(painter, rect, QColor(canvas_colors()["grid"]))
+        if self._preview_grid and self._symbol is not None:
+            paint_themed_schematic_grid(painter, rect, self._editor_preferences.schematic_grid)
 
     def fit_symbol(self):
         """@brief Show the whole symbol and resume fitting on resize."""

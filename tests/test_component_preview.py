@@ -194,7 +194,8 @@ def test_esp32_library_preview_matches_next_placed_reference(qtbot, tmp_path):
     window.library.search.setText("ESP32-S3")
     tree = window.library.tree
     row = window.library._rows[kind]
-    qtbot.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, pos=tree.visualItemRect(row).center())
+    visible_row = tree.visualItemRect(row).intersected(tree.viewport().rect())
+    qtbot.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, pos=visible_row.center())
     preview = _preview(window)
     assert preview.isVisible()
     preview_properties = dict(_symbol(preview).component["properties"])

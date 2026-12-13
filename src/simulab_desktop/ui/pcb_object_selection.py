@@ -1,13 +1,15 @@
 """@brief Marquee selection, object transforms and resize gestures for a PCB viewport."""
 
 from dataclasses import dataclass
+from math import isclose
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainterPath, QPainterPathStroker, QPen, QTransform
 from PySide6.QtWidgets import QApplication, QGraphicsItem
 from shiboken6 import isValid
 
-from .pcb_object_geometry import canvas_objects
+from .pcb_object_geometry import IMAGE_EDGE_HANDLE_START, canvas_objects
+from .pcb_reference_images import stretched_reference_png
 
 
 _LEFT = Qt.MouseButton.LeftButton
@@ -259,7 +261,10 @@ class PcbObjectSelection(QObject):
             self._draw(outline, marquee=True)
             return None
         if gesture.mode == "resize":
-            fields, path = self._objects[self._ids[0]].resize(gesture.handle, board)
+            item = self._objects[self._ids[0]]
+            edge_handle = item.kind == "image" and gesture.handle >= IMAGE_EDGE_HANDLE_START
+            target = item.handles[gesture.handle] + delta if edge_handle else board
+            fields, path = item.resize(gesture.handle, target)
             self._draw(path)
             return self._request("resize", **fields)
         transform = QTransform()
@@ -274,6 +279,41 @@ class PcbObjectSelection(QObject):
         if gesture.angle:
             return self._request("rotate", **fields, angle=gesture.angle, pivot=center.toTuple())
         return self._request("move", **fields)
+
+    def _commit_drag(self, gesture, board):
+        self._drop_handles()
+        request = self._drag(gesture, board)
+        if "image_size" in request:
+            try:
+                changed = self._prepare_image_stretch(request, gesture.handle)
+            except ValueError as error:
+                changed = False
+                self.error.emit(str(error))
+            if not changed:
+                self.preview.drag_preview_finished.emit(None)
+                self._draw_selection()
+                return
+        self.preview.drag_preview_finished.emit(request)
+        label = {"resize": "Resize PCB object", "move": "Move PCB objects", "rotate": "Rotate PCB objects"}
+        self._commit(label[request["action"]], request)
+
+    def _prepare_image_stretch(self, request, handle):
+        item = self._objects[self._ids[0]]
+        image = item.row
+        axis = request["image_axis"]
+        changed = 0 if axis == "x" else 1
+        initial = image["width"] if changed == 0 else image["height"]
+        if isclose(request["image_size"][changed], initial):
+            return False
+        png, size = stretched_reference_png(image["payload"], request["image_size"], axis)
+        if isclose(size[changed], initial):
+            return False
+        # Move the center by half the actual size change so the opposite edge stays put.
+        center = QPointF(*image["center"])
+        handle_offset = item.handles[handle] - center
+        center += handle_offset * (size[changed] / initial - 1.)
+        request.update(png=png, image_size=size, image_center=center.toTuple())
+        return True
 
     def _marquee(self, gesture, point, board):
         rect = QRectF(gesture.board_start, board).normalized()
@@ -372,11 +412,7 @@ class PcbObjectSelection(QObject):
             if (gesture.running or dragged) and gesture.mode == "marquee":
                 self._marquee(gesture, point, board)
             elif dragged or gesture.angle:
-                self._drop_handles()
-                request = self._drag(gesture, board)
-                self.preview.drag_preview_finished.emit(request)
-                label = {"resize": "Resize PCB object", "move": "Move PCB objects", "rotate": "Rotate PCB objects"}
-                self._commit(label[request["action"]], request)
+                self._commit_drag(gesture, board)
             else:
                 if gesture.running:
                     self.preview.drag_preview_finished.emit(None)

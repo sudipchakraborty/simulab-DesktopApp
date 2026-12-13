@@ -8,7 +8,7 @@ import re
 
 from PySide6.QtCore import QMimeData, QPoint, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QDrag, QFont
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QTabWidget, QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QTabWidget, QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
 
 from ..components import SYMBOL_UNITS_PER_MM
 from ..core.bench import GENERATOR_KIND, GENERATOR_KINDS, GENERATOR_PARAMETERS, PATTERN_KIND, SHAPES
@@ -85,6 +85,12 @@ class LibraryPanel(QWidget):
         layout.addWidget(self.search)
         self.tree = ComponentTree()
         self.tree.setHeaderHidden(True)
+        self.tree.header().setStretchLastSection(False)
+        self.tree.header().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.tree.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.tree.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.tree.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.tree.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.tree.setDragEnabled(True)
         self.tree.setIndentation(14)
         self._folders = LibraryFolderState(self.tree)
@@ -92,10 +98,7 @@ class LibraryPanel(QWidget):
         self.tree.component_clicked.connect(self.preview_requested.emit)
         self.tree.currentItemChanged.connect(lambda *_: self.preview_cleared.emit())
         layout.addWidget(self.tree)
-        help_text = QLabel("Double-click or drag onto Hardware.\nClick a pin, then a pin or wire.\nDouble-click a switch to toggle it.")
-        help_text.setWordWrap(True)
-        help_text.setObjectName("muted")
-        layout.addWidget(help_text)
+        self.tree.setToolTip("Double-click or drag a component onto the schematic.")
         self._rows: dict[str, QTreeWidgetItem] = {}
         self.refresh()
 

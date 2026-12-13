@@ -21,6 +21,7 @@ from ..core.local_files import file_write_lock
 from ..core.netlist import build_nets, endpoint_key, validate_circuit
 from ..core.ports import LOGICAL_CONNECTION_KINDS
 from ..core.registry import ComponentRegistry
+from ..core.variants import catalog_category
 from ..footprints import load_footprint, validate_footprint
 from ..footprints.catalog import catalog_footprint_for, footprint_catalog
 from .power_entry import add_power_entries
@@ -262,6 +263,35 @@ def _wires_without_virtual_ports(circuit: dict, definitions: dict) -> list[dict]
             if endpoint_key(wire["from"]) not in virtual and endpoint_key(wire["to"]) not in virtual]
 
 
+def _can_assign_footprint(model: str, definition: dict) -> bool:
+    return (model not in LOGICAL_CONNECTION_KINDS and model not in _VIRTUAL_INSTRUMENTS
+            and definition.get("kicadOnBoard") is not False)
+
+
+def footprint_component_catalog(definitions: dict[str, dict]) -> dict[str, dict]:
+    """@brief Describe every schematic library entry for the footprint editor.
+    @param definitions Detached definitions from the host component registry.
+    @return A catalog by component ID, with physical terminals and assignment eligibility.
+    """
+    catalog = {}
+    for kind, definition in definitions.items():
+        model = definition.get("engineKind", kind)
+        properties = definition["defaultProperties"]
+        template_kind = definition.get("footprintCatalogKind")
+        eligible = _can_assign_footprint(model, definition)
+        pins = [pin for pin in definition["pins"] if eligible and not str(pin["electricalType"]).startswith("virtual-")]
+        if eligible and not (pins or definition.get("schematicOnly")):
+            eligible = catalog_footprint_for(kind, model, properties, (), template_kind=template_kind) is not None
+        row = {"name": definition["name"], "category": catalog_category(definition["category"]), "pins": pins,
+               "model": model, "properties": properties, "footprintEligible": eligible}
+        if eligible and definition.get("kicadFootprint"):
+            row["kicadFootprint"] = definition["kicadFootprint"]
+        if eligible and template_kind:
+            row["footprintCatalogKind"] = template_kind
+        catalog[kind] = row
+    return catalog
+
+
 def _part_rows(circuit: dict, definitions: dict, physical_wires: list[dict],
                default_bindings: Mapping[str, FootprintBinding]) -> list[dict]:
     used_pins = {endpoint_key(wire[end]) for wire in physical_wires for end in ("from", "to")}
@@ -271,14 +301,15 @@ def _part_rows(circuit: dict, definitions: dict, physical_wires: list[dict],
         identity, kind = part["id"], part["kind"]
         definition = definitions[identity]
         model = definition.get("engineKind", kind)
-        if model in LOGICAL_CONNECTION_KINDS or model in _VIRTUAL_INSTRUMENTS or definition.get("kicadOnBoard") is False:
+        if not _can_assign_footprint(model, definition):
             continue
         pins = [{"id": pin["id"], "label": pin.get("displayLabel", pin["label"]),
                  "used": (identity, pin["id"]) in used_pins} for pin in definition["pins"]
                 if not str(pin["electricalType"]).startswith("virtual-")]
         properties = part["properties"]
         strip = model == "ws2812" and properties.get("count", 1) != 1
-        entry = catalog_footprint_for(kind, model, properties, (pin["id"] for pin in pins))
+        template_kind = definition.get("footprintCatalogKind")
+        entry = catalog_footprint_for(kind, model, properties, (pin["id"] for pin in pins), template_kind=template_kind)
         saved = default_bindings.get(kind)
         if not pins and saved is None and (entry is None or entry.mounting != "mechanical"):
             continue
@@ -293,7 +324,8 @@ def _part_rows(circuit: dict, definitions: dict, physical_wires: list[dict],
             else:
                 configuration_warning = "The modeled coil differs from this reference part. Verify the relay variant before assigning it."
         value = component_captions(part, definition)[1] if model == CAPACITOR_MODEL else None
-        suggested = binding if entry and entry.mounting != "connector" and kind == entry.kind and not configuration_warning else None
+        suggested = (binding if entry and entry.mounting != "connector" and entry.kind in (kind, template_kind)
+                     and not configuration_warning else None)
         if saved is not None:
             issue = footprint_binding_error(saved)
             if issue or not saved.source or saved.excluded:

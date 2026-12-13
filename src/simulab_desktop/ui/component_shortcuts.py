@@ -1,7 +1,7 @@
 """@brief Registry-driven component categories for placement controls."""
 
 from ..core.capacitors import CAPACITOR_CATEGORY
-from ..core.variants import OPTOELECTRONICS
+from ..core.variants import OPTOELECTRONICS, catalog_category
 
 
 _CATEGORY_ORDER = (OPTOELECTRONICS, "Relays", "Switches", "Resistors", CAPACITOR_CATEGORY, "Power",
@@ -15,9 +15,7 @@ def component_categories(registry):
     """
     groups = {}
     for kind, definition in sorted(registry.definitions.items(), key=lambda item: item[1]["name"].casefold()):
-        category = definition["category"]
-        if category.casefold() == "leds":
-            category = OPTOELECTRONICS
+        category = catalog_category(definition["category"])
         groups.setdefault(category, []).append((kind, definition))
     categories = list(_CATEGORY_ORDER)
     categories.extend(sorted(groups.keys() - set(categories), key=str.casefold))

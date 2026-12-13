@@ -3,7 +3,7 @@
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QImage, QPainter
-from PySide6.QtWidgets import QGraphicsSceneContextMenuEvent, QMenu
+from PySide6.QtWidgets import QGraphicsSceneContextMenuEvent, QMenu, QToolButton
 
 from simulab_desktop.core.registry import create_registry
 from simulab_desktop.core.documents import parse_document, serialize_document
@@ -131,7 +131,7 @@ def test_main_window_commits_and_undoes_an_individual_caption_drag(qtbot, tmp_pa
         window.close()
 
 
-def test_component_labels_default_visible_and_round_trip_without_changing_circuit(qtbot, tmp_path, monkeypatch):
+def test_new_component_value_defaults_off_and_toggles_round_trip(qtbot, tmp_path, monkeypatch):
     window = MainWindow(create_registry(), data_dir=tmp_path, restore=False)
     qtbot.addWidget(window, before_close_func=lambda app: setattr(app, "dirty", False))
     window.place_component("led-orange", 210, 160)
@@ -141,13 +141,13 @@ def test_component_labels_default_visible_and_round_trip_without_changing_circui
     baseline = window._circuit_content(window.project)
     window.scene.caption_moved.emit(led.component["id"], "valueOffset", {"x": 5000, "y": 4000})
     assert led.captions["legendOffset"].isVisible()
-    assert led.captions["valueOffset"].isVisible()
-    assert window.scene.sheet_fit_bounds().right() > 5000
-    assert [caption.text() for caption in ground.captions.values() if caption.isVisible()] == ["GND"]
+    assert not led.captions["valueOffset"].isVisible()
+    assert window.scene.sheet_fit_bounds().right() < 5000
+    assert not any(caption.isVisible() for caption in ground.captions.values())
     assert not any(label.isVisible() for label in board._pin_labels)
-    for name, label in (("showReference", "Show designator"), ("showValue", "Show value")):
+    for name, label, checked in (("showReference", "Show designator", True), ("showValue", "Show value", False)):
         checkbox = window.inspector.fields[name]
-        assert checkbox.text() == label and checkbox.isChecked()
+        assert checkbox.text() == label and checkbox.isChecked() is checked
     assert not window.inspector.fields["showPinLabels"].isChecked()
 
     labels = []
@@ -169,15 +169,14 @@ def test_component_labels_default_visible_and_round_trip_without_changing_circui
     window.inspector.fields["showValue"].click()
     assert window.inspector.fields["label"].text() == "Pending label"
     assert window.inspector.component["label"] != "Pending label"
-    assert not led.captions["valueOffset"].isVisible()
-    assert led.captions["legendOffset"].isVisible()
-    assert window.scene.sheet_fit_bounds().right() < 5000
-    window.undo()
     assert led.captions["valueOffset"].isVisible()
-    assert window.inspector.fields["showValue"].isChecked()
-    window.redo()
+    assert led.captions["legendOffset"].isVisible()
+    assert window.scene.sheet_fit_bounds().right() > 5000
+    window.undo()
     assert not led.captions["valueOffset"].isVisible()
-    window.inspector.fields["showValue"].click()
+    assert not window.inspector.fields["showValue"].isChecked()
+    window.redo()
+    assert led.captions["valueOffset"].isVisible()
     window.inspector.fields["showReference"].click()
     assert not led.captions["legendOffset"].isVisible()
     assert led.captions["valueOffset"].isVisible()
@@ -187,14 +186,51 @@ def test_component_labels_default_visible_and_round_trip_without_changing_circui
     assert window._circuit_content(window.project) == baseline
 
     window.scene.select_components([ground.component["id"]])
+    assert not window.inspector.fields["showReference"].isChecked()
+    assert not window.inspector.fields["showValue"].isChecked()
     window.inspector.fields["showValue"].click()
-    assert not any(caption.isVisible() for caption in ground.captions.values())
+    assert [caption.text() for caption in ground.captions.values() if caption.isVisible()] == ["GND"]
     reopened = parse_document(serialize_document(window.document, window.registry), window.registry)
     window.scene.set_project(reopened["circuit"])
     assert not led.captions["legendOffset"].isVisible()
     assert led.captions["valueOffset"].isVisible()
-    assert not ground.captions["valueOffset"].isVisible()
+    assert ground.captions["valueOffset"].isVisible()
+    assert not ground.captions["legendOffset"].isVisible()
     assert reopened["circuit"]["components"][0]["properties"]["showPinLabels"] is True
+
+
+def test_quick_tools_place_unlabeled_grounds_and_a_named_rail(qtbot, tmp_path):
+    window = MainWindow(create_registry(), data_dir=tmp_path, restore=False)
+    qtbot.addWidget(window, before_close_func=lambda app: setattr(app, "dirty", False))
+    window.show()
+    window.code_window.hide()
+    window.view.fit_sheet()
+    expectations = {"power-ground": [], "power-earth": [], "power-analog-ground": [], "power-5v": ["5V"]}
+
+    def visible_captions(component):
+        item = window.scene.parts[component["id"]]
+        return [caption.text() for caption in item.captions.values() if caption.isVisible()]
+
+    for index, (kind, captions) in enumerate(expectations.items()):
+        tool = window.quick_parts.findChild(QToolButton, f"quick-part-{kind}")
+        qtbot.mouseClick(tool, Qt.MouseButton.LeftButton)
+        target = window.view.mapFromScene(QPointF(220 + index * 150, 200))
+        qtbot.mouseClick(window.view.viewport(), Qt.MouseButton.LeftButton, pos=target)
+        component = window.project["components"][-1]
+        assert component["kind"] == kind
+        assert visible_captions(component) == captions
+
+    # An item saved without caption overrides still uses its original display defaults.
+    legacy = window.registry.create("resistor", 300, 350)
+    window.commit_project({**window.project, "components": [*window.project["components"], legacy]})
+    path = tmp_path / "caption-defaults.sml"
+    assert window.save_to(path)
+    assert window.open_path(path, confirm=False)
+    for component in window.project["components"][:-1]:
+        assert visible_captions(component) == expectations[component["kind"]]
+    legacy_reopened = window.project["components"][-1]
+    assert "showValue" not in legacy_reopened["properties"]
+    assert window.scene.parts[legacy["id"]].captions["valueOffset"].isVisible()
 
 
 @pytest.mark.parametrize(("rotation", "flip", "above"), [(0, False, True), (90, False, True),

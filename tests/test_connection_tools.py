@@ -55,7 +55,7 @@ def test_schematic_output_stem_ends_at_the_first_arrowhead(qtbot):
     assert not any(image.pixelColor(x, 17).alpha() for x in range(33, 36))
 
 
-def test_supply_symbols_draw_a_horizontal_bar_without_moving_the_pin(qtbot):
+def test_supply_symbols_draw_a_short_stem_without_moving_the_pin(qtbot):
     from simulab_desktop.ui.port_symbols import paint_port, port_icon, port_layout
 
     registry = create_registry()
@@ -68,13 +68,16 @@ def test_supply_symbols_draw_a_horizontal_bar_without_moving_the_pin(qtbot):
             paint_port(painter, registry.create(kind), show_caption=False)
         finally:
             painter.end()
-        assert all(image.pixelColor(x, 26).alpha() for x in range(30, 55)), kind
-        assert all(image.pixelColor(42, y).alpha() for y in range(26, 62)), kind
-        assert not image.pixelColor(36, 32).alpha(), kind
+        assert all(image.pixelColor(x, 44).alpha() for x in range(30, 55)), kind
+        assert all(image.pixelColor(42, y).alpha() for y in range(44, 62)), kind
+        assert not image.pixelColor(42, 42).alpha(), kind
+        assert not image.pixelColor(36, 50).alpha(), kind
 
         icon = port_icon(kind, QColor("black")).pixmap(28, 18).toImage()
-        assert all(icon.pixelColor(x, 2).alpha() for x in range(10, 19)), kind
-        assert icon.pixelColor(14, 15).alpha(), kind
+        bar_y = next(y for y in range(icon.height()) if icon.pixelColor(10, y).alpha() > 127)
+        tip_y = max(y for y in range(icon.height()) if icon.pixelColor(14, y).alpha() > 127)
+        assert all(icon.pixelColor(x, bar_y).alpha() for x in range(10, 19)), kind
+        assert 6 <= tip_y - bar_y <= 8, kind
 
 
 def test_named_rails_span_sheets_and_use_a_fallback_only_without_the_explicit_source():
@@ -184,7 +187,7 @@ def test_sheet_connector_placement_and_navigation_follow_saved_net_names(qtbot, 
         sender = place_connector("sheet-1", "output-port", "ENABLE", QPointF(400, 200))
         match = place_connector("sheet-2", "input-port", "ENABLE", QPointF(500, 250))
         place_connector("sheet-3", "input-port", "enable", QPointF(500, 250))
-        path = tmp_path / "connectors.simulab.json"
+        path = tmp_path / "connectors.sml"
         assert window.save_to(path)
         assert window.open_path(path, confirm=False)
         window._show_sheet("sheet-1")

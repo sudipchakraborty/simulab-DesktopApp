@@ -10,6 +10,7 @@ import tempfile
 from types import MappingProxyType
 
 from ..core.capacitors import CAPACITOR_FOOTPRINT_ALIASES
+from ..core.variants import GROUPED_N16R8_KIND, N16R8_KIND
 from ..paths import resource_path
 from .files import export_kicad_footprint, load_footprint
 
@@ -28,6 +29,7 @@ _HEADER = re.compile(r'\A\s*\(footprint\s+(?:"(?:[^"\\]|\\.)*"|[^\s()]+)')
 class CatalogFootprint:
     """@brief One electrical package, connector, or pinless mechanical footprint.
     @param model_properties Numeric model values required for automatic package selection.
+    @param native_kind Canonical component kind for shared native geometry.
     """
 
     kind: str
@@ -38,11 +40,12 @@ class CatalogFootprint:
     note: str
     evidence: tuple[str, ...]
     model_properties: Mapping[str, float] = field(default_factory=lambda: MappingProxyType({}))
+    native_kind: str | None = None
 
     @property
     def board_source(self) -> str:
         """@brief Return the stable source ID written to a PCB project."""
-        return f"SimuLabCatalog:{self.kind}" if self.source.startswith("native:") else self.source
+        return f"SimuLabCatalog:{self.native_kind or self.kind}" if self.source.startswith("native:") else self.source
 
     def native_path(self, directory: Path = _BUILTIN_DIRECTORY) -> Path | None:
         """@brief Resolve a bundled native design under the injected catalog directory."""
@@ -122,23 +125,28 @@ def footprint_catalog(directory: str | Path = _BUILTIN_DIRECTORY) -> Mapping[str
     for alias, reference in CAPACITOR_FOOTPRINT_ALIASES.items():
         if alias not in profiles and reference in profiles:
             profiles[alias] = replace(profiles[reference], kind=alias)
+    if GROUPED_N16R8_KIND not in profiles and N16R8_KIND in profiles:
+        # Both schematic presentations describe the same physical controller.
+        profiles[GROUPED_N16R8_KIND] = replace(profiles[N16R8_KIND], kind=GROUPED_N16R8_KIND, native_kind=N16R8_KIND)
     return MappingProxyType(profiles)
 
 
 def catalog_footprint_for(kind: str, model: str, properties: Mapping[str, object],
-                          pin_ids: Iterable[str]) -> CatalogFootprint | None:
+                          pin_ids: Iterable[str], *, template_kind: str | None = None) -> CatalogFootprint | None:
     """@brief Find the verified package profile for a simulator kind and its active terminal IDs.
     @param kind Specific registered component kind.
     @param model Built-in simulation model behind the component.
     @param properties Active defaults or instance settings used to distinguish variants.
     @param pin_ids The component's physical pin IDs, excluding virtual terminals.
+    @param template_kind Optional verified catalog component from which this part was authored.
     @return A package profile with matching pins, or None when it requires manual assignment.
     """
     catalog = footprint_catalog()
     if model == "ws2812" and properties.get("count", 1) != 1:
         entry = catalog.get("ws2812-strip")
     else:
-        entry = catalog.get(kind, catalog.get(model))
+        template = catalog.get(template_kind) if isinstance(template_kind, str) else None
+        entry = catalog.get(kind) or template or catalog.get(model)
     return entry if entry is not None and entry.pins.keys() == set(pin_ids) else None
 
 
@@ -179,7 +187,7 @@ def export_footprint_library(
                 _copy_stock_geometry(entry, stock_root, library / filename)
             else:
                 footprint = load_footprint(native)
-                if footprint.component_kind != kind:
+                if footprint.component_kind != (entry.native_kind or kind):
                     raise ValueError(f"{entry.label} has a mismatched native component kind.")
                 export_kicad_footprint(library / filename, replace(footprint, name=kind), entry.pins)
             records[kind] = {
