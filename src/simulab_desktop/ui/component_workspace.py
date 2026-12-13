@@ -19,9 +19,11 @@ class ComponentDesignWorkspace(QDialog):
     @param assignments Store for the physical footprint assigned to each component.
     @param initial_kind Optional component kind selected on the host canvas.
     @param parent Optional owner of the modeless native window.
+    @param recovery_directory Optional local folder for unfinished footprint snapshots.
     """
 
-    def __init__(self, library, components, *, directory, assignments, initial_kind=None, parent=None):
+    def __init__(self, library, components, *, directory, assignments, initial_kind=None, parent=None,
+                 recovery_directory=None):
         super().__init__(parent)
         self.setObjectName("componentEditor")
         self.setWindowTitle("Component & Footprint Editors")
@@ -31,7 +33,8 @@ class ComponentDesignWorkspace(QDialog):
         self._folder_task = None
 
         self.footprint_pane = ModelFootprintEditor(components, directory=directory, assignments=assignments,
-                                                  request_selection=self.select_kind)
+                                                  request_selection=self.select_kind,
+                                                  recovery_directory=recovery_directory)
         self.footprint = self.footprint_pane.native
         self._confirmed_selection = None
         self.component = ComponentEditorPanel(library, initial_kind=initial_kind, compact=True,
@@ -153,6 +156,18 @@ class ComponentDesignWorkspace(QDialog):
         """
         self.footprint_pane.set_components(components)
         self.component.refresh_library_entries()
+
+    def autosave(self) -> str | None:
+        """@brief Checkpoint the symbol and footprint independently."""
+        errors = []
+        for editor in (self.component, self.footprint_pane):
+            try:
+                error = editor.autosave()
+            except (ValueError, OSError) as failure:
+                error = str(failure)
+            if error:
+                errors.append(error)
+        return " ".join(errors) or None
 
     def show_editor(self, *, focus_footprint: bool = False) -> None:
         """@brief Restore the shared window and focus the pane requested by the host.

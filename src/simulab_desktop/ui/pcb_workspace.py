@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections import deque
+from dataclasses import replace
 from hashlib import sha256
 import json
 from pathlib import Path
 import shutil
+from uuid import uuid4
 
 from PySide6.QtCore import QFileSystemWatcher, QSignalBlocker, QThreadPool, QTimer, Qt, Signal, Slot
 from PySide6.QtGui import QActionGroup, QKeySequence
@@ -16,7 +18,7 @@ from PySide6.QtWidgets import (
     QStackedWidget, QTabWidget, QVBoxLayout, QWidget,
 )
 
-from ..core.local_files import write_atomic_text
+from ..core.local_files import write_atomic_bytes, write_atomic_text
 from ..pcb.commands import COMMAND_HELP, parse_pcb_command
 from ..pcb.edit_history import record_board_edit
 from ..pcb.kicad import KiCadToolchain, _digest
@@ -75,6 +77,7 @@ class PcbWorkspace(QDialog):
     @param circuit_provider Callable returning the current simulation circuit.
     @param directory Default directory for saving and opening PCB projects.
     @param footprint_directory Default directory for browsing SimuLab footprint designs.
+    @param recovery_directory Optional directory for drafts without a safe settings destination.
     @param default_bindings Optional callback supplying the saved defaults keyed by component kind.
     @param board_service Optional local implementation of board storage, drawing, and editing.
     @param simulation_source Optional callback returning a stable token for the active schematic.
@@ -84,7 +87,7 @@ class PcbWorkspace(QDialog):
 
     simulation_synced = Signal(object, object)
 
-    def __init__(self, registry, *, circuit_provider, directory, footprint_directory, default_bindings=None,
+    def __init__(self, registry, *, circuit_provider, directory, footprint_directory, recovery_directory=None, default_bindings=None,
                  board_service=None, simulation_source=None, confirm_save_on_close=None, parent=None):
         super().__init__(parent)
         self.setWindowFlag(Qt.WindowType.CustomizeWindowHint)
@@ -103,6 +106,7 @@ class PcbWorkspace(QDialog):
         self._confirm_save_on_close = confirm_save_on_close
         self.default_bindings = default_bindings or (lambda: {})
         self.directory = Path(directory)
+        self._recovery_directory = Path(recovery_directory) if recovery_directory is not None else self.directory / "drafts"
         self._view_settings = self.directory / ".simulab-pcb-view.json"
         self._theme = self._load_view_theme()
         self.footprint_directory = Path(footprint_directory)
@@ -189,6 +193,69 @@ class PcbWorkspace(QDialog):
         """@brief Snapshot the PCB name, draft dimensions and per-part bindings."""
         return PcbProject(self.name.text().strip(), self.width.value_mm(), self.height.value_mm(), self.assignments.bindings)
 
+    def autosave(self) -> str | None:
+        """@brief Store pending PCB settings without interrupting editing or showing a file chooser.
+        @return An error message if the named project required recovery or saving failed.
+        """
+        if self._loading or self._task is not None or self._board_edit_active or self._edit_queue:
+            return None
+        project = self.project
+        checkpoint = (project, self._shown_revision)
+        if project == self._loaded or checkpoint == self._recovered_project:
+            return None
+        reason = ""
+        if self._manifest is not None:
+            try:
+                with pcb_project_write(self._manifest, self._manifest_revision):
+                    self._manifest_revision = save_pcb_project(self._manifest, project)
+            except (OSError, ValueError) as error:
+                reason = str(error)
+            else:
+                self._loaded = project
+                self._recovered_project = None
+                self._set_title()
+                self._notify(f"Autosaved {self._manifest.name}.")
+                return None
+        try:
+            self._recover_project(project)
+        except (OSError, ValueError) as error:
+            return str(error)
+        self._recovered_project = checkpoint
+        self._notify("PCB recovery saved.", str(self._recovery_manifest))
+        return reason or None
+
+    def _recover_project(self, project):
+        manifest = self._recovery_manifest
+        sources = {}
+        if self._board is not None:
+            for suffix in (".kicad_pcb", ".kicad_pro", ".kicad_dru"):
+                source = self._board.with_suffix(suffix)
+                if suffix == ".kicad_pcb" or source.is_file():
+                    sources[suffix] = source
+        revisions = {suffix: _digest(path) for suffix, path in sources.items()}
+        board_changed = revisions != self._recovered_boards
+        if board_changed:
+            # Publish a new generation if its companion files differ from the previous recovery.
+            manifest = self._recovery_directory / f"pcb-{uuid4().hex}{_PROJECT_SUFFIX}"
+        created = []
+        try:
+            if board_changed:
+                target = board_path_for(manifest)
+                for suffix, source in sources.items():
+                    raw = source.read_bytes()
+                    if sha256(raw).hexdigest() != revisions[suffix]:
+                        raise ValueError("The board changed while making a recovery copy. Autosave will retry.")
+                    destination = target.with_suffix(suffix)
+                    write_atomic_bytes(destination, raw)
+                    created.append(destination)
+            # The usual Open command can now find the entire recovery before the manifest is published.
+            save_pcb_project(manifest, project if project.name else replace(project, name="Untitled PCB"))
+        except (OSError, ValueError):
+            for destination in created:
+                destination.unlink(missing_ok=True)
+            raise
+        self._recovery_manifest, self._recovered_boards = manifest, revisions
+
     def _menu_action(self, menu, text, name, callback, *, board=False):
         action = menu.addAction(text, callback)
         action.setObjectName(name)
@@ -216,6 +283,7 @@ class PcbWorkspace(QDialog):
         file_menu = bar.addMenu("&File")
         for text, name, callback in (
             ("New", "pcbNew", self._new), ("Open…", "pcbOpen", self._open),
+            ("Open Recovery…", "pcbOpenRecovery", self._open_recovery),
             ("Save", "pcbSave", self._save), ("Save As…", "pcbSaveAs", self._save_as),
         ):
             self._menu_action(file_menu, text, name, callback)
@@ -1268,6 +1336,9 @@ class PcbWorkspace(QDialog):
         self._undo.clear()
         self._redo.clear()
         self._route_defaults_loaded = False
+        self._recovery_manifest = self._recovery_directory / f"pcb-{uuid4().hex}{_PROJECT_SUFFIX}"
+        self._recovered_project = None
+        self._recovered_boards = {}
         self._route_action.setChecked(False)
         self.preview.set_route_mode(False)
         self.route_controls.set_routing_mode(False)
@@ -1557,6 +1628,14 @@ class PcbWorkspace(QDialog):
             self, "Open PCB Project or Board", str(self.directory),
             "PCB Projects and Boards (*.simulab-pcb.json *.kicad_pcb);;SimuLab PCB Projects (*.simulab-pcb.json);;KiCad PCB Boards (*.kicad_pcb)",
         )
+        if chosen:
+            self.open_board(chosen, confirm=False)
+
+    def _open_recovery(self) -> None:
+        if not self._confirm_leave():
+            return
+        chosen, _ = QFileDialog.getOpenFileName(self, "Open PCB Recovery", str(self._recovery_directory),
+                                               "SimuLab PCB Recovery (*.simulab-pcb.json)")
         if chosen:
             self.open_board(chosen, confirm=False)
 

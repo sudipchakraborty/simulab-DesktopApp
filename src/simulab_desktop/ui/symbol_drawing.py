@@ -148,12 +148,12 @@ class SymbolDrawingDialog(QDialog):
     @param grid_settings Optional shared display-unit and grid settings from the editor.
     @param pin_lengths Optional explicit pin lengths in schematic units, keyed by pin ID.
     @param initial_object Optional initial row in the detached drawing object list.
-    @param save_drawing Optional callback that receives the drawing and whether it is closing.
+    @param save_drawing Optional callback that receives the drawing, closing flag and autosave flag.
         Return None for success or an error message to keep the dialog open.
     """
 
     def __init__(self, component, definition, artwork, parent=None, *, grid_settings=None, pin_lengths=None,
-                 initial_object=None, save_drawing: Callable[[SymbolDrawingDialog, bool], str | None] | None = None):
+                 initial_object=None, save_drawing: Callable[[SymbolDrawingDialog, bool, bool], str | None] | None = None):
         super().__init__(parent)
         self._save_drawing = save_drawing
         self._saving_drawing = False
@@ -735,15 +735,22 @@ class SymbolDrawingDialog(QDialog):
         """@brief Save the drawing when the window or Close button requests closure."""
         event.setAccepted(not self.isVisible() or self._save(closing=True))
 
-    def _save(self, *, closing: bool) -> bool:
+    def autosave(self) -> str | None:
+        """@brief Save completed edits without interrupting an active tool or focused input."""
+        if not self._saving_drawing and not self._save(closing=False, automatic=True):
+            return self._save_error.text()
+        return None
+
+    def _save(self, *, closing: bool, automatic=False) -> bool:
         if self._saving_drawing:
             return False
         self._saving_drawing = True
         try:
-            if (focused := self.focusWidget()) is not None:
-                focused.clearFocus()
-            self.view.finish_path()
-            error = self._save_drawing(self, closing) if self._save_drawing is not None else None
+            if not automatic:
+                if (focused := self.focusWidget()) is not None:
+                    focused.clearFocus()
+                self.view.finish_path()
+            error = self._save_drawing(self, closing, automatic) if self._save_drawing is not None else None
             if error is not None:
                 self.status.clear()
                 self._save_error.setText(f"Could not save drawing. {error}")
@@ -752,7 +759,7 @@ class SymbolDrawingDialog(QDialog):
             self._save_error.hide()
             if closing:
                 super().accept()
-            else:
+            elif not automatic:
                 self.status.setText("Drawing saved.")
             return True
         finally:

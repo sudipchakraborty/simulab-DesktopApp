@@ -149,6 +149,7 @@ class ComponentEditorPanel(QWidget):
         self._pins: list[PinDesign] = []
         self._property_fields = {}
         self._baseline: ComponentDesign | None = None
+        self._drawing_dialog = None
         self.grid_settings = EditorGridSettings(self, preferences=preferences, schematic=True)
 
         layout = QVBoxLayout(self)
@@ -304,6 +305,9 @@ class ComponentEditorPanel(QWidget):
             header.addWidget(import_symbol)
         self.edit_drawing_button = _button("Edit Drawing…", "editComponentDrawing", self._edit_drawing, icon="edit")
         header.addWidget(self.edit_drawing_button)
+        self.recover_button = _button("Recover Symbol…", "recoverComponentDraft", self._recover_draft)
+        self.recover_button.setVisible(self.library.recovery_path.is_file())
+        header.addWidget(self.recover_button)
         if not compact:
             header.addWidget(self.external_edit_button)
         header.addWidget(_button("Pins", "editComponentPins", self._open_pins, icon="pins"))
@@ -500,11 +504,11 @@ class ComponentEditorPanel(QWidget):
                                 artwork=compact_resistor_artwork(kind))
         return replace(draft, kind=kind, category=definition["category"], description=definition["description"])
 
-    def _load(self, design, *, stock_kind="", importing=False):
+    def _load(self, design, *, stock_kind="", importing=False, recovering=False):
         self._loading = True
         try:
             self._import_draft = importing
-            self._entry_kind = design.kind if design and not importing else ""
+            self._entry_kind = design.kind if design and not (importing or recovering) else ""
             self._stock_kind = stock_kind
             self._read_only_stock = bool(stock_kind and stock_kind not in self._editable_stock)
             if design is None:
@@ -553,7 +557,7 @@ class ComponentEditorPanel(QWidget):
             self._pins = list(design.pins)
             self._show_pins()
             self._show_properties(design.properties)
-            self._baseline = None if importing else self.design()
+            self._baseline = None if importing or recovering else self.design()
             if self._read_only_stock:
                 guidance = "Read-only catalog symbol. Inspect its drawing, pins, and parameters."
             elif not design.model:
@@ -571,6 +575,44 @@ class ComponentEditorPanel(QWidget):
 
     def _current_entry(self):
         return self._entry_kind or self._stock_kind or (_KICAD_DRAFT_ENTRY if self._import_draft else "")
+
+    def _recover_draft(self):
+        try:
+            draft = self.library.load_recovery()
+            if draft.model and draft.model not in self._model_defs:
+                raise ValueError("The recovered component's simulation model is unavailable.")
+        except (ValueError, OSError) as error:
+            self.status.setText(f"Could not recover the symbol draft. {error}")
+            return
+        if not self.confirm_close() or not self._can_select_kind(draft.model):
+            return
+        kind = self.library.available_kind(component_kind_from_name(draft.name)) if draft.name else ""
+        self._load(replace(draft, kind=kind, kicad_origin=""), importing=not draft.model, recovering=True)
+        self.selection_changed.emit(self.selected_kind)
+        self.status.setText("Recovered the drawing as a component draft. Save to add it to the library.")
+
+    def _checkpoint_draft(self, draft, error=None):
+        try:
+            self.library.save_recovery(draft)
+        except (ValueError, OSError) as failure:
+            return f"{error} Recovery also failed. {failure}" if error else str(failure)
+        self.recover_button.show()
+        return f"{error} A symbol recovery draft was saved." if error else None
+
+    def autosave(self) -> str | None:
+        """@brief Checkpoint completed drawing edits or the visible component draft."""
+        if self._loading or self._read_only_stock:
+            return None
+        if self._drawing_dialog is not None:
+            return self._drawing_dialog.autosave()
+        draft = self.design()
+        if draft == self._baseline:
+            return None
+        source = self._entry_kind or self._stock_kind
+        if source and self._save_design(replace(draft, kind=source), creating=False,
+                                        update_stock=bool(self._stock_kind), background=True):
+            return None
+        return self._checkpoint_draft(draft, self.status.text() if source else None)
 
     def refresh_library_entries(self):
         """@brief Refresh available library parts without replacing the current draft."""
@@ -893,35 +935,43 @@ class ComponentEditorPanel(QWidget):
         component = {**_preview_component(preview), "label": draft.name}
         checkpoint = draft
 
-        def save_drawing(drawing, closing):
+        def save_drawing(drawing, closing, automatic):
             nonlocal checkpoint
             fields = _symbol_drawing_fields(draft, drawing, original_height, editable_lens)
             changes = {name: value for name, value in fields.items() if getattr(checkpoint, name) != value}
-            error = self._save_drawing(drawing, changes, closing=closing)
-            if error is None:
+            error = self._save_drawing(drawing, changes, closing=closing, automatic=automatic)
+            if error is None and (not automatic or self._entry_kind or self._stock_kind):
                 checkpoint = replace(checkpoint, **changes)
             return error
 
         dialog = SymbolDrawingDialog(component, definition, artwork, self,
                                      grid_settings=self.grid_settings, initial_object=initial_object,
                                      save_drawing=save_drawing)
-        dialog.exec()
-        dialog.deleteLater()
+        self._drawing_dialog = dialog
+        try:
+            dialog.exec()
+        finally:
+            self._drawing_dialog = None
+            dialog.deleteLater()
 
-    def _save_drawing(self, drawing, changes, *, closing):
+    def _save_drawing(self, drawing, changes, *, closing, automatic=False):
         """@brief Save the drawing, or retain a new component draft on automatic close.
         @return Error to show in the drawing window, or None on success.
         """
         source = self._entry_kind or self._stock_kind
-        if not changes and (source or closing):
+        draft = self.design()
+        if not changes and (closing or (automatic and draft == self._baseline) or (source and not automatic)):
             return None
-        edited = replace(self.design(), **changes)
+        edited = replace(draft, **changes)
         if source:
-            saved = replace(self._baseline, kind=source, **changes)
             updated = replace(edited, kind=source)
+            saved = updated if automatic else replace(self._baseline, kind=source, **changes)
             if not self._save_design(saved, creating=False, update_stock=bool(self._stock_kind), editor_draft=updated):
-                return self.status.text()
+                error = self.status.text()
+                return self._checkpoint_draft(edited, error) if automatic else error
             return None
+        if automatic:
+            return self._checkpoint_draft(edited)
         if not closing:
             name = edited.name
             if not name:
@@ -1050,7 +1100,7 @@ class ComponentEditorPanel(QWidget):
         kind = self.library.available_kind(component_kind_from_name(name))
         self._save_design(replace(draft, kind=kind, name=name, kicad_origin=""), creating=True)
 
-    def _save_design(self, draft, *, creating, update_stock=False, editor_draft=None):
+    def _save_design(self, draft, *, creating, update_stock=False, editor_draft=None, background=False):
         previous = self.selected_kind
         try:
             if creating and draft.kind in self.library.designs:
@@ -1060,7 +1110,11 @@ class ComponentEditorPanel(QWidget):
             self.status.setText(str(error))
             return False
         stored = self.library.designs[draft.kind]
-        if editor_draft is None or editor_draft == draft:
+        if background:
+            self._entry_kind, self._stock_kind = draft.kind, ""
+            self._baseline = stored
+            self.refresh_library_entries()
+        elif editor_draft is None or editor_draft == draft:
             self._load(stored)
         else:
             self._load(editor_draft)

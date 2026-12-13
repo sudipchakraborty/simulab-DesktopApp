@@ -10,16 +10,21 @@ from .schematic_grid import SchematicGridSettings
 
 
 DEFAULT_SCHEMATIC_ROTATION_STEP = 90
+AUTOSAVE_MINUTES_SETTING = "autosaveMinutes"
+DEFAULT_AUTOSAVE_MINUTES = 5
+MIN_AUTOSAVE_MINUTES = 1
+MAX_AUTOSAVE_MINUTES = 60
 
 
 class EditorPreferences(QObject):
-    """@brief Store display defaults apart from geometry and project data."""
+    """@brief Store shared authoring and workspace preferences apart from project data."""
 
     unit_changed = Signal(str)
     measurement_unit_changed = Signal(str)
     cursor_mode_changed = Signal(str)
     schematic_grid_changed = Signal(SchematicGridSettings)
     center_guides_changed = Signal(CenterGuideSettings)
+    autosave_minutes_changed = Signal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -30,6 +35,7 @@ class EditorPreferences(QObject):
         self._schematic_colors = SchematicColorProfile()
         self._schematic_grid = SchematicGridSettings()
         self._center_guides = CenterGuideSettings()
+        self._autosave_minutes = DEFAULT_AUTOSAVE_MINUTES
 
     @property
     def unit(self) -> str:
@@ -65,6 +71,21 @@ class EditorPreferences(QObject):
     def schematic_colors(self) -> SchematicColorProfile:
         """@return Active application-wide schematic color choices."""
         return self._schematic_colors
+
+    @property
+    def autosave_minutes(self) -> int:
+        """@brief Return the interval between automatic saves in minutes."""
+        return self._autosave_minutes
+
+    def set_autosave_minutes(self, minutes: int) -> None:
+        """@brief Set the shared autosave interval, using the default for invalid profile values.
+        @param minutes Whole minutes from 1 through 60.
+        """
+        if type(minutes) is not int or not MIN_AUTOSAVE_MINUTES <= minutes <= MAX_AUTOSAVE_MINUTES:
+            minutes = DEFAULT_AUTOSAVE_MINUTES
+        if minutes != self._autosave_minutes:
+            self._autosave_minutes = minutes
+            self.autosave_minutes_changed.emit(minutes)
 
     def set_schematic_colors(self, overrides) -> None:
         """@brief Apply saved RGB schematic colors with defaults for omitted roles.

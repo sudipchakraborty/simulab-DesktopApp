@@ -1036,3 +1036,15 @@ Status: completed and verified. Requested by the user: understand the browser ap
 
 - Passed 306 Windows tests and 2 subtests covering the changed editors, library persistence, schematic output, runtime, PCB mapping, and installed KiCad round trips.
 - Built the Python wheel and verified all 27 changed source files against their packaged contents. Python compilation and the Git whitespace checks passed.
+
+## 2026-12-13 - Ctrl+click selection and timed desktop autosave
+
+- In **Edit Symbol Drawing**, Ctrl+click toggles individual drawing objects and terminals in the selection. The Properties panel can apply a shared stroke width or other common edit to the resulting group in one undo step.
+- **Edit → Global parameters → Autosave interval** accepts 1–60 minutes and defaults to 5. A shared timer checkpoints open schematic and code work, symbol and footprint drafts, and PCB project settings. Named files use their existing revision checks. SimuLab writes recovery copies for unfinished or conflicting work, including active KiCad pad edits made inside SimuLab.
+- Restore symbol drafts with **Recover Symbol**, footprint drafts from the **Open** button's right-click menu, and PCB drafts with **File → Open Recovery**. The regular schematic recovery remains available on startup.
+- Passed 136 Windows symbol and settings tests, 59 footprint and PCB integration tests, and 13 focused autosave tests on the final rerun. Python compilation and `git diff --check` passed.
+
+### Release verification
+
+- The timer waits while a Save or Discard confirmation is open. Windows tests verified both choices and confirmed that the timer leaves the file revision alone during the prompt.
+- Passed 183 Windows release tests and a 30-test autosave and close rerun after the prompt fix. The rebuilt Python wheel matched all 11 changed source files. Python compilation and the Git whitespace checks passed.

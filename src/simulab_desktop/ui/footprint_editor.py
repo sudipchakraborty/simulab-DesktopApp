@@ -5,17 +5,21 @@ from __future__ import annotations
 from dataclasses import replace
 from math import hypot
 from pathlib import Path
+from uuid import uuid4
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
-    QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSplitter,
+    QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSplitter,
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from ..core.history import History
-from ..footprints import Footprint, Pad, export_kicad_footprint, load_footprint, save_footprint, validate_footprint
+from ..footprints import Footprint, Pad, export_kicad_footprint, validate_footprint
+from ..footprints.files import (FOOTPRINT_DRAFT_SUFFIX, footprint_revision, load_footprint_draft,
+                                load_footprint_snapshot, save_footprint_draft, save_footprint_snapshot)
+from ..paths import resource_path
 from .editor_grid import EditorGridControls, EditorGridSettings, LengthSpinBox, format_length_mm
 from .editor_icons import set_editor_icon
 from .footprint_canvas_tools import BODY_OUTLINE
@@ -45,6 +49,18 @@ def _button(text, name, callback, icon=None):
     if icon is not None:
         set_editor_icon(button, icon)
     return button
+
+
+def add_footprint_recovery_action(button, open_recovery):
+    """@brief Add an Open Recovery command to the footprint Open button's context menu.
+    @param button Existing footprint Open control.
+    @param open_recovery Callable that opens the recovery file chooser.
+    """
+    button.setToolTip("Open a footprint. Right-click to open the recovery folder.")
+    menu = QMenu(button)
+    menu.addAction("Open Recovery…", open_recovery)
+    button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+    button.customContextMenuRequested.connect(lambda position: menu.popup(button.mapToGlobal(position)))
 
 
 def _combo(name, entries=()):
@@ -77,6 +93,7 @@ class FootprintEditorPanel(QWidget):
     """@brief Edit physical pads and optional body geometry for a catalog component.
     @param components Component catalog with physical pin definitions and optional footprintEligible flags.
     @param directory Default local directory for native footprint and KiCad file dialogs.
+    @param recovery_directory Optional directory for editing snapshots awaiting a first save or repair.
     @param initial_kind Optional kind to select when opening a fresh editor.
     @param compact Stack the top view and scrollable pad controls in a narrow pane.
     @param managed Let the host own source commands and disable a selector left inside the panel.
@@ -89,7 +106,7 @@ class FootprintEditorPanel(QWidget):
 
     draft_changed = Signal()
 
-    def __init__(self, components, *, directory, initial_kind=None, compact=False, managed=False,
+    def __init__(self, components, *, directory, recovery_directory=None, initial_kind=None, compact=False, managed=False,
                  component_requested=None, appearance_requested=None, edit_in_kicad_requested=None,
                  close_requested=None, parent=None):
         super().__init__(parent)
@@ -98,11 +115,13 @@ class FootprintEditorPanel(QWidget):
         self._component_requested = component_requested
         self._pads: list[Pad] = []
         self._path: Path | None = None
+        self._revision: str | None = None
         self._updating = False
         self._kind = ""
         self._pin_labels = {}
         self._pad_scroll = None
         self.directory = Path(directory)
+        self._recovery_directory = Path(recovery_directory) if recovery_directory is not None else self.directory / "drafts"
         self.grid_settings = EditorGridSettings(self, spacing_mm=0.5)
 
         layout = QVBoxLayout(self)
@@ -133,7 +152,9 @@ class FootprintEditorPanel(QWidget):
         commands = QHBoxLayout()
         if not managed:
             commands.addWidget(_button("New", "newFootprint", self._new, None if compact else "new"))
-            commands.addWidget(_button("Open…", "openFootprint", self._open, None if compact else "open"))
+            open_button = _button("Open…", "openFootprint", self._open, None if compact else "open")
+            add_footprint_recovery_action(open_button, lambda: self._open(recovery=True))
+            commands.addWidget(open_button)
         self._undo_button = _button("Undo", "undoFootprintEdit", self._undo, None if compact else "undo")
         self._redo_button = _button("Redo", "redoFootprintEdit", self._redo, None if compact else "redo")
         for button, shortcut in ((self._undo_button, QKeySequence.StandardKey.Undo),
@@ -200,18 +221,59 @@ class FootprintEditorPanel(QWidget):
         return tuple(pin for pin in self._components[kind].get("pins", ())
                      if not str(pin.get("electricalType", "")).startswith("virtual-"))
 
-    def show_document(self, document: Footprint, path: Path | None = None, *, notice: str = "") -> None:
+    def show_document(self, document: Footprint, path: Path | None = None, *, notice: str = "", revision=None,
+                      recovered=False) -> None:
         """@brief Display a source resolved by the host after it checks the current draft.
         @param document Footprint and logical pin mapping to show.
         @param path Optional writable destination for the ordinary Save command.
         @param notice Optional status line describing the newly loaded document.
+        @param revision Expected file digest from a verified source snapshot.
+        @param recovered Whether the document needs a first normal Save after recovery.
         """
-        self._show_document(document, path)
+        if path is not None and revision is None:
+            try:
+                stored, stored_revision = load_footprint_snapshot(path)
+                if stored == document:
+                    revision = stored_revision
+            except (OSError, ValueError):
+                pass
+        self._show_document(document, path, revision=revision, recovered=recovered)
         self._notify(notice)
 
     def has_unsaved_changes(self) -> bool:
         """@brief Report whether the current native geometry or mapping has changed."""
         return self.footprint() != self._clean
+
+    def autosave(self) -> str | None:
+        """@brief Save current geometry without opening dialogs or confirming a PCB assignment.
+        @return An error message when the regular file required recovery or the draft could not be stored.
+        """
+        document = self.footprint()
+        if document == self._clean or document == self._autosaved_draft or not self.is_footprint_eligible(self._kind):
+            return None
+        reason = ""
+        if self._can_autosave_in_place():
+            try:
+                self._store_document(self._path, document, self._revision)
+            except (OSError, ValueError) as error:
+                reason = str(error)
+            else:
+                self._notify(f"Autosaved {self._path.name}.")
+                return None
+        try:
+            save_footprint_draft(self._recovery_path, document)
+        except (OSError, ValueError) as error:
+            return str(error)
+        self._autosaved_draft = document
+        self._notify(f"Footprint recovery saved to {self._recovery_path}.")
+        return reason or None
+
+    def _can_autosave_in_place(self):
+        if self._path is None:
+            return False
+        source = self._path.resolve()
+        managed = (resource_path("pcb-footprints"), self.directory / "model-footprints", self.directory / "kicad-libraries")
+        return not any(source.is_relative_to(folder.resolve()) for folder in managed)
 
     def focus_editor(self) -> None:
         """@brief Focus the component selector when the host opens this pane."""
@@ -500,13 +562,17 @@ class FootprintEditorPanel(QWidget):
             self.body_width.value_mm(), self.body_height.value_mm(), body_line_width=self.body_line_width.value_mm(),
         )
 
-    def _show_document(self, footprint: Footprint, path: Path | None = None):
+    def _show_document(self, footprint: Footprint, path: Path | None = None, *, revision=None, recovered=False):
         self._path = path
+        self._revision = revision
+        self._recovery_path = self._recovery_directory / f"footprint-{uuid4().hex}{FOOTPRINT_DRAFT_SUFFIX}"
+        self._autosaved_draft = footprint if recovered else None
         self.preview.clear_selection()
         self.preview.fit_view()
         self._load_draft(footprint, 0)
-        self._clean = self.footprint()
-        self._history = History(self._clean)
+        current = self.footprint()
+        self._clean = None if recovered else current
+        self._history = History(current)
         self._refresh_history()
         if self._pad_scroll is not None:
             self._pad_scroll.verticalScrollBar().setValue(0)
@@ -839,30 +905,37 @@ class FootprintEditorPanel(QWidget):
         if self.confirm_leave():
             self._show_document(Footprint("", self._kind))
 
-    def _open(self):
+    def _open(self, *, recovery=False):
         if not self.confirm_leave():
             return
-        path, _ = QFileDialog.getOpenFileName(self, "Open Footprint", str(self.directory), "SimuLab footprint (*.json)")
+        directory = self._recovery_directory if recovery else self.directory
+        path, _ = QFileDialog.getOpenFileName(self, "Open Footprint", str(directory), "SimuLab footprint (*.json)")
         if not path:
             return
         try:
-            document = load_footprint(path)
+            recovered = path.casefold().endswith(FOOTPRINT_DRAFT_SUFFIX)
+            document, revision = (load_footprint_draft(path), None) if recovered else load_footprint_snapshot(path)
             if document.component_kind not in self._components:
                 raise ValueError(f"Component '{document.component_kind}' is unavailable in the current catalog.")
             if not self.is_footprint_eligible(document.component_kind):
                 raise ValueError(f"Component '{document.component_kind}' has no physical PCB footprint.")
             pins = [pin["id"] for pin in self.physical_pins(document.component_kind)]
-            self._require_valid(document, pins)
+            if not recovered:
+                self._require_valid(document, pins)
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, "Footprint could not be opened", str(error))
             return
-        self._show_document(document, Path(path))
-        self._notify(f"Opened {Path(path).name}")
+        self._show_document(document, None if recovered else Path(path), revision=revision, recovered=recovered)
+        self._notify("Recovered footprint draft. Use Save to give it a destination." if recovered else f"Opened {Path(path).name}")
 
     def _require_valid(self, document, pins):
         errors = validate_footprint(document, pins)
         if errors:
             raise ValueError("\n".join(errors[:8]))
+
+    def _store_document(self, path, document, revision):
+        self._revision = save_footprint_snapshot(path, document, self._pin_labels, expected_revision=revision)
+        self._path, self._clean, self._autosaved_draft = path, document, None
 
     def _write(self, *, export: bool, save_as: bool = False) -> bool:
         if not self.is_footprint_eligible(self._kind):
@@ -894,8 +967,9 @@ class FootprintEditorPanel(QWidget):
             if export:
                 export_kicad_footprint(path, document, self._pin_labels)
             else:
-                save_footprint(path, document, self._pin_labels)
-                self._path, self._clean = path, document
+                revision = (self._revision if self._path is not None and path.resolve() == self._path.resolve()
+                            else footprint_revision(path))
+                self._store_document(path, document, revision)
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, f"{title} failed", str(error))
             return False
@@ -917,7 +991,7 @@ class FootprintEditor(QDialog):
     @param parent Optional owning window.
     """
 
-    def __init__(self, components, *, directory, initial_kind=None, parent=None):
+    def __init__(self, components, *, directory, recovery_directory=None, initial_kind=None, parent=None):
         super().__init__(parent)
         self.setObjectName("footprintEditor")
         self.setWindowTitle("Footprint Editor")
@@ -925,13 +999,18 @@ class FootprintEditor(QDialog):
         self.resize(1000, 690)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.panel = FootprintEditorPanel(components, directory=directory, initial_kind=initial_kind,
+        self.panel = FootprintEditorPanel(components, directory=directory, recovery_directory=recovery_directory,
+                                          initial_kind=initial_kind,
                                           close_requested=self.close, parent=self)
         layout.addWidget(self.panel)
 
     def footprint(self) -> Footprint:
         """@brief Return the standalone editor's current footprint draft."""
         return self.panel.footprint()
+
+    def autosave(self) -> str | None:
+        """@brief Save the current standalone document using the shared editor policy."""
+        return self.panel.autosave()
 
     def reject(self):
         """@brief Route Escape and external reject through the unsaved-draft check."""

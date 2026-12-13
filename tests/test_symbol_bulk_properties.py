@@ -69,6 +69,66 @@ def _mixed(field):
     return "Mixed" in field.lineEdit().text() or "Mixed" in field.lineEdit().placeholderText()
 
 
+def _click_scene(qtbot, view, x, y, *, toggle=False):
+    point = view.mapFromScene(QPointF(x, y))
+    assert view.viewport().rect().contains(point)
+    modifier = Qt.KeyboardModifier.ControlModifier if toggle else Qt.KeyboardModifier.NoModifier
+    qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, modifier, pos=point)
+
+
+def test_ctrl_click_toggles_artwork_and_applies_one_bulk_edit(editor, qtbot):
+    dialog, _ = editor
+    view = dialog.view
+    before = dialog.artwork
+    _click_scene(qtbot, view, 133, 56)
+    _click_scene(qtbot, view, 208, 88, toggle=True)
+    assert dialog.properties.text() == "2 objects selected"
+    _click_scene(qtbot, view, 290, 146, toggle=True)
+    assert dialog.properties.text() == "2 objects selected"
+
+    _enter_length(qtbot, _panel(dialog).findChild(LengthSpinBox, "symbolBulkStrokeWidth"), "0.25")
+    assert dialog.artwork == tuple(replace(shape, width=4) for shape in before)
+    assert dialog.undo.isEnabled()
+    dialog.undo.click()
+    assert dialog.artwork == before
+    assert dialog.properties.text() == "2 objects selected"
+    _click_scene(qtbot, view, 208, 88, toggle=True)
+    assert dialog.properties.text() == "Rectangle properties"
+    _click_scene(qtbot, view, 133, 56, toggle=True)
+    assert dialog.properties.text() == "Properties"
+
+
+def test_ctrl_click_combines_pins_and_artwork_without_dragging(editor, qtbot):
+    dialog, pin_ids = editor
+    view = dialog.view
+    endpoints = {pin_id: view.pin_endpoint(pin_id) for pin_id in pin_ids}
+    _click_scene(qtbot, view, *endpoints[pin_ids[0]])
+    _click_scene(qtbot, view, *endpoints[pin_ids[1]], toggle=True)
+    assert dialog.properties.text() == "2 pins selected"
+
+    viewport = view.viewport()
+    start = view.mapFromScene(QPointF(133, 56))
+    finish = view.mapFromScene(QPointF(170, 122))
+    modifier = Qt.KeyboardModifier.ControlModifier
+    qtbot.mousePress(viewport, Qt.MouseButton.LeftButton, modifier, pos=start)
+    QApplication.sendEvent(viewport, QMouseEvent(
+        QEvent.Type.MouseMove, QPointF(finish), QPointF(viewport.mapToGlobal(finish)),
+        Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, modifier,
+    ))
+    qtbot.mouseRelease(viewport, Qt.MouseButton.LeftButton, modifier, pos=finish)
+    assert dialog.properties.text() == "1 object and 2 pins selected"
+    assert not dialog.undo.isEnabled()
+    assert {pin_id: view.pin_endpoint(pin_id) for pin_id in pin_ids} == endpoints
+
+    _enter_length(qtbot, _panel(dialog).findChild(LengthSpinBox, "symbolBulkStrokeWidth"), "0.25")
+    assert [shape.width for shape in dialog.artwork] == [4, 2]
+    assert [dialog.pin_appearance[pin_id].width for pin_id in pin_ids] == [4, 4, 2]
+    _click_scene(qtbot, view, *endpoints[pin_ids[0]], toggle=True)
+    assert dialog.properties.text() == "1 object and 1 pin selected"
+    _click_scene(qtbot, view, 208, 88)
+    assert dialog.properties.text() == "Ellipse properties"
+
+
 def test_box_selected_pin_width_and_length_update_in_separate_undoable_edits(editor, qtbot):
     dialog, pin_ids = editor
     view = dialog.view

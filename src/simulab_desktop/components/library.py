@@ -221,6 +221,32 @@ class ComponentLibrary:
             suffix += 1
         return kind
 
+    @property
+    def recovery_path(self) -> Path:
+        """@brief Return the local snapshot path for work without a saved library entry."""
+        return self.directory / "recovery" / "symbol-draft.json"
+
+    def save_recovery(self, design: ComponentDesign) -> None:
+        """@brief Checkpoint a draft without installing it as a library component."""
+        raw = (json.dumps({"schemaVersion": 1, "design": asdict(design)}, ensure_ascii=False,
+                          allow_nan=False) + "\n").encode("utf-8")
+        if len(raw) > _MAX_BYTES:
+            raise ValueError("Component recovery draft is too large.")
+        path = self.recovery_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with _library_write_lock(path.parent):
+            try:
+                if _read_bytes(path) == raw:
+                    return
+            except (FileNotFoundError, ValueError):
+                pass
+            _write_atomic(path, raw)
+
+    def load_recovery(self) -> ComponentDesign:
+        """@brief Return the last component draft for a user-initiated recovery."""
+        design, _ = _decode_design(_read_bytes(self.recovery_path))
+        return design
+
     def _definition(self, design: ComponentDesign, *, stock_override: bool) -> dict:
         models = {**self._models, **self._carrier_templates}
         if not isinstance(design.model, str) or (design.model and design.model not in models):

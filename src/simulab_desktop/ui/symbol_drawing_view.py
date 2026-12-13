@@ -68,7 +68,7 @@ class SymbolDrawingView(ComponentSymbolView):
     moved = Signal(int, object)
     selection_boxed = Signal(tuple)
     group_moved = Signal(object)
-    ## @brief Report marquee-selected drawing indices and electrical terminal IDs.
+    ## @brief Report the drawing indices and electrical terminal IDs in a mixed selection.
     mixed_selection_boxed = Signal(tuple, tuple)
     ## @brief Commit moved artwork and wiring endpoints together in local scene units.
     mixed_group_moved = Signal(object, dict)
@@ -926,8 +926,9 @@ class SymbolDrawingView(ComponentSymbolView):
         return tuple(selected)
 
     def _apply_box_selection(self, target):
-        shapes = self._boxed_indices(target)
-        pins = self._boxed_pins(target)
+        self._emit_selection(self._boxed_indices(target), self._boxed_pins(target))
+
+    def _emit_selection(self, shapes, pins):
         if shapes and pins:
             self.mixed_selection_boxed.emit(shapes, pins)
         elif len(pins) > 1:
@@ -936,6 +937,35 @@ class SymbolDrawingView(ComponentSymbolView):
             self.pin_selected.emit(pins[0])
         else:
             self.selection_boxed.emit(shapes)
+
+    def _toggle_selection_at(self, position, point):
+        if self._symbol is None:
+            return
+        index, pin_id = -1, ""
+        if self._hit_handle(position, visible_only=True) >= 0:
+            index = self._active
+        else:
+            target, action = self._pin_target(position, point)
+            pin_id = target[0] if action == "caption" else target
+            if pin_id:
+                if self._symbol.editable_pin_lead(pin_id) is None:
+                    return
+            else:
+                index = self._hit_shape(point)
+        if not pin_id and index < 0:
+            return
+
+        shapes = list(self._group or ((self._active,) if self._active >= 0 else ()))
+        pins = list(self._pin_group)
+        if self._pin_id and self._symbol.is_pin_placed(self._pin_id):
+            if self._symbol.editable_pin_lead(self._pin_id) is not None:
+                pins.append(self._pin_id)
+        selection, item = (pins, pin_id) if pin_id else (shapes, index)
+        if item in selection:
+            selection.remove(item)
+        else:
+            selection.append(item)
+        self._emit_selection(tuple(shapes), tuple(pins))
 
     def _object_limits(self, index, *, free_body=False):
         if not free_body and self.has_body and index == len(self._artwork):
@@ -1122,6 +1152,10 @@ class SymbolDrawingView(ComponentSymbolView):
             event.accept()
             return
         if self._tool == "select":
+            if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                self._toggle_selection_at(position, point)
+                event.accept()
+                return
             target, action = self._selection_target(position, point)
             pin_target = target[0] if action == "caption" else target
             if action in ("move", "caption") and pin_target in self._pin_group:
@@ -1364,6 +1398,10 @@ class SymbolDrawingView(ComponentSymbolView):
         event.accept()
 
     def mouseDoubleClickEvent(self, event):
+        if (self._tool == "select" and event.button() == Qt.MouseButton.LeftButton
+                and event.modifiers() & Qt.KeyboardModifier.ControlModifier):
+            self.mousePressEvent(event)
+            return
         if self._tool in ("measure", "origin") and event.button() == Qt.MouseButton.LeftButton:
             event.accept()
             return

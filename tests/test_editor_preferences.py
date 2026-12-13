@@ -5,6 +5,23 @@ from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication, QWidget
 
 
+def test_autosave_interval_validates_saved_minutes_and_notifies_open_editors(qtbot):
+    from simulab_desktop.ui.editor_preferences import DEFAULT_AUTOSAVE_MINUTES, EditorPreferences
+
+    preferences = EditorPreferences()
+    assert preferences.autosave_minutes == DEFAULT_AUTOSAVE_MINUTES
+    with qtbot.waitSignal(preferences.autosave_minutes_changed) as changed:
+        preferences.set_autosave_minutes(1)
+    assert changed.args == [1]
+    with qtbot.assertNotEmitted(preferences.autosave_minutes_changed):
+        preferences.set_autosave_minutes(1)
+    for invalid in (0, 61, True, "15", None):
+        preferences.set_autosave_minutes(60)
+        assert preferences.autosave_minutes == 60
+        preferences.set_autosave_minutes(invalid)
+        assert preferences.autosave_minutes == DEFAULT_AUTOSAVE_MINUTES
+
+
 def test_center_guide_profile_round_trips_and_recovers_invalid_fields():
     import json
 

@@ -57,7 +57,8 @@ from .dock_edges import DockEdgeControls
 from .editor import CodePanel
 from .editor_grid import format_length_mm
 from .editor_menu import EditorMenu
-from .editor_preferences import CanvasCrosshair, DEFAULT_SCHEMATIC_ROTATION_STEP, editor_preferences
+from .editor_preferences import (AUTOSAVE_MINUTES_SETTING, DEFAULT_AUTOSAVE_MINUTES, DEFAULT_SCHEMATIC_ROTATION_STEP,
+                                 MAX_AUTOSAVE_MINUTES, MIN_AUTOSAVE_MINUTES, CanvasCrosshair, editor_preferences)
 from .editor_workspace import CodeEditorWindow
 from .foldable_panels import FoldablePanels
 from .oscilloscope import Oscilloscope
@@ -171,6 +172,7 @@ class MainWindow(QMainWindow):
                                                                          self.editor_preferences.unit))
         self.editor_preferences.set_cursor_mode(self._settings.get("canvasCursor", "arrow"))
         self.editor_preferences.set_rotation_step(self._settings.get("schematicRotationStep", DEFAULT_SCHEMATIC_ROTATION_STEP))
+        self.editor_preferences.set_autosave_minutes(self._settings.get(AUTOSAVE_MINUTES_SETTING, DEFAULT_AUTOSAVE_MINUTES))
         self.editor_preferences.set_schematic_colors(self._settings.get("schematicColors"))
         self._theme_name = saved_theme(self._settings)
         self.resize(1540, 960)
@@ -189,6 +191,11 @@ class MainWindow(QMainWindow):
         self.autosave_timer.setSingleShot(True)
         self.autosave_timer.setInterval(900)
         self.autosave_timer.timeout.connect(self._autosave)
+        self.periodic_save_timer = QTimer(self)
+        self.periodic_save_timer.timeout.connect(self._autosave_open_tasks)
+        self._periodic_save_running = False
+        self.editor_preferences.autosave_minutes_changed.connect(self._start_periodic_save)
+        self._start_periodic_save(self.editor_preferences.autosave_minutes)
         self._set_document(self.document, dirty=False)
         if restore:
             self._restore_layout()
@@ -1857,6 +1864,41 @@ class MainWindow(QMainWindow):
         except (ValueError, OSError) as error:
             self.output.append(f"Autosave: {error}")
 
+    def _start_periodic_save(self, minutes: int) -> None:
+        if not self._closing:
+            self.periodic_save_timer.start(minutes * 60_000)
+
+    def _autosave_open_tasks(self) -> None:
+        """@brief Checkpoint open work without opening save or filename dialogs."""
+        if self._closing or self._periodic_save_running:
+            return
+        prompt = QApplication.activeModalWidget()
+        if isinstance(prompt, QMessageBox) and prompt.standardButtons() & QMessageBox.StandardButton.Discard:
+            # Let the user's save or discard decision use the revision captured by the prompt.
+            return
+        self._periodic_save_running = True
+        try:
+            for name, editor in (("Component and footprint", self._component_workspace), ("PCB", self._pcb_workspace)):
+                if editor is None:
+                    continue
+                try:
+                    error = editor.autosave()
+                except (ValueError, OSError) as failure:
+                    error = str(failure)
+                if error:
+                    self.output.append(f"{name} autosave: {error}")
+            if self.dirty:
+                if self.file_path is not None and self._file_revision is not None:
+                    try:
+                        self.save_to(self.file_path, expected_revision=self._file_revision)
+                    except (ValueError, OSError) as error:
+                        self.output.append(f"Workspace autosave: {error}")
+                        self._autosave()
+                else:
+                    self._autosave()
+        finally:
+            self._periodic_save_running = False
+
     def _target(self):
         targets = self._controller_targets()
         if len(targets) != 1:
@@ -2427,6 +2469,7 @@ class MainWindow(QMainWindow):
                 default_bindings=self.footprint_assignments.bindings,
                 confirm_save_on_close=self._show_save_prompt_on_close,
                 simulation_source=lambda: (self._pcb_document_id, self.file_path), parent=self,
+                recovery_directory=self.data_dir / "drafts",
             )
             workspace.simulation_synced.connect(self._record_pcb_sync)
             workspace.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -2496,6 +2539,7 @@ class MainWindow(QMainWindow):
             workspace = ComponentDesignWorkspace(
                 self.component_library, footprint_component_catalog(self.component_library.catalog), directory=directory,
                 assignments=self.footprint_assignments, initial_kind=selected, parent=self,
+                recovery_directory=self.data_dir / "drafts",
             )
             workspace.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
             workspace.component.saved.connect(self._on_component_design_saved)
@@ -2610,6 +2654,12 @@ class MainWindow(QMainWindow):
         prompt = QCheckBox("Show save prompt when closing saved projects")
         prompt.setChecked(self._show_save_prompt_on_close())
         layout.addRow(prompt)
+        autosave_interval = QSpinBox()
+        autosave_interval.setObjectName("autosaveIntervalMinutes")
+        autosave_interval.setRange(MIN_AUTOSAVE_MINUTES, MAX_AUTOSAVE_MINUTES)
+        autosave_interval.setSuffix(" min")
+        autosave_interval.setValue(self.editor_preferences.autosave_minutes)
+        layout.addRow("Autosave interval", autosave_interval)
         preset, pattern = export_name_preferences(self._settings)
         filenames = ExportFilenameFields(self.project["name"], preset, pattern, dialog)
         layout.addRow(filenames)
@@ -2629,6 +2679,7 @@ class MainWindow(QMainWindow):
                                   exportNamePreset=preset, exportNamePattern=pattern)
             self._settings[MEASUREMENT_UNIT_SETTING] = measurement_unit.currentData()
             self._settings[CENTER_GUIDE_SETTING] = guide_settings.to_profile()
+            self._settings[AUTOSAVE_MINUTES_SETTING] = autosave_interval.value()
             try:
                 self._save_settings()
             except OSError as error:
@@ -2638,6 +2689,7 @@ class MainWindow(QMainWindow):
                 self.editor_preferences.set_rotation_step(degrees)
                 self.editor_preferences.set_measurement_unit(measurement_unit.currentData())
                 self.editor_preferences.set_center_guides(guide_settings)
+                self.editor_preferences.set_autosave_minutes(autosave_interval.value())
 
     def _save_settings(self):
         """@brief Write the active local application settings atomically."""
@@ -2724,6 +2776,7 @@ class MainWindow(QMainWindow):
         if self._bus_monitor is not None:
             self._bus_monitor.close()
         self.autosave_timer.stop()
+        self.periodic_save_timer.stop()
         self._cancel_pending()
         self.runtime.close()
         self.controller_runtime.invalidate()

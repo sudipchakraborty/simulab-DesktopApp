@@ -3,6 +3,7 @@
 from dataclasses import replace
 from hashlib import file_digest, sha256
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from PySide6.QtCore import QByteArray, QThreadPool, Qt, Signal, Slot
@@ -10,8 +11,9 @@ from PySide6.QtSvgWidgets import QSvgWidget
 from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton,
                                QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
-from ..footprints import Footprint, load_footprint, save_footprint
+from ..footprints import Footprint, save_footprint
 from ..footprints.catalog import catalog_footprint_for
+from ..footprints.files import FOOTPRINT_DRAFT_SUFFIX, load_footprint_draft, load_footprint_snapshot
 from ..footprints.geometry import installed_kicad_toolchain, load_footprint_source, save_edited_footprint
 from ..footprints.kicad_library import KiCadFootprintLibrary
 from ..footprints.preview_style import FootprintPreviewColors, FootprintPreviewPreferences, colorize_kicad_preview
@@ -19,7 +21,7 @@ from ..pcb.project import FootprintBinding
 from ..services.tasks import BackgroundTask
 from .editor_icons import set_editor_icon
 from .footprint_edit_dialogs import FootprintMappingDialog, KiCadPadEditor
-from .footprint_editor import FootprintEditorPanel
+from .footprint_editor import FootprintEditorPanel, add_footprint_recovery_action
 from .footprint_style_dialog import FootprintColorsDialog
 from .kicad_footprint_browser import KiCadFootprintBrowser
 
@@ -65,6 +67,7 @@ class ModelFootprintEditor(QWidget):
     """@brief Compose native footprint editing and actual KiCad previews for a selected model.
     @param components Shared component catalog with physical pins and optional footprintEligible flags.
     @param directory Default footprint folder and parent of immutable saved copies.
+    @param recovery_directory Optional destination for drafts awaiting confirmation.
     @param assignments Injected store for PCB default bindings.
     @param source_loader Optional real footprint resolver for another toolchain or host.
     @param toolchain_loader Optional KiCad discovery function for browsing and importing.
@@ -75,10 +78,11 @@ class ModelFootprintEditor(QWidget):
     follow_requested = Signal()
     saving_changed = Signal(bool)
 
-    def __init__(self, components, *, directory, assignments, source_loader=load_footprint_source,
+    def __init__(self, components, *, directory, assignments, recovery_directory=None, source_loader=load_footprint_source,
                  toolchain_loader=installed_kicad_toolchain, request_selection=None, parent=None):
         super().__init__(parent)
         self.directory = Path(directory)
+        self._recovery_directory = Path(recovery_directory) if recovery_directory is not None else self.directory / "drafts"
         self.assignments = assignments
         self.source_loader = source_loader
         self.toolchain_loader = toolchain_loader
@@ -93,12 +97,16 @@ class ModelFootprintEditor(QWidget):
         self._busy = False
         self._saving = False
         self._tasks = set()
+        self._pad_draft = None
+        self._pad_recovery_task = None
+        self._pad_checkpoint = None
         self.preview_preferences = FootprintPreviewPreferences(self.directory / "preview-colors")
         self._colors = FootprintPreviewColors()
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.native = FootprintEditorPanel(components, directory=directory, compact=True, managed=True,
+        self.native = FootprintEditorPanel(components, directory=directory, recovery_directory=self._recovery_directory,
+                                          compact=True, managed=True,
                                           component_requested=self._choose_component,
                                           appearance_requested=self._edit_preview_colors,
                                           edit_in_kicad_requested=self._edit_in_kicad)
@@ -148,6 +156,7 @@ class ModelFootprintEditor(QWidget):
         footer.setContentsMargins(14, 0, 14, 2)
         self.new_button = self._button(footer, "New", "newFootprint", self.new_design, icon="new")
         self.open_button = self._button(footer, "Open…", "openFootprint", self._choose_file, icon="open")
+        add_footprint_recovery_action(self.open_button, lambda: self._choose_file(recovery=True))
         self.library_button = self._button(footer, "KiCad Library…", "browseKiCadFootprints", self._choose_library,
                                            icon="library")
         self.library_button.setToolTip("Browse installed KiCad libraries and import .pretty or .kicad_mod files.")
@@ -211,6 +220,56 @@ class ModelFootprintEditor(QWidget):
     def has_unsaved_changes(self) -> bool:
         """@brief Check for edits to the native footprint currently displayed."""
         return self.pages.currentWidget() is self.native and self.native.has_unsaved_changes()
+
+    def autosave(self) -> str | None:
+        """@brief Checkpoint the visible editor without changing the component's PCB assignment.
+        @return An error from a synchronous save, or None. KiCad copy errors appear in the status line.
+        """
+        if self._pad_draft is not None:
+            self._autosave_kicad_pads()
+        elif not self._saving and not self._busy and self.pages.currentWidget() is self.native:
+            return self.native.autosave()
+        return None
+
+    def _autosave_kicad_pads(self):
+        if self._pad_recovery_task is not None:
+            return
+        dialog, source, destination = self._pad_draft
+        changes = (tuple(dialog.edits.values()), dialog.added_pads, dialog.removed_pads)
+        if not any(changes) or changes == self._pad_checkpoint:
+            return
+
+        def checkpoint(_progress):
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(dir=destination.parent) as temporary:
+                stage = Path(temporary) / destination.name
+                edits, additions, removals = changes
+                save_edited_footprint(source.path, stage, edits, added_pads=additions, removed_pads=removals,
+                                      expected_digest=source.source_digest)
+                stage.replace(destination)
+            return destination, changes
+
+        task = BackgroundTask(checkpoint)
+        self._pad_recovery_task = task
+        task.signals.result.connect(self._pad_recovery_saved, Qt.ConnectionType.QueuedConnection)
+        task.signals.error.connect(self._pad_recovery_failed, Qt.ConnectionType.QueuedConnection)
+        task.signals.finished.connect(self._pad_recovery_finished, Qt.ConnectionType.QueuedConnection)
+        QThreadPool.globalInstance().start(task)
+
+    @Slot(object)
+    def _pad_recovery_saved(self, result):
+        destination, changes = result
+        if self._pad_draft is not None and self._pad_draft[2] == destination:
+            self._pad_checkpoint = changes
+        self.status.setText(f"Footprint recovery saved to {destination}.")
+
+    @Slot(str)
+    def _pad_recovery_failed(self, message):
+        self.status.setText(f"Footprint autosave: {message}")
+
+    @Slot()
+    def _pad_recovery_finished(self):
+        self._pad_recovery_task = None
 
     def confirm_leave(self) -> bool:
         """@brief Confirm replacement or closing of the visible footprint draft."""
@@ -437,11 +496,12 @@ class ModelFootprintEditor(QWidget):
             self.open_kicad_source(dialog.selected_path)
         dialog.deleteLater()
 
-    def _choose_file(self):
+    def _choose_file(self, *, recovery=False):
         if not self.native.is_footprint_eligible(self._kind):
             return
-        path, _ = QFileDialog.getOpenFileName(self, "Open Footprint", str(self.directory),
-                                            "PCB footprints (*.simulab-footprint.json *.kicad_mod);;All files (*)")
+        directory = self._recovery_directory if recovery else self.directory
+        path, _ = QFileDialog.getOpenFileName(self, "Open Footprint", str(directory),
+                                            "PCB footprints (*.simulab-footprint.json *.simulab-footprint-draft.json *.kicad_mod);;All files (*)")
         if not path:
             return
         source = str(Path(path).resolve())
@@ -449,7 +509,8 @@ class ModelFootprintEditor(QWidget):
             if not self.confirm_leave():
                 return
             try:
-                document = load_footprint(source)
+                recovered = source.casefold().endswith(FOOTPRINT_DRAFT_SUFFIX)
+                document, revision = (load_footprint_draft(source), None) if recovered else load_footprint_snapshot(source)
             except (OSError, ValueError) as error:
                 QMessageBox.warning(self, "Footprint could not be opened", str(error))
                 return
@@ -463,8 +524,11 @@ class ModelFootprintEditor(QWidget):
                 document = replace(document, component_kind=self._kind,
                                    pads=tuple(replace(pad, pin_id="") for pad in document.pads))
                 source = ""
+            if recovered:
+                source = ""
             self._source, self._descriptor, self._mapping = source, None, _native_mapping(document)
-            self.native.show_document(document, Path(source) if source else None)
+            self.native.show_document(document, Path(source) if source else None, revision=revision if source else None,
+                                      recovered=recovered, notice="Recovered footprint draft." if recovered else "")
             self.pages.setCurrentWidget(self.native)
             self._controls()
         else:
@@ -526,7 +590,14 @@ class ModelFootprintEditor(QWidget):
         dialog = KiCadPadEditor(source.editable_pads, self, note=source.note, reserved_numbers=source.pad_numbers,
                                preview_svg=colorize_kicad_preview(source.svg, self._colors),
                                source_name=source.path.stem, outlines=source.outlines, colors=self._colors)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
+        destination = self._recovery_directory / f"kicad-footprint-{uuid4().hex}.kicad_mod"
+        self._pad_draft = (dialog, source, destination)
+        self._pad_checkpoint = None
+        try:
+            accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        finally:
+            self._pad_draft = self._pad_checkpoint = None
+        if not accepted:
             return
         edits, additions, removals = tuple(dialog.edits.values()), dialog.added_pads, dialog.removed_pads
         if not (edits or additions or removals):
