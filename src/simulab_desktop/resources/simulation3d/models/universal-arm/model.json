@@ -1,0 +1,281 @@
+{
+  "version": 1,
+  "id": "universal-arm",
+  "name": "Universal-style 6DOF arm",
+  "category": "Robot arms",
+  "description": "Educational articulated model using the simulation profile's joint limits and default link lengths. Mechanical shapes are approximate.",
+  "controls": [
+    {
+      "id": "joint1Deg",
+      "label": "J1 Base yaw (deg)",
+      "minimum": -180,
+      "maximum": 180,
+      "default": 0
+    },
+    {
+      "id": "joint2Deg",
+      "label": "J2 Shoulder (deg)",
+      "minimum": -180,
+      "maximum": 180,
+      "default": 49
+    },
+    {
+      "id": "joint3Deg",
+      "label": "J3 Elbow (deg)",
+      "minimum": -180,
+      "maximum": 180,
+      "default": -69
+    },
+    {
+      "id": "joint4Deg",
+      "label": "J4 Wrist roll (deg)",
+      "minimum": -180,
+      "maximum": 180,
+      "default": 0
+    },
+    {
+      "id": "joint5Deg",
+      "label": "J5 Wrist pitch (deg)",
+      "minimum": -180,
+      "maximum": 180,
+      "default": 25
+    },
+    {
+      "id": "joint6Deg",
+      "label": "J6 Tool yaw (deg)",
+      "minimum": -180,
+      "maximum": 180,
+      "default": 0
+    }
+  ],
+  "parts": [
+    {
+      "name": "Mounting plate",
+      "shape": "cylinder",
+      "offset": [0, 0, 0.014],
+      "radius": 0.111,
+      "length": 0.028,
+      "segments": 20,
+      "color": "#1A2530"
+    },
+    {
+      "name": "Base bearing",
+      "shape": "cylinder",
+      "offset": [0, 0, 0.034],
+      "radius": 0.089,
+      "length": 0.022,
+      "segments": 16,
+      "color": "#9EACB3"
+    },
+    {
+      "name": "Base yaw",
+      "shape": "group",
+      "offset": [0, 0, 0.08],
+      "motion": {
+        "control": "joint1Deg",
+        "axis": [0, 0, 1],
+        "mode": "angle"
+      },
+      "children": [
+        {
+          "name": "Rotating pedestal",
+          "shape": "cylinder",
+          "offset": [0, 0, -0.028],
+          "radius": 0.071,
+          "length": 0.046,
+          "segments": 16,
+          "color": "#D5DFE1"
+        },
+        {
+          "name": "Shoulder",
+          "shape": "group",
+          "offset": [0, 0, 0],
+          "motion": {
+            "control": "joint2Deg",
+            "axis": [0, -1, 0],
+            "mode": "angle"
+          },
+          "children": [
+            {
+              "name": "Shoulder housing",
+              "shape": "cylinder",
+              "offset": [0, 0, 0],
+              "radius": 0.064,
+              "length": 0.096,
+              "segments": 12,
+              "color": "#D5DFE1",
+              "rotation": [90, 0, 0]
+            },
+            {
+              "name": "Left shoulder plate",
+              "shape": "cylinder",
+              "offset": [0, 0.049280000000000004, 0],
+              "radius": 0.04736,
+              "length": 0.009,
+              "segments": 12,
+              "color": "#3285AC",
+              "rotation": [90, 0, 0]
+            },
+            {
+              "name": "Right shoulder plate",
+              "shape": "cylinder",
+              "offset": [0, -0.049280000000000004, 0],
+              "radius": 0.04736,
+              "length": 0.009,
+              "segments": 12,
+              "color": "#3285AC",
+              "rotation": [90, 0, 0]
+            },
+            {
+              "name": "Elbow",
+              "shape": "group",
+              "offset": [0.25, 0, 0],
+              "motion": {
+                "control": "joint3Deg",
+                "axis": [0, -1, 0],
+                "mode": "angle"
+              },
+              "children": [
+                {
+                  "name": "Elbow frame",
+                  "shape": "cylinder",
+                  "offset": [0, 0, 0],
+                  "radius": 0.052,
+                  "length": 0.08448,
+                  "segments": 12,
+                  "color": "#9EACB3",
+                  "rotation": [90, 0, 0]
+                },
+                {
+                  "name": "Left elbow cap",
+                  "shape": "cylinder",
+                  "offset": [0, 0.0448, 0],
+                  "radius": 0.03432,
+                  "length": 0.009,
+                  "segments": 12,
+                  "color": "#3285AC",
+                  "rotation": [90, 0, 0]
+                },
+                {
+                  "name": "Right elbow cap",
+                  "shape": "cylinder",
+                  "offset": [0, -0.0448, 0],
+                  "radius": 0.03432,
+                  "length": 0.009,
+                  "segments": 12,
+                  "color": "#3285AC",
+                  "rotation": [90, 0, 0]
+                },
+                {
+                  "name": "Forearm beam",
+                  "shape": "box",
+                  "offset": [0.11, 0, 0],
+                  "size": [0.22, 0.04544, 0.04736],
+                  "color": "#D5DFE1"
+                },
+                {
+                  "name": "Forearm inlay",
+                  "shape": "box",
+                  "offset": [0.1188, 0, 0.024960000000000003],
+                  "size": [0.1364, 0.028800000000000003, 0.007],
+                  "color": "#9EACB3"
+                },
+                {
+                  "name": "Wrist roll",
+                  "shape": "group",
+                  "offset": [0.22, 0, 0],
+                  "motion": {
+                    "control": "joint4Deg",
+                    "axis": [1, 0, 0],
+                    "mode": "angle"
+                  },
+                  "children": [
+                    {
+                      "name": "Wrist roll barrel",
+                      "shape": "cylinder",
+                      "offset": [0.027, 0, 0],
+                      "radius": 0.033,
+                      "length": 0.058,
+                      "segments": 12,
+                      "color": "#D5DFE1",
+                      "rotation": [0, 90, 0]
+                    },
+                    {
+                      "name": "Wrist pitch",
+                      "shape": "group",
+                      "offset": [0.055, 0, 0],
+                      "motion": {
+                        "control": "joint5Deg",
+                        "axis": [0, -1, 0],
+                        "mode": "angle"
+                      },
+                      "children": [
+                        {
+                          "name": "Wrist pitch motor",
+                          "shape": "cylinder",
+                          "offset": [0, 0, 0],
+                          "radius": 0.034,
+                          "length": 0.062,
+                          "segments": 12,
+                          "color": "#9EACB3",
+                          "rotation": [90, 0, 0]
+                        },
+                        {
+                          "name": "Tool yaw",
+                          "shape": "group",
+                          "offset": [0.039, 0, 0],
+                          "motion": {
+                            "control": "joint6Deg",
+                            "axis": [0, 0, 1],
+                            "mode": "angle"
+                          },
+                          "children": [
+                            {
+                              "name": "Tool flange",
+                              "shape": "box",
+                              "offset": [0.014, 0, 0],
+                              "size": [0.028, 0.05, 0.033],
+                              "color": "#3285AC"
+                            },
+                            {
+                              "name": "Left jaw",
+                              "shape": "box",
+                              "offset": [0.0305, 0.022, 0],
+                              "size": [0.061, 0.01, 0.022],
+                              "color": "#C4D1D6"
+                            },
+                            {
+                              "name": "Right jaw",
+                              "shape": "box",
+                              "offset": [0.0305, -0.022, 0],
+                              "size": [0.061, 0.01, 0.022],
+                              "color": "#C4D1D6"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "Upper arm beam",
+              "shape": "box",
+              "offset": [0.1225, 0, 0],
+              "size": [0.25, 0.064, 0.05504],
+              "color": "#D5DFE1"
+            },
+            {
+              "name": "Upper arm inlay",
+              "shape": "box",
+              "offset": [0.13, 0, 0.02816],
+              "size": [0.145, 0.04224, 0.008],
+              "color": "#9EACB3"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

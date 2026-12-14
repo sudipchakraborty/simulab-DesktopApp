@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named SerialEvent. Rename its main sketch to SerialEvent.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/SerialEvent.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/SerialEvent"
+  },
+  "sourceSha256": "8a82833858d0af85fbd17d6e6990ff163ce491c61b33f911cbebccce3026409c",
+  "sourceFileSha256": {
+    "sketch.ino": "63946182b0067b96ff799ea18b1229acfaa1c5ac25e080426f70310ae86529e1"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "63946182b0067b96ff799ea18b1229acfaa1c5ac25e080426f70310ae86529e1"
+  },
+  "firmwareSha256": "ab44fecc2152d377d6ddfcae8ee0e819b636bb908c32e0dc825addf65630514b"
+}

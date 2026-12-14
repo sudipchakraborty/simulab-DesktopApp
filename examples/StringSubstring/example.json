@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-stringsubstring",
+  "title": "StringSubstring",
+  "category": "08.Strings",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/StringSubstring.ino"
+  },
+  "availability": "simulation",
+  "notes": "The example prints substring checks that classify a sample URL and file extension. No external circuit is needed.",
+  "firmware": {
+    "path": "code/StringSubstring.hex",
+    "board": "uno",
+    "sourceSha256": "324e7680165ad7807aa4bd78ec7bf8e1bfdcd9affa54fa5f272b82c84ed4facc"
+  }
+}

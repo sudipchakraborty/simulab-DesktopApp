@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-statechangedetection",
+  "title": "StateChangeDetection",
+  "category": "02.Digital",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/StateChangeDetection.ino"
+  },
+  "availability": "simulation",
+  "notes": "Press and release D2 repeatedly. Read the rising-edge count in Serial Monitor and watch D13 change state.",
+  "pcb": "schematics/StateChangeDetection.simulab-pcb.json",
+  "firmware": {
+    "path": "code/StateChangeDetection.hex",
+    "board": "uno",
+    "sourceSha256": "6957783d1dde4d1fec8b5b83ada982e7ccfc45914c6c69ab6c234a3efe1486a8"
+  }
+}

@@ -126,6 +126,49 @@ export function sevenSegment(commonAnode) {
   } };
 }
 
+/** @brief Sample a passive row-anode, column-cathode LED matrix with a perceptual hold time.
+ *  @param size Square matrix dimension. Terminals are R1…Rn and C1…Cn.
+ *  @param holdUs Duration that a scan pulse remains visible, in simulated microseconds.
+ *  @details Forward voltage controls the visible state. Drive current and brightness are not modeled.
+ */
+export class PassiveLedMatrix {
+  constructor(size, holdUs = 30_000) {
+    this.size = size;
+    this.holdUs = holdUs;
+    this.rows = Array.from({ length: size }, (_, i) => `R${i + 1}`);
+    this.columns = Array.from({ length: size }, (_, i) => `C${i + 1}`);
+    this.visibleUntil = new Float64Array(size * size);
+    this.visible = new Uint8Array(size * size);
+    this.pixels = Array(size).fill("0".repeat(size)).join("/");
+    this.lastTime = -Infinity;
+  }
+
+  update(timeUs, pins) {
+    if (timeUs < this.lastTime) this.visibleUntil.fill(0);
+    this.lastTime = timeUs;
+    let changed = false;
+    for (let row = 0; row < this.size; row++) {
+      const anode = pins[this.rows[row]];
+      for (let column = 0; column < this.size; column++) {
+        const cathode = pins[this.columns[column]];
+        const index = row * this.size + column;
+        if (Number.isFinite(anode) && Number.isFinite(cathode) && anode - cathode >= 1.6) {
+          this.visibleUntil[index] = timeUs + this.holdUs;
+        }
+        const visible = Number(this.visibleUntil[index] > timeUs);
+        if (this.visible[index] === visible) continue;
+        this.visible[index] = visible;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.pixels = this.rows.map((_, row) =>
+        this.visible.subarray(row * this.size, (row + 1) * this.size).join("")).join("/");
+    }
+    return state({ width: this.size, height: this.size, pixels: this.pixels });
+  }
+}
+
 /** @brief Decode clock, latch and output-enable for an explicit HUB75E or HUB12 reference scan. */
 export class MatrixPanel {
   constructor(rgb) {

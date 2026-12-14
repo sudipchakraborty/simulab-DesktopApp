@@ -1048,3 +1048,101 @@ Status: completed and verified. Requested by the user: understand the browser ap
 
 - The timer waits while a Save or Discard confirmation is open. Windows tests verified both choices and confirmed that the timer leaves the file revision alone during the prompt.
 - Passed 183 Windows release tests and a 30-test autosave and close rerun after the prompt fix. The rebuilt Python wheel matched all 11 changed source files. Python compilation and the Git whitespace checks passed.
+
+## 2026-12-14 - Stray virtual terminal dots in Symbol Drawing
+
+- The two dots beside **CD4067 MUX** in the saved grouped YD-ESP32-S3 symbol came from the Debug and Console virtual terminals. The shared symbol renderer now omits idle preview dots for virtual terminals. Their captions and active schematic connection cues remain available, and physical terminal markers still render.
+- Reproduced the unwanted dot in a Qt rendering test before the fix. Verified the corrected drawing against a copy of the saved grouped symbol, including both caption labels, active endpoint cues, and a physical pin marker.
+- Passed 110 native Windows tests covering Symbol Drawing, component saves, and the grouped board, plus 13 focused checks covering schematic connections and real AVR debugger execution. Python compilation and `git diff --check` passed.
+- The broad offscreen run passed 1,025 tests and 24 subtests, skipped 41, and reported failures in 17 cases, including four teardown errors. All 17 passed on a native Windows rerun. Optional KiCad integration was disabled in the broad run.
+
+## 2026-12-14 - Minimize Edit Symbol Drawing
+
+- Enabled the native **Minimize** button and system menu command alongside **Maximize**. Restoring the window brings back the open drawing and its Undo history.
+- Verified Windows Minimize and Restore on the dialog opened from Component & Footprint Editors, including the minimized title bar and an unsaved drawing edit. Passed 81 native Windows tests covering symbol editing, component saves, and periodic autosave. Python compilation and `git diff --check` passed.
+
+## 2026-12-14 - Schematic port sizing and portable library ZIPs
+
+- Schematic **Properties** now has **Port symbol scale**, **Port text scale**, and **Port stroke scale** for ports, net labels, flags, and power symbols. Each setting saves per item, defaults to 100%, and appears in print and PDF. The wire attachment stays fixed through resizing, rotation, and flips. Right-click one or more wires and use **Edit Wire Appearance** to change their thickness.
+- The main menu now includes **Library → Export**, **Import**, and **Share**. Export saves a ZIP that contains the bundled catalog, saved symbols and overrides, managed and local footprints, and saved PCB assignments. Local assignment paths are rewritten to the destination profile during import. Imported symbols appear in the palette and affected placed symbols refresh without discarding the open schematic draft.
+- Import validates the ZIP and checks for conflicts before publishing files. It reuses identical saved entries and protects existing differences. Share saves the same ZIP, copies the file to the clipboard, and opens its folder. Executable plugins and external KiCad installations are outside the archive. Standard KiCad footprint IDs remain references.
+- A read-only export of the active profile restored 14 saved component designs and 25 local footprints into a separate profile. All 23 managed KiCad footprints retained their exact bytes. Archive tests also verified an external assignment after moving its footprint, simulation and PCB planning with the imported symbol, and rollback followed by a successful retry after an injected write failure. Passed 51 native port and print tests.
+- The final native integration selection passed 201 tests and 22 subtests. A separate nine-test rerun covered the menu actions, port appearance, and inline flags. Python compilation and `git diff --check` passed.
+
+## 2026-12-14 - Date suffix for Library export
+
+- **Library → Export** suggests `simulab-library_ddmmyy.zip` using the local date. Custom filenames receive the same suffix once, before `.zip`. The replacement prompt checks the final dated filename.
+- Passed 39 library, filename, and native menu tests. Verified that declining replacement preserves the dated ZIP. Python compilation and `git diff --check` passed.
+
+## 2026-12-14 - Library operation confirmations and email sharing
+
+- **Library → Export**, **Import**, and **Share** display a completion dialog and show errors in a warning dialog. Export shows the saved path. Import reports the installed entries after the palette refreshes.
+- **Share** asks for one recipient email address. On **Send**, SimuLab builds the dated ZIP and submits it as an attachment from the default account in classic Outlook on Windows. The mail task runs in the background and shows success only after Outlook accepts submission. The dialog distinguishes Outlook submission from mailbox delivery.
+- Passed 61 Windows tests covering the library menus, filename and ZIP handling, and the Outlook transport. Verified the three native completion dialogs and tested the actual mail script in installed Windows PowerShell against an isolated Outlook substitute. The tests used simulated mail submission.
+
+## 2026-12-14 - Heavier input and output ports
+
+- Input and output ports now default to 190% symbol and text scale. Their chevrons and stems use an approximately 8.2-unit stroke, matching the saved SDA pin lead on the grouped ESP32-S3 drawing. The inspector shows the effective defaults and retains per-port overrides.
+- Rendered the saved SDA symbol and the enlarged ports side by side from a read-only profile. Native schematic and paper rendering use the same scales around the original wire attachment point, including rotated and flipped ports.
+- Passed 136 native Windows tests and 22 subtests covering port size, persisted overrides, wire attachments, print rendering, and simulation connectivity. Python compilation and `git diff --check` passed.
+
+## 2026-12-14 - Enlarged Nets, Wiring, and Parts tools
+
+- All Nets tools now use 190% symbol and label defaults with a stroke that matches the 8.2-unit controller lead. The right-pin connectors use the same style, and explicit port settings still apply. New differential pairs have 152 units between labels to clear their enlarged captions.
+- Default wires use an 8.2-unit stroke while drawing, on the canvas, and in PDF. Junctions and No Connect marks are larger. Saved wire widths, routes, terminal locations, and net membership are preserved.
+- Enlarged the stock short link, voltage probe, test point, both resistor styles, and the 104 capacitor around their existing terminals. New images place with a longest edge of 228 units and preserve their aspect ratio. Saved image dimensions and authored symbol designs are retained.
+- Rendered all 20 tools in a native paper preview. Verified differential-pair caption clearance, fixed wire endpoints, and both default and explicitly authored PDF vector widths.
+- Passed 238 native Windows tests and 22 subtests across the schematic tools, wire editing, image placement, print rendering, stock and authored symbols, and circuit connectivity. Python compilation and `git diff --check` passed.
+
+## 2026-12-14 - Enlarged Power tools
+
+- VCC, 5V, 3.3V, 12V, ground, protective earth, and analog ground now use the same 190% symbol and caption sizing as Nets tools. The power strokes match the 8.2-unit standard wire width. Supply captions follow the horizontal bars with clearance for the thicker stroke, including on flipped and rotated symbols.
+- Verified all seven symbols in a native schematic and paper render. The wire anchors, rail behavior, and saved appearance overrides remain intact.
+- Passed 122 native Windows tests and 22 subtests across the Power tools, schematic editing, print rendering, and connectivity. Python compilation and `git diff --check` passed.
+
+## 2026-12-14 - Mouse-directed 90° schematic wires
+
+- New 90° wires use the first clear pointer movement to choose whether the first segment runs vertically or horizontally. Moving up from GND and then left to a wire gives one elbow and connects at the target attachment. Both click and drag capture short deliberate moves and ignore pointer jitter below five viewport pixels.
+- The preview and saved wire use the same elbow. Explicit waypoints let the next leg choose its direction independently, and a draft with no observed motion uses the existing grid-based route. The circuit stores the bend in the existing routing fields.
+- Reproduced the midpoint dogleg and the short-drag direction mismatch in native Qt tests before the fixes. Passed 152 Windows tests covering both route directions, preview and reopened geometry, explicit waypoints, junction connectivity, and related schematic tools. Python compilation and `git diff --check` passed.
+
+## 2026-12-14 - Global grid resolution and component editing shortcuts
+
+- **Edit → Global parameters → Grid resolution** saves a choice from Standard through 40× finer in the local profile. It subdivides the current schematic, symbol, footprint, and PCB editing grids. Fine mode enables Snap by default in the two footprint editors, and each editor respects an explicit local Snap choice.
+- The finer schematic grid applies during placement, movement, wire drawing and stretching, and resizing. When a wired component is dragged close to a horizontal or vertical alignment, the moving pin can land at the exact coordinate of the fixed pin, including between grid lines. This removes the short wire step without changing which terminals are connected.
+- The **Components** context menu opens **Edit Symbol Drawing**, focuses the selected part in **Edit Footprint**, or opens **Edit Mapping** with the schematic symbol on the left and the package on the right. A replacement footprint and pin-to-pad mapping take effect from **Save**, and **Cancel** preserves the current assignment.
+- Symbol editing now covers 11 additional stock resistor, switch, relay, and capacitor variants through the existing pin and model validation. The verified library saves retain each variant's model and PCB terminal identities.
+- Passed 88 native Windows component, mapping, footprint, and library regression tests. The PCB selection passed 67 tests, including four installed KiCad placement checks. The exact off-grid port alignment also passed a focused native rerun after the snap threshold was changed to follow viewport zoom.
+- Passed the combined 354-test Windows run across schematic, symbol, footprint, and PCB editing, including real KiCad copper editing checks. Python compilation and `git diff --check` passed.
+
+## 2026-12-14 - Dedicated footprint drawing window
+
+- **Components → Edit Footprint** now opens **Edit Footprint Drawing**, a separate modeless window with a wide canvas, pad inspector, and native minimize and maximize controls. It loads the selected part's assigned or stock footprint. Supported KiCad pads open directly in the editor, with full-footprint editing available through **KiCad Edit**.
+- The dedicated window and Model Development share the current footprint draft. Opening the drawing keeps any unrelated symbol draft intact. Closing it returns the footprint pane to Model Development. The app's autosave interval still checkpoints open footprint work to recovery, and a canceled close keeps the drawing available for editing.
+- Native **Save** stores the footprint and pin-to-pad mapping as the selected component's PCB assignment and retains the current undo history. **Save As** and **Export KiCad** remain available. KiCad **Save Copy** verifies the new local copy and updates the assignment while preserving the source file. The committed KiCad geometry becomes the starting point for the next editing history.
+- Passed 143 Windows tests across component and footprint editors, timed autosave, and the Components menu. Coverage includes native Save and undo, close and reopen with an unrelated symbol draft, and an installed KiCad Save Copy with the source held unchanged. Python compilation and `git diff --check` passed.
+
+## 2026-12-14 - Arduino IDE examples and prototype projects
+
+- Imported all 81 sketches from the installed Arduino IDE 2.3.10 Examples tree. **File → Example** lists them by Arduino category and retains the five existing SimuLab demos. The canonical `examples` directory has one project folder per sketch, with original `code`, a native workspace in `schematics`, and a vector schematic PDF and lesson notes under `documents`. Wheel and portable application packaging use this same project tree.
+- Added detailed, electrically modeled symbols and PCB mappings for a 10 kΩ potentiometer, TMP36, regulated ADXL335 breakout, Memsic 2125, Parallax PING))), piezo pickup, Lumex 8×8 LED matrix, 4N35 optocoupler, IRF520 MOSFET, and 1N4007 flyback diode. Sensor changes and piezo taps preserve the active MCU session. Serial Monitor can append LF, CR, or both.
+- Included 69 exact-source firmware images for immediate AVR execution and recorded the board, compiler, and hashes in each example. The 12 hardware-required examples identify unsupported hardware in the menu and project notes. The importer preserves a verified image when the source and board still match.
+- Included 57 PCB starter projects with validated pin mappings. Complete routed files and fabrication packages are provided for Blink and Fade. The other starter projects give students component packages and nets to place and route.
+- Validated the existing **PCB Design → Fabrication → Gerber + Drill** command with installed KiCad 10.0.8. Blink and Fade routed carriers passed DRC with no violations or unconnected items. Each package contains the PCB project, PCB PDF, nine Gerber layers, a Gerber job, and an Excellon drill file.
+- Passed 88 Windows tests for the library, runtime devices, serial instruments, and PCB editor. The installed wheel opened all 81 Arduino projects and five existing demos. All 69 bundled firmware images advanced at least 32,000 genuine MCU cycles from their packaged circuits. Native interaction checks also covered piezo taps, matrix positioning, the isolated output, and motor flyback.
+
+## 2026-12-14 - Dedicated 3D simulation workspace
+
+- **Service → 3D simulation** opens one resizable native window with foldable Models, Scene objects, Properties, and Communication panels. Place a model from the catalog or drag it onto the 3D floor. The canvas supports orbit, pan, zoom, fitted camera presets, object picking, and Shift-drag placement. The scene supports undo, redo, independent playback, and PNG export.
+- Added eight articulated model folders under `resources/simulation3d/models`. The catalog includes the generic and Universal-style 6-DOF arms, uArm Metal, Dobot Magician, conveyor, humanoid, and two-wheel and four-wheel cars. The Qt-free model and playback modules support joint angles, moving belts, and differential-drive poses.
+- **Add from schematic** binds supported schematic components to the 3D scene. The Schematic Simulation and Schematic Tools menus reuse the existing firmware sessions and instruments. Communication supports Wi-Fi or LAN through TCP, a serial port, and a wired schematic Serial Monitor using versioned newline-delimited JSON.
+- Saving writes a scene manifest and one folder per model definition. ZIP export and import preserve those folders and their model definitions. The global timer checkpoints open 3D scenes using revision-checked project saves and a portable recovery ZIP.
+- Passed 67 Windows tests across the new feature and existing simulation, Service menu, autosave, and PCB workflows. Passed 17 focused tests after the final sidebar and project-import checks. Inspected all eight models in the native Windows window and verified that the built wheel contains every model folder and the serial dependency.
+- Genuine ATmega328P firmware drove the schematic car and its matching 3D pose. The wired Monitor carried a 3D humanoid command and a return acknowledgment. TCP and serial used software loopbacks. Physical hardware testing and vendor-specific robot protocols require separate verification.
+
+## 2026-12-14 - Desktop release validation
+
+- Excluded KiCad project preferences and lock files from Git and example packages. The wheel and source archive keep the shared schematic, layout, and fabrication files. The staged byte audit verified 352 sketch, firmware, schematic, PDF, and fabrication files against the working copy.
+- Started all 69 bundled Arduino firmware images through the actual AVR runtime. Blink and Fade each passed the installed KiCad design-rule check with zero violations and zero unconnected items.
+- Passed 351 native Windows tests for 3D, Arduino examples, library export and import, Outlook submission through a test substitute, and the schematic, footprint, and PCB editors. Python compilation, Node syntax checks, and the staged whitespace check passed.
+- Verified all 81 example manifests, 57 PCB starters, eight 3D definitions, and the serial dependency in the wheel. The package filters also rejected injected private KiCad preferences, lock files, and hidden files during release checks.

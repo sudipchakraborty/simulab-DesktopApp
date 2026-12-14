@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "name": "p10_Zoetrope",
+    "width": 110,
+    "height": 85,
+    "bindings": {
+      "driver": {
+        "source": "Connector_PinHeader_2.54mm:PinHeader_1x08_P2.54mm_Vertical",
+        "pins": {
+          "VM": [
+            "1"
+          ],
+          "VCC": [
+            "2"
+          ],
+          "GND": [
+            "3"
+          ],
+          "IN1": [
+            "4"
+          ],
+          "IN2": [
+            "5"
+          ],
+          "EN": [
+            "6"
+          ],
+          "OUT1": [
+            "7"
+          ],
+          "OUT2": [
+            "8"
+          ]
+        },
+        "excluded": false
+      },
+      "motor": {
+        "source": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal",
+        "pins": {
+          "POS": [
+            "1"
+          ],
+          "NEG": [
+            "2"
+          ]
+        },
+        "excluded": false
+      },
+      "battery": {
+        "source": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal",
+        "pins": {
+          "POS": [
+            "1"
+          ],
+          "NEG": [
+            "2"
+          ]
+        },
+        "excluded": false
+      }
+    }
+  }
+}

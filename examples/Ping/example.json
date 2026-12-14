@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-ping",
+  "title": "Ping",
+  "category": "06.Sensors",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/Ping.ino"
+  },
+  "availability": "simulation",
+  "notes": "The PING))) rangefinder shares one trigger and echo line on D7. Change Target distance in Properties and compare the inches and centimetres printed in Serial Monitor.",
+  "pcb": "schematics/Ping.simulab-pcb.json",
+  "firmware": {
+    "path": "code/Ping.hex",
+    "board": "uno",
+    "sourceSha256": "0fd4ecfac20871c7e2703c84cf1c222bb7c572fb964e2762cab8fd7cbe078301"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "name": "Memsic2125",
+    "width": 110,
+    "height": 85,
+    "bindings": {
+      "accelerometer": {
+        "source": "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical",
+        "pins": {
+          "VCC": [
+            "6"
+          ],
+          "GND": [
+            "3",
+            "4"
+          ],
+          "X": [
+            "5"
+          ],
+          "Y": [
+            "2"
+          ]
+        },
+        "excluded": false
+      }
+    }
+  }
+}

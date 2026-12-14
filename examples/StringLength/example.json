@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-stringlength",
+  "title": "StringLength",
+  "category": "08.Strings",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/StringLength.ino"
+  },
+  "availability": "simulation",
+  "notes": "Send text to the Serial Monitor and watch the accumulated string length. The sketch compares the length to its 140-character message limit.",
+  "firmware": {
+    "path": "code/StringLength.hex",
+    "board": "uno",
+    "sourceSha256": "615f594146d4d28ea77dca92c4da3304df61a54528a8c6b1800d6c43289674d1"
+  }
+}

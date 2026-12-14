@@ -81,15 +81,16 @@ class FootprintPreview(QWidget):
         self._pointer: QPointF | None = None
         self._grid_mm: float | None = None
         self._display_unit = "mm"
-        self._snap = 0.0
+        self._snap: float | None = 0.0
         self._tools = FootprintCanvasTools(
             self, transform=lambda: self._transform, pick=self._pick,
             selection_changed=lambda key: self.pad_selected.emit(-1 if key is None else key),
-            commit=self._commit, snap=lambda: self._snap,
+            commit=self._commit, snap=self._snap_spacing,
         )
         self._editor_preferences = preferences if preferences is not None else editor_preferences()
         self._crosshair = CanvasCrosshair(self, self._editor_preferences)
         self._editor_preferences.schematic_grid_changed.connect(self._refresh_grid)
+        self._editor_preferences.grid_resolution_changed.connect(self._refresh_grid)
 
     def set_footprint(self, footprint: Footprint, selection: int) -> None:
         """@brief Display the current physical geometry and selected pad.
@@ -130,14 +131,14 @@ class FootprintPreview(QWidget):
         self._tools.cancel()
         self.update()
 
-    def set_snap_spacing(self, spacing: float) -> None:
+    def set_snap_spacing(self, spacing: float | None) -> None:
         """@brief Set the placement grid without rounding numeric inspector edits.
-        @param spacing Positive interval in millimeters, or zero for free placement.
+        @param spacing Positive interval in millimeters, zero for free placement, or None to follow the visible grid.
         """
         self._snap = spacing
 
     def set_grid_spacing(self, spacing_mm: float | None) -> None:
-        """@brief Set the base interval for the visible grid.
+        """@brief Set the interval for the visible grid.
         @param spacing_mm Grid interval in millimeters, or None to size it automatically.
         """
         self._grid_mm = spacing_mm
@@ -175,10 +176,18 @@ class FootprintPreview(QWidget):
     def _refresh_grid(self, _settings):
         self.update()
 
+    def _grid_spacing(self) -> float:
+        if self._grid_mm:
+            return self._grid_mm
+        return _grid_spacing(self._transform.m11()) / self._editor_preferences.grid_resolution
+
+    def _snap_spacing(self) -> float:
+        return self._grid_spacing() if self._snap is None else self._snap
+
     def _draw_grid(self, painter: QPainter, area: QRectF, palette: QPalette) -> float:
         world, _ = self._transform.inverted()
         visible = world.mapRect(area)
-        spacing = self._grid_mm or _grid_spacing(self._transform.m11())
+        spacing = self._grid_spacing()
         grid = palette.color(QPalette.ColorRole.Text)
         grid.setAlpha(38)
         paint_schematic_grid(painter, visible, grid,

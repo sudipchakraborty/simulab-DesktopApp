@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-serialpassthrough",
+  "title": "SerialPassthrough",
+  "category": "04.Communication",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/SerialPassthrough.ino"
+  },
+  "availability": "hardware-required",
+  "notes": "The sketch bridges Serial and Serial1. The original lesson shows boards with a separate native USB serial interface, such as the Arduino Micro. A Mega can use UART0 and UART1 with the same sketch, but SimuLab's AVR runtime instantiates UART0 only."
+}

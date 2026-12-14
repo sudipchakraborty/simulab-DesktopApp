@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-rowcolumnscanning",
+  "title": "RowColumnScanning",
+  "category": "07.Display",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/RowColumnScanning.ino"
+  },
+  "availability": "simulation",
+  "notes": "Adjust the A0 and A1 potentiometer wipers to move the scanned red dot. Matching labels identify electrically joined nets. The Lumex LDM-24488NI has row anodes and column cathodes. A 220 Ω resistor on each column limits physical LED current. The display shows the GPIO scan pulses with a short persistence so the dot stays visible.",
+  "pcb": "schematics/RowColumnScanning.simulab-pcb.json",
+  "firmware": {
+    "path": "code/RowColumnScanning.hex",
+    "board": "uno",
+    "sourceSha256": "da449241cea1a7784db5800df6aa244ffe44a54f832bf692ee2280b664c49072"
+  }
+}

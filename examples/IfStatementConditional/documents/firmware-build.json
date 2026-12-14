@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named IfStatementConditional. Rename its main sketch to IfStatementConditional.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/IfStatementConditional.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/IfStatementConditional"
+  },
+  "sourceSha256": "e1cb2beca080227dd3fb692d54cc5f6e5c269c8ac76ad25fc8852ee617d84b0d",
+  "sourceFileSha256": {
+    "sketch.ino": "acbabb8b4c317bbc2bae6712bd1cb8b8e372a319ad858d179940443d210883ec"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "acbabb8b4c317bbc2bae6712bd1cb8b8e372a319ad858d179940443d210883ec"
+  },
+  "firmwareSha256": "69f23cf8c86bcb4cc4f81f03c265f27873e4115915c724ad09bcaa003f432092"
+}

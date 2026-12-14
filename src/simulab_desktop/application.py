@@ -10,7 +10,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
 from .core.registry import create_registry
-from .paths import resource_path
+from .examples import available_examples
 from .ui.main_window import MainWindow
 from .ui.theme import apply_theme
 
@@ -25,7 +25,8 @@ def main(argv=None):
     parser.add_argument("--pcb", type=Path, help="Open a saved PCB project directly in SimuLab's board editor")
     parser.add_argument("--data-dir", type=Path, help="Override local recovery, settings and private build directory")
     parser.add_argument("--plugin", action="append", default=[], help="Trusted local Python plugin file/directory")
-    parser.add_argument("--example", choices=[p.stem for p in resource_path("examples").glob("*.json")])
+    examples = {project.identifier: project for project in available_examples()[0]}
+    parser.add_argument("--example", choices=examples)
     parser.add_argument("--no-restore", action="store_true", help="Ignore prior layout/recovery")
     parser.add_argument("--screenshot", type=Path, help="Capture the native window after layout settles")
     parser.add_argument("--quit-after", type=int, help="Exit after N milliseconds for smoke verification")
@@ -40,7 +41,7 @@ def main(argv=None):
     if options.project:
         window.open_path(Path(options.project), show_error=True)
     elif options.example:
-        window.open_path(resource_path("examples", options.example + ".json"), example=True, confirm=False)
+        window.open_example(examples[options.example], confirm=False)
     if options.pcb:
         window._open_pcb_workspace()
         window._pcb_workspace.open_board(options.pcb, confirm=False)

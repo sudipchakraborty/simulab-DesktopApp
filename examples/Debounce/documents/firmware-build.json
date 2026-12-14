@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named Debounce. Rename its main sketch to Debounce.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/Debounce.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/Debounce"
+  },
+  "sourceSha256": "270fee105ee478235629013a54605723b01b79cb2866e3f5620a91835f56285f",
+  "sourceFileSha256": {
+    "sketch.ino": "bafb69939e90696a0c440d798d018bf631dcbf546700ea29e8d59979d7156abb"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "bafb69939e90696a0c440d798d018bf631dcbf546700ea29e8d59979d7156abb"
+  },
+  "firmwareSha256": "4004031057a987eec7792163cf9d15450548a4de34d34177e58651dcd029264e"
+}

@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named PhysicalPixel. Rename its main sketch to PhysicalPixel.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/PhysicalPixel.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/PhysicalPixel"
+  },
+  "sourceSha256": "0c0d9c2379d02a6437b1606c967070cbf01cff6735c0c163bd0d8a5c67a804f3",
+  "sourceFileSha256": {
+    "sketch.ino": "45a66352cdb2cfea149fc4162e6cd437ebb43cb36b3350cec308f280cd7a0b9d"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "45a66352cdb2cfea149fc4162e6cd437ebb43cb36b3350cec308f280cd7a0b9d"
+  },
+  "firmwareSha256": "490585d9ca373e60f1add8cdee0628adb5278d8f37c46dcf7a039cf7f8eaea00"
+}

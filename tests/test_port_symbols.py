@@ -11,7 +11,7 @@ import pytest
 from simulab_desktop.core.documents import new_workspace, parse_project
 from simulab_desktop.core.editing import connect
 from simulab_desktop.core.netlist import build_nets
-from simulab_desktop.core.ports import PORT_DEFAULT_NETS, SUPPLY_PORT_KINDS
+from simulab_desktop.core.ports import PORT_DEFAULT_NETS, PORT_SCALE_DEFAULT, PORT_SCALE_PROPERTIES, SUPPLY_PORT_KINDS
 from simulab_desktop.core.registry import create_registry
 from simulab_desktop.ui.canvas import CircuitScene, CircuitView
 from simulab_desktop.ui.port_symbols import paint_port
@@ -20,6 +20,7 @@ from simulab_desktop.ui.port_symbols import paint_port
 @pytest.mark.parametrize(("kind", "stem"), [("power-ground", 6), ("power-earth", 12), ("power-analog-ground", 12)])
 def test_ground_stem_is_half_its_previous_length(qtbot, kind, stem):
     ground = create_registry().create(kind)
+    ground["properties"].update(dict.fromkeys(PORT_SCALE_PROPERTIES, PORT_SCALE_DEFAULT))
     image = QImage(352, 176, QImage.Format.Format_ARGB32)
     image.fill(Qt.GlobalColor.transparent)
     painter = QPainter(image)

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-arrays",
+  "title": "Arrays",
+  "category": "05.Control",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/Arrays.ino"
+  },
+  "availability": "simulation",
+  "notes": "Six LEDs connect to D2 through D7 with one series resistor per LED. The sketch lights the LEDs in the array order D2, D7, D4, D6, D5, D3, then reverses it.",
+  "pcb": "schematics/Arrays.simulab-pcb.json",
+  "firmware": {
+    "path": "code/Arrays.hex",
+    "board": "uno",
+    "sourceSha256": "9746fe43e792e065e9bac2925bca9eeb26c3217de294ac06f2f07fea88567732"
+  }
+}

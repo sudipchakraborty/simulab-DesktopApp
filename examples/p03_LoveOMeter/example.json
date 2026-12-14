@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-p03-loveometer",
+  "title": "p03_LoveOMeter",
+  "category": "10.StarterKit_BasicKit",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/p03_LoveOMeter.ino"
+  },
+  "availability": "simulation",
+  "notes": "Adjust the TMP36 temperature. The sketch prints ADC value, volts, and degrees Celsius and steps through the three LEDs above its 20 °C baseline.",
+  "pcb": "schematics/p03_LoveOMeter.simulab-pcb.json",
+  "firmware": {
+    "path": "code/p03_LoveOMeter.hex",
+    "board": "uno",
+    "sourceSha256": "6106929c3c086727e5aa5fd90c66f650419da56341f7f5b4f2d270cfc8962b95"
+  }
+}

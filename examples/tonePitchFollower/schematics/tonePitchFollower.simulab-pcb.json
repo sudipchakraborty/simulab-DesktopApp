@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "name": "tonePitchFollower",
+    "width": 110,
+    "height": 85,
+    "bindings": {
+      "tone-speaker-D9": {
+        "source": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal",
+        "pins": {
+          "POS": [
+            "1"
+          ],
+          "NEG": [
+            "2"
+          ]
+        },
+        "excluded": false
+      }
+    }
+  }
+}

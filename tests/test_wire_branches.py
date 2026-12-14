@@ -13,9 +13,11 @@ from simulab_desktop.core.documents import load_document, new_workspace, parse_p
 from simulab_desktop.core.history import History
 from simulab_desktop.core.netlist import build_nets, validate_circuit
 from simulab_desktop.core.registry import create_registry
-from simulab_desktop.core.schematic_geometry import nearest_wire_point
+from simulab_desktop.core.schematic_geometry import nearest_wire_point, wire_points
+from simulab_desktop.core.schematic_style import SCHEMATIC_STROKE_WIDTH
 from simulab_desktop.ui.canvas import CircuitScene, CircuitView
 from simulab_desktop.ui.editor_preferences import editor_preferences
+from simulab_desktop.ui.schematic_export import paper_schematic_sheet
 from simulab_desktop.ui.schematic_grid import SchematicGridSettings
 from simulab_desktop.ui.theme import DARK_WHITE_PAGE, canvas_theme
 
@@ -52,6 +54,118 @@ def _linked(project, registry, *pins):
     return any(all(pin in net["endpoints"] for pin in pins) for net in build_nets(project, registry))
 
 
+def _ground_branch(qtbot):
+    registry, scene, view, project = _make_view(qtbot)
+    ground = registry.create("power-ground", 560, 510)
+    ground["id"] = "ground"
+    project = editing.add_component(project, ground, registry)
+    scene.set_project(project)
+    view.centerOn(455, 315)
+    source = scene.pin_position(_pin("ground", "P"))
+    target = view.mapFromScene(_midpoint(next(iter(scene.wires.values())), 2))
+    attachment = scene.attachment_at(view.mapToScene(target), radius=5)
+    assert isinstance(attachment, editing.WirePoint)
+    assert source.x() > attachment.position[0] and source.y() > attachment.position[1]
+    return registry, scene, view, project, source, target, attachment.position
+
+
+def _wire_pointer_move(view, position, *, dragging=False):
+    viewport = view.viewport()
+    assert viewport.rect().contains(position)
+    buttons = Qt.MouseButton.LeftButton if dragging else Qt.MouseButton.NoButton
+    event = QMouseEvent(QEvent.Type.MouseMove, QPointF(position), QPointF(viewport.mapToGlobal(position)),
+                        Qt.MouseButton.NoButton, buttons, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(viewport, event)
+
+
+def _draft_points(scene):
+    path = scene._draft.path()
+    return tuple((path.elementAt(index).x, path.elementAt(index).y) for index in range(path.elementCount()))
+
+
+def _ground_wire(scene):
+    ground = _pin("ground", "P")
+    wire, = (item for item in scene.wires.values() if ground in (item.wire["from"], item.wire["to"]))
+    assert wire.wire["from"] == ground
+    return wire
+
+
+@pytest.mark.parametrize("dragging", [False, True], ids=["click", "drag"])
+@pytest.mark.parametrize("vertical", [True, False], ids=["up-first", "left-first"])
+def test_wire_branch_from_ground_uses_the_first_motion_for_its_only_elbow(qtbot, dragging, vertical):
+    registry, scene, view, original, source, target, end = _ground_branch(qtbot)
+    viewport = view.viewport()
+    start = view.mapFromScene(source)
+    initial_step = QPointF(0, -64) if vertical else QPointF(-64, 0)
+    elbow = (source.x(), end[1]) if vertical else (end[0], source.y())
+    expected = (source.toTuple(), elbow, end)
+    edits = []
+    scene.project_edited.connect(edits.append)
+
+    begin = qtbot.mousePress if dragging else qtbot.mouseClick
+    begin(viewport, Qt.MouseButton.LeftButton, pos=start)
+    _wire_pointer_move(view, view.mapFromScene(source + initial_step), dragging=dragging)
+    _wire_pointer_move(view, target, dragging=dragging)
+    assert scene.wiring and scene.project == original
+    assert _draft_points(scene) == expected
+
+    finish = qtbot.mouseRelease if dragging else qtbot.mouseClick
+    finish(viewport, Qt.MouseButton.LeftButton, pos=target)
+    committed, = edits
+    wire = _ground_wire(scene)
+    assert wire._route == expected
+    assert _linked(committed, registry, _pin("ground", "P"), _pin("a", "2"), _pin("b", "1"))
+    assert not _linked(committed, registry, _pin("ground", "P"), _pin("c", "2"))
+    assert original["wires"][1] in committed["wires"]
+    scene.set_project(parse_project(json.dumps(committed), registry))
+    assert _ground_wire(scene)._route == expected
+
+
+def test_wire_drag_keeps_direction_from_before_drag_activation(qtbot):
+    _, scene, view, _, source, target, end = _ground_branch(qtbot)
+    start = view.mapFromScene(source)
+    qtbot.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=start)
+    _wire_pointer_move(view, view.mapFromScene(source + QPointF(3, 0)), dragging=True)
+    _wire_pointer_move(view, view.mapFromScene(source + QPointF(0, -6)), dragging=True)
+    _wire_pointer_move(view, view.mapFromScene(source + QPointF(-36, -6)), dragging=True)
+    _wire_pointer_move(view, target, dragging=True)
+
+    expected = (source.toTuple(), (source.x(), end[1]), end)
+    assert _draft_points(scene) == expected
+    qtbot.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=target)
+    assert _ground_wire(scene)._route == expected
+
+
+def test_wire_branch_clicks_without_pointer_motion_keep_the_automatic_route(qtbot):
+    _, scene, view, _, source, target, end = _ground_branch(qtbot)
+    start = source.toTuple()
+    bias = scene.schematic_grid.wire_bias(start, end, "orthogonal")
+    expected = wire_points(start, end, "orthogonal", bias=bias)
+    qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=view.mapFromScene(source))
+    qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=target)
+    wire = _ground_wire(scene)
+    assert wire._route == expected
+    assert "routingPoints" not in wire.wire
+
+
+def test_wire_tool_preserves_the_explicit_waypoint_between_directed_legs(qtbot):
+    _, scene, view, original, source, target, end = _ground_branch(qtbot)
+    scene.set_schematic_grid(SchematicGridSettings(spacing=20))
+    waypoint = QPointF(520, 420)
+    viewport = view.viewport()
+    view.begin_wiring_action("wire")
+    qtbot.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=view.mapFromScene(source))
+    _wire_pointer_move(view, view.mapFromScene(source + QPointF(0, -60)))
+    _wire_pointer_move(view, view.mapFromScene(waypoint))
+    qtbot.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=view.mapFromScene(waypoint))
+    _wire_pointer_move(view, view.mapFromScene(waypoint + QPointF(0, -80)))
+    _wire_pointer_move(view, target)
+    expected = (source.toTuple(), (source.x(), waypoint.y()), waypoint.toTuple(), (waypoint.x(), end[1]), end)
+    assert scene.project == original and _draft_points(scene) == expected
+    qtbot.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=target)
+    assert _ground_wire(scene)._route == expected
+
+
 def _rendered_pixel(scene, position):
     image = QImage(16, 16, QImage.Format.Format_ARGB32_Premultiplied)
     image.fill(Qt.GlobalColor.transparent)
@@ -61,6 +175,40 @@ def _rendered_pixel(scene, position):
     finally:
         painter.end()
     return image.pixelColor(8, 8)
+
+
+def test_enlarged_wire_stroke_is_consistent_in_draft_canvas_and_paper(qapp):
+    registry = create_registry()
+    left = registry.create("resistor", 100, 160)
+    right = registry.create("resistor", 420, 160)
+    scene = CircuitScene(registry)
+    scene.set_project({**scene.project, "components": [left, right]})
+    start, end = _pin(left["id"], "2"), _pin(right["id"], "1")
+    scene.start_wire(start)
+    scene.preview_wire(scene.pin_position(end))
+    assert not scene._draft.path().isEmpty()
+    assert scene._draft.pen().widthF() == pytest.approx(SCHEMATIC_STROKE_WIDTH)
+    scene.finish_wire(end)
+
+    wire, = scene.wires.values()
+    assert wire.pen().widthF() == pytest.approx(SCHEMATIC_STROKE_WIDTH)
+    assert wire.wire["from"] == start and wire.wire["to"] == end
+    assert "strokeWidth" not in wire.wire
+    midpoint = _midpoint(wire, 0)
+    assert scene.attachment_at(midpoint + QPointF(0, 3.25), radius=1) == wire.attachment_at(midpoint)
+    assert scene.attachment_at(midpoint + QPointF(0, 6), radius=1) is None
+    identifier = wire.wire["id"]
+    with paper_schematic_sheet(scene, show_grid=False) as paper:
+        assert paper.wires[identifier].pen().widthF() == pytest.approx(SCHEMATIC_STROKE_WIDTH)
+
+    wire.setSelected(True)
+    nets = build_nets(scene.project, registry)
+    scene.set_wire_appearance(width=2.2)
+    assert scene.wires[identifier].pen().widthF() == pytest.approx(2.2)
+    assert scene.attachment_at(midpoint + QPointF(0, 3.25), radius=1) is None
+    assert build_nets(scene.project, registry) == nets
+    with paper_schematic_sheet(scene, show_grid=False) as paper:
+        assert paper.wires[identifier].pen().widthF() == pytest.approx(2.2)
 
 
 def test_pin_click_draft_can_be_canceled_and_restarted(qtbot):

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-smoothing",
+  "title": "Smoothing",
+  "category": "03.Analog",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/Smoothing.ino"
+  },
+  "availability": "simulation",
+  "notes": "Change the potentiometer setting and watch the ten-sample running average in Serial Monitor.",
+  "pcb": "schematics/Smoothing.simulab-pcb.json",
+  "firmware": {
+    "path": "code/Smoothing.hex",
+    "board": "uno",
+    "sourceSha256": "ee145abbab8266c43a8a2383c22ac1675e29edad349d5a6e5d12b513ea8d30d4"
+  }
+}

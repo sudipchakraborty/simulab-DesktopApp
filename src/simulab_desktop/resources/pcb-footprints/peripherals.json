@@ -141,6 +141,14 @@
       "https://www.ti.com/lit/ds/symlink/lm35.pdf"
     ]
   },
+  "led-matrix-8x8": {
+    "label": "Lumex LDM-24488NI Rev C · 8×8 red matrix",
+    "source": "native:ldm-24488ni.simulab-footprint.json",
+    "mounting": "direct",
+    "pins": {"R1":["9"],"R2":["14"],"R3":["8"],"R4":["12"],"R5":["1"],"R6":["7"],"R7":["2"],"R8":["5"],"C1":["13"],"C2":["3"],"C3":["4"],"C4":["10"],"C5":["6"],"C6":["11"],"C7":["15"],"C8":["16"]},
+    "note": "Manufacturer Rev C, component-face orientation. Pin 1 is at the left end of the lower lead row. Row anodes and column cathodes require external current limiting.",
+    "evidence": ["https://www.lumex.com/datasheet/files/LDM-24488NI.pdf"]
+  },
   "p15-panel": {
     "label": "P1.5 HUB75 RGB panel · signal harness",
     "source": "Connector_PinHeader_2.54mm:PinHeader_1x16_P2.54mm_Vertical",

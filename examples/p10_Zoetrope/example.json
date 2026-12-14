@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-p10-zoetrope",
+  "title": "p10_Zoetrope",
+  "category": "10.StarterKit_BasicKit",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/p10_Zoetrope.ino"
+  },
+  "availability": "simulation",
+  "notes": "D5 toggles the motor, D4 reverses it, and A0 controls the D9 PWM speed. The existing ideal H-bridge models the logic and motor outputs, with a separate 9 V source. Select and verify a physical driver's footprint and pin mapping before fabricating a board.",
+  "pcb": "schematics/p10_Zoetrope.simulab-pcb.json",
+  "firmware": {
+    "path": "code/p10_Zoetrope.hex",
+    "board": "uno",
+    "sourceSha256": "3527d79edfe84396576df0309ea809c0af0c901aa686160109a1a6b4cee339d2"
+  }
+}

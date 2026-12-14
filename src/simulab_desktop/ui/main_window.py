@@ -25,6 +25,7 @@ from ..core.documents import (document_revision, load_document_snapshot, new_wor
                               save_document, serialize_document)
 from ..core.history import History
 from ..core.local_files import write_atomic_text
+from ..core.native_parts import PIEZO_PICKUP_KIND
 from ..core.netlist import build_nets, validate_circuit
 from ..core.bench import GENERATOR_KIND, PATTERN_KIND, SCOPE_KIND, WATTMETER_KIND, scope_lab
 from ..core.oscilloscope import wired_scope_probes
@@ -39,6 +40,7 @@ from ..core.sheets import DEFAULT_SHEET_HEIGHT, DEFAULT_SHEET_WIDTH, MAX_SHEETS,
 from ..core.simulation_exclusion import is_excluded_from_simulation, simulation_circuit
 from ..core.sml_format import SML_EXTENSION
 from ..core.variants import MOMENTARY_SWITCH
+from ..examples import ExampleProject, available_examples
 from ..paths import data_directory, resource_path
 from ..pcb.footprint_assignments import ComponentFootprintAssignments
 from ..pcb.project import footprint_component_catalog
@@ -57,10 +59,12 @@ from .dock_edges import DockEdgeControls
 from .editor import CodePanel
 from .editor_grid import format_length_mm
 from .editor_menu import EditorMenu
-from .editor_preferences import (AUTOSAVE_MINUTES_SETTING, DEFAULT_AUTOSAVE_MINUTES, DEFAULT_SCHEMATIC_ROTATION_STEP,
+from .editor_preferences import (AUTOSAVE_MINUTES_SETTING, DEFAULT_AUTOSAVE_MINUTES, DEFAULT_GRID_RESOLUTION,
+                                 DEFAULT_SCHEMATIC_ROTATION_STEP, GRID_RESOLUTIONS, GRID_RESOLUTION_SETTING,
                                  MAX_AUTOSAVE_MINUTES, MIN_AUTOSAVE_MINUTES, CanvasCrosshair, editor_preferences)
 from .editor_workspace import CodeEditorWindow
 from .foldable_panels import FoldablePanels
+from .library_archive import LibraryArchiveMenu
 from .oscilloscope import Oscilloscope
 from .panels import InspectorPanel, InstrumentPanel, LibraryPanel, OutputPanel
 from .port_symbols import port_layout
@@ -155,7 +159,9 @@ class MainWindow(QMainWindow):
         self._updating = False
         self._startup_canvas_fit = False
         self._component_workspace = None
+        self._footprint_drawing = None
         self._pcb_workspace = None
+        self._simulation_3d = None
         self._oscilloscope: Oscilloscope | None = None
         self._bus_monitor = None
         self.thread_pool = QThreadPool(self)
@@ -173,6 +179,7 @@ class MainWindow(QMainWindow):
         self.editor_preferences.set_cursor_mode(self._settings.get("canvasCursor", "arrow"))
         self.editor_preferences.set_rotation_step(self._settings.get("schematicRotationStep", DEFAULT_SCHEMATIC_ROTATION_STEP))
         self.editor_preferences.set_autosave_minutes(self._settings.get(AUTOSAVE_MINUTES_SETTING, DEFAULT_AUTOSAVE_MINUTES))
+        self.editor_preferences.set_grid_resolution(self._settings.get(GRID_RESOLUTION_SETTING, DEFAULT_GRID_RESOLUTION))
         self.editor_preferences.set_schematic_colors(self._settings.get("schematicColors"))
         self._theme_name = saved_theme(self._settings)
         self.resize(1540, 960)
@@ -254,8 +261,9 @@ class MainWindow(QMainWindow):
         self.code.run_requested.connect(self.run_code)
         self.code.stop_requested.connect(self.stop_simulation)
 
-        self.library = LibraryPanel(self.registry)
+        self.library = LibraryPanel(self.registry, edit_actions=self._component_library_edit_actions)
         self.library.place_requested.connect(self.place_component)
+        self.library.edit_requested.connect(self._edit_library_component)
         self.library.preview_requested.connect(self._preview_library_component)
         self.library.preview_cleared.connect(lambda: self.component_preview.clear("library"))
         tool_scroll = QScrollArea()
@@ -307,11 +315,12 @@ class MainWindow(QMainWindow):
         self.scene.selection_changed.connect(self._selection_changed)
         self.view.drawingCreated.connect(self._insert_schematic_drawing)
         self.view.schematicDrawingToolChanged.connect(self._drawing_tool_changed)
-        self.scene.request_place.connect(self.place_component)
+        self.scene.request_place.connect(self._place_component_at_pointer)
         self.scene.matching_ports_requested.connect(self._show_matching_ports)
         self.scene.command_requested.connect(self._canvas_command)
         self.scene.caption_moved.connect(self._move_caption)
         self.scene.keypad_toggled.connect(self._toggle_keypad)
+        self.scene.piezo_knocked.connect(self._tap_piezo)
         self.scene.firmware_requested.connect(self._load_controller_firmware, Qt.ConnectionType.QueuedConnection)
         self.scene.reference_firmware_requested.connect(self._load_controller_reference, Qt.ConnectionType.QueuedConnection)
         self.scene.device_toggled.connect(self._toggle_device)
@@ -359,8 +368,24 @@ class MainWindow(QMainWindow):
         self.recent_menu.aboutToShow.connect(self._refresh_recent_menu)
         self._refresh_recent_menu()
         examples = file_menu.addMenu("&Example")
-        for path in sorted(resource_path("examples").glob("*.json")):
-            examples.addAction(self._action(path.stem.replace("-", " ").title(), lambda _checked=False, p=path: self.open_path(p, example=True)))
+        examples.setObjectName("examples-menu")
+        examples.setToolTipsVisible(True)
+        projects, warnings = available_examples()
+        groups = {"": examples}
+        for project in projects:
+            if project.category not in groups:
+                group = examples.addMenu(project.category)
+                group.setToolTipsVisible(True)
+                groups[project.category] = group
+            label = project.title
+            if project.availability == "hardware-required":
+                label += " (hardware required)"
+            action = self._action(label, lambda _checked=False, item=project: self.open_example(item))
+            action.setData(project.identifier)
+            action.setToolTip(project.notes)
+            groups[project.category].addAction(action)
+        for warning in warnings:
+            self.output.append(warning)
         file_menu.addActions((
             self._action("&Save", self.save_project, QKeySequence.StandardKey.Save, in_editor=True),
             self._action("Save &As", lambda: self.save_project(save_as=True), QKeySequence.StandardKey.SaveAs, in_editor=True),
@@ -470,6 +495,7 @@ class MainWindow(QMainWindow):
             tools.addAction(self._action(name, lambda _checked=False, instrument=kind: self._begin_component_placement(instrument)))
         tools.addAction(self._action("1 kHz Oscilloscope Lab", self._open_scope_lab))
         tools.addAction(self._action("I²C / SPI Monitor", self._open_bus_monitor))
+        self._schematic_instrument_actions = tuple(tools.actions())
         build_pcb = self._action("Create PCB from Simulation", self._create_pcb_from_simulation)
         build_pcb.setObjectName("createPcbFromSimulation")
         tools.addAction(build_pcb)
@@ -483,7 +509,20 @@ class MainWindow(QMainWindow):
         model_development = self._action("Model Development", self._open_component_workspace)
         model_development.setToolTip("Open the component and footprint editors")
         service.addAction(model_development)
+        simulation_3d = self._action("3D simulation", self._open_simulation_3d)
+        simulation_3d.setObjectName("simulation3dAction")
+        simulation_3d.setToolTip("Open the 3D model and robot workspace")
+        service.addAction(simulation_3d)
         service.addAction(self._action("PCB Design", self._open_pcb_workspace))
+        linked_board = self._action("Open Linked PCB", self._open_linked_pcb)
+        linked_board.setEnabled(False)
+        linked_board.setToolTip("Open the current schematic's editable PCB project.")
+        service.addAction(linked_board)
+        service.aboutToShow.connect(lambda: linked_board.setEnabled(self._linked_pcb is not None))
+        library_menu = LibraryArchiveMenu(self, self.component_library, self.data_dir,
+                                          notify=self._notice, show_error=self._error)
+        library_menu.imported.connect(self._on_library_archive_imported)
+        self.menuBar().addMenu(library_menu)
         simulation = self.menuBar().addMenu("&Simulation")
         profiles = simulation.addMenu("Compiler target")
         self.profile_group = QActionGroup(self)
@@ -512,6 +551,7 @@ class MainWindow(QMainWindow):
             action.setChecked(mode == self._speed_mode)
             speed_group.addAction(action)
             speed_menu.addAction(action)
+        self._schematic_simulation_actions = tuple(simulation.actions())
         update_pcb = self._action("Update PCB", self._update_pcb_from_simulation)
         update_pcb.setObjectName("updatePcbFromSimulation")
         update_pcb.setStatusTip("Open the PCB and synchronize it with the current schematic.")
@@ -721,6 +761,8 @@ class MainWindow(QMainWindow):
         self.runtime_state = "unloaded"
         self._loaded_key = None
         self._last_build = None
+        self._example_image = None
+        self._structured_example = False
         self._start_session = None
         self.document = deepcopy(document)
         sheet_day = None
@@ -748,6 +790,10 @@ class MainWindow(QMainWindow):
         self.scene.set_sheet(project_sheets(self.project)[0]["id"])
         self._refresh_sheets(reset_properties=True)
         self.instruments.set_project(simulation_circuit(self.project, self.registry.pins))
+        if self._simulation_3d is not None:
+            if self._simulation_3d.transport.mode == "connector":
+                self._simulation_3d.transport.close()
+            self._simulation_3d.refresh_schematic()
         self.scene.clear_projection()
         self.firmware_label.setText("Source: no firmware")
         self.firmware_label.setToolTip("")
@@ -819,6 +865,8 @@ class MainWindow(QMainWindow):
         self._loaded_key = None
         self.scene.clear_projection()
         self.instruments.set_project(simulation_circuit(self.project, self.registry.pins))
+        if self._simulation_3d is not None:
+            self._simulation_3d.update_schematic_projection({})
         self.state_label.setText("No firmware loaded")
         self.time_label.setText("0.000 s")
         self.firmware_label.setText("Source: no firmware")
@@ -1065,18 +1113,29 @@ class MainWindow(QMainWindow):
                 # Native groups live inside the editor and survive unrelated text copies.
                 self._paste_canvas_selection(original, parts, images, drawings)
 
-    def place_component(self, kind, x=None, y=None):
-        """@brief Instantiate a registered part through parameters, including plugins."""
+    def _place_component_at_pointer(self, kind, x, y):
+        self.place_component(kind, x, y, snap=True)
+
+    def place_component(self, kind, x=None, y=None, *, snap: bool = False):
+        """@brief Instantiate a registered part through parameters, including plugins.
+        @param snap Whether to apply the configured fine grid to free canvas placement.
+        """
+        grid = self.scene.schematic_grid
+        fine_placement = snap and grid.resolution > 1
         try:
             if kind == SCHEMATIC_IMAGE_TOOL:
                 if self._pending_image is not None:
                     image, self._pending_image = self._pending_image, None
+                    if fine_placement:
+                        x, y = grid.snap_point((x, y))
                     self._place_schematic_image(image, QPointF(x, y))
                 return
             if kind == DIFFERENTIAL_PAIR_COMMAND:
                 prefix = self._differential_pair_prefix
                 self._differential_pair_prefix = None
                 if prefix is not None:
+                    if fine_placement:
+                        x, y = grid.snap_point((x, y))
                     project, identifiers = place_differential_pair(self.project, self.registry, prefix, x, y,
                                                                   sheet_id=self.scene.sheet_id)
                     self.commit_project(project)
@@ -1096,6 +1155,8 @@ class MainWindow(QMainWindow):
                 anchor = (QPointF(*attachment.position) if isinstance(attachment, editing.WirePoint)
                           else self.scene.pin_position(attachment))
                 x, y = anchor.x() - pin_x, anchor.y() - pin_y
+            elif fine_placement:
+                x, y = grid.snap_point((x, y))
             component = self._new_schematic_component(kind, float(x), float(y))
             if right_pin:
                 component["properties"]["flipHorizontal"] = True
@@ -1269,49 +1330,59 @@ class MainWindow(QMainWindow):
         circuit_changed = after != before
         flags_changed = ({part["id"]: part["noConnectPins"] for part in self.project["components"] if part.get("noConnectPins")}
                          != {part["id"]: part["noConnectPins"] for part in project["components"] if part.get("noConnectPins")})
-        live_illuminance = circuit_changed and self._apply_live_illuminance(before, after)
+        live_stimulus = circuit_changed and self._apply_live_stimulus(before, after)
         self.document["circuit"] = project
         if self._held_buttons:
             self._held_buttons.intersection_update(part["id"] for part in after["components"])
-        if live_illuminance and self.runtime_owner == "code" and self._loaded_key is not None:
+        if live_stimulus and self.runtime_owner == "code" and self._loaded_key is not None:
             self._loaded_key = self._source_key()
-        if circuit_changed and not live_illuminance:
+        if circuit_changed and not live_stimulus:
             self._cancel_pending()
             self._last_build = None
             self._unload("Circuit changed." if self._has_standalone_supply() else reason)
         self.scene.set_project(project)
+        if self._simulation_3d is not None and circuit_changed:
+            self._simulation_3d.refresh_schematic()
         self._refresh_sheets()
         if prior_sheet != self._active_sheet_size():
             self.view.cancel_component_placement()
             self.view.fit_sheet()
         self.dirty = True
-        if flags_changed or (design_changed and not live_illuminance):
+        if flags_changed or (design_changed and not live_stimulus):
             self.check_circuit(silent=True)
-        if circuit_changed and not live_illuminance:
+        if circuit_changed and not live_stimulus:
             self._refresh_dc_preview()
         self._title()
         self.autosave_timer.start()
 
-    def _apply_live_illuminance(self, before, after):
-        """@brief Forward a single photoresistor light edit to its active simulation owner."""
+    def _apply_live_stimulus(self, before, after):
+        """@brief Forward changes to one educational input without restarting the MCU sketch."""
         old_parts, new_parts = before["components"], after["components"]
         if not self.runtime_owner or len(old_parts) != len(new_parts):
             return False
+        inputs = {PHOTORESISTOR_KIND: (ILLUMINANCE_PROPERTY,)}
+        if self.runtime_owner in {"code", "manual", "controllers"}:
+            inputs.update(potentiometer=("wiperPercent",), tmp36=("temperatureC",))
+            inputs["adxl335-breakout"] = ("accelerationXG", "accelerationYG", "accelerationZG")
+            inputs["memsic-2125"] = ("accelerationXG", "accelerationYG")
+            inputs["ping-ultrasonic"] = ("distanceCm",)
+            inputs[PIEZO_PICKUP_KIND] = ("knockVoltage",)
         edits = []
         for old, new in zip(old_parts, new_parts):
             if old == new:
                 continue
-            if old["id"] != new["id"] or self._effective_kind(new) != PHOTORESISTOR_KIND:
+            keys = inputs.get(self._effective_kind(new), ())
+            if old["id"] != new["id"] or not keys:
                 return False
-            old_value = old["properties"].pop(ILLUMINANCE_PROPERTY, None)
-            new_value = new["properties"].pop(ILLUMINANCE_PROPERTY, None)
-            if new_value is None or old_value == new_value or old != new:
+            previous = {key: old["properties"].pop(key, None) for key in keys}
+            current = {key: new["properties"].pop(key, None) for key in keys}
+            if any(value is None for value in current.values()) or previous == current or old != new:
                 return False
-            edits.append((new["id"], new_value))
+            edits.append((new["id"], current))
         if len(edits) != 1 or before != after:
             return False
-        identifier, illuminance = edits[0]
-        return self._live_device(identifier, {ILLUMINANCE_PROPERTY: illuminance})
+        identifier, properties = edits[0]
+        return self._live_device(identifier, properties)
 
     def _active_sheet(self, sheets=None):
         sheets = project_sheets(self.project) if sheets is None else sheets
@@ -1432,6 +1503,15 @@ class MainWindow(QMainWindow):
             return True
         return False
 
+    def _tap_piezo(self, identifier):
+        """@brief Trigger the selected pickup without changing the diagram or MCU session."""
+        if self._simulation_excludes(identifier):
+            return
+        if self.runtime_owner in {"code", "manual", "controllers"} and self._live_device(identifier, {"knock": True}):
+            self._notice("Tapped piezo pickup.")
+        else:
+            self._notice("Run the controller before tapping the piezo pickup.")
+
     def _simulation_components(self):
         return [part for part in self.project["components"] if not is_excluded_from_simulation(part)]
 
@@ -1466,6 +1546,8 @@ class MainWindow(QMainWindow):
 
     def _apply_dc_preview(self, projection):
         self.scene.apply_projection(projection)
+        if self._simulation_3d is not None:
+            self._simulation_3d.update_schematic_projection(projection)
         self.inspector.apply_state(projection)
         self.state_label.setText("Live DC")
         self.firmware_label.setText("Source: DC supply")
@@ -1579,12 +1661,15 @@ class MainWindow(QMainWindow):
         if self._simulation_excludes(identifier):
             self._notice("This instrument is excluded from simulation.")
         elif self.runtime_owner == "controllers":
-            if not self.controller_runtime.send_to_component("instrument", identifier, action=action, text=text):
-                self._notice("Connect the instrument to a controller with loaded firmware.")
+            if self.controller_runtime.send_to_component("instrument", identifier, action=action, text=text):
+                return True
+            self._notice("Connect the instrument to a controller with loaded firmware.")
         elif self.runtime_owner:
             self.runtime.send("instrument", componentId=identifier, action=action, text=text)
+            return True
         else:
             self._notice("Load real firmware before using wired instruments.")
+        return False
 
     def check_circuit(self, _checked=False, *, silent=False):
         issues = validate_circuit(self.project, self.registry)
@@ -1637,29 +1722,47 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getOpenFileName(self, title, str(directory), file_filter)
         return path
 
-    def open_path(self, path, *, example=False, confirm=True, as_copy=False, show_error=False):
+    def open_example(self, project: ExampleProject, *, confirm=True) -> bool:
+        """@brief Open a teaching project with its schematic, code and optional editable PCB.
+        @param project Validated example manifest or bundled legacy workspace.
+        @param confirm Ask before replacing the current unsaved workspace.
+        @return Whether the example opened successfully.
+        """
+        return self.open_path(project.workspace, example=True, confirm=confirm, show_error=True, package=project)
+
+    def open_path(self, path, *, example=False, confirm=True, as_copy=False, show_error=False,
+                  package: ExampleProject | None = None):
         """@brief Validate an SML workspace before replacing the current document.
         @param path Source workspace, or legacy JSON for deliberate imports and examples.
         @param example Open a bundled example as a copy.
         @param confirm Ask before replacing unsaved edits.
         @param as_copy Import a user document as a copy with its own save destination.
         @param show_error Report a rejected file in a visible dialog as well as the status log.
+        @param package Example package containing source files and optional PCB and firmware.
         @return Whether a validated document was opened.
         """
         path = Path(path).expanduser().absolute()
         suffix = path.suffix.casefold()
         dirty = self.dirty
+        image = None
+        pcb_copy = None
         try:
             if suffix != SML_EXTENSION and not (suffix == ".json" and (example or as_copy)):
                 raise ValueError("Open expects a .sml workspace. Use File → Import for older JSON projects.")
-            snapshot = self._validated_workspace(path)
+            snapshot = self._validated_workspace(path, package=package)
             if confirm and not self._confirm_replace():
                 return False
             if confirm and dirty and document_revision(path) != snapshot.revision:
                 # Saving from the replacement prompt can update the very file being opened.
-                snapshot = self._validated_workspace(path)
+                snapshot = self._validated_workspace(path, package=package)
             if snapshot.assets is not None:
                 self._schematic_images.stage_embedded(snapshot.assets)
+            if package is not None:
+                pcb_copy = package.copy_pcb(self._example_pcb_directory())
+                try:
+                    image = package.compiled_image(snapshot.document)
+                except (OSError, ValueError) as error:
+                    self.output.append(f"Example firmware unavailable. Run will compile the current sketch. {error}")
         except (ValueError, OSError) as error:
             message = str(error)
             self._error(message)
@@ -1671,8 +1774,20 @@ class MainWindow(QMainWindow):
         self._set_document(snapshot.document, dirty=copy, path=None if copy else path, file_revision=revision,
                            discover_existing_pcb=not copy,
                            image_directory=path.parent if snapshot.assets is None else None)
+        self._structured_example = package is not None and bool(package.category)
+        if pcb_copy is not None:
+            self._linked_pcb = pcb_copy
+        if image is not None:
+            self._example_image = (*image, package.firmware)
         if example:
-            self._notice("Example circuit opened. Use Save to create your copy.")
+            if package is not None and package.notes:
+                self.output.append(f"{package.title}: {package.notes}")
+            if package is not None and package.availability == "hardware-required":
+                self._notice("Example opened. This lesson requires hardware. See Build / events for details.")
+            elif pcb_copy is not None:
+                self._notice("Example circuit opened. Use Service → Open Linked PCB for its editable board.")
+            else:
+                self._notice("Example circuit opened. Use Save to create your copy.")
         elif as_copy:
             self._notice(f"Imported {path.name} as an unsaved copy.")
         else:
@@ -1681,8 +1796,8 @@ class MainWindow(QMainWindow):
         self._autosave()
         return True
 
-    def _validated_workspace(self, path):
-        snapshot = load_document_snapshot(path, self.registry)
+    def _validated_workspace(self, path, *, package=None):
+        snapshot = package.load_workspace(self.registry) if package is not None else load_document_snapshot(path, self.registry)
         if snapshot.assets is not None:
             self._schematic_images.validate_embedded(snapshot.assets)
         return snapshot
@@ -1878,7 +1993,8 @@ class MainWindow(QMainWindow):
             return
         self._periodic_save_running = True
         try:
-            for name, editor in (("Component and footprint", self._component_workspace), ("PCB", self._pcb_workspace)):
+            for name, editor in (("Component and footprint", self._component_workspace), ("PCB", self._pcb_workspace),
+                                 ("3D simulation", self._simulation_3d)):
                 if editor is None:
                     continue
                 try:
@@ -2143,6 +2259,8 @@ class MainWindow(QMainWindow):
         self.time_label.setToolTip("Latest elapsed emulated time among independent controller clocks.")
         projection = self.controller_runtime.projection()
         self.scene.apply_projection(projection)
+        if self._simulation_3d is not None:
+            self._simulation_3d.update_schematic_projection(projection, seconds=self.controller_runtime.latest_time() / 1e6)
         self.instruments.set_states(projection["instruments"])
         if self.docks["inspector"].isVisible():
             self.inspector.apply_state(projection)
@@ -2195,6 +2313,10 @@ class MainWindow(QMainWindow):
         if self.docks["output"].isVisible() and self.output.currentWidget() is self.output.gpio:
             self.output.set_gpio(snapshot.get("gpio", {}))
         self.instruments.set_states(projection.get("instruments", {}))
+        if self._simulation_3d is not None:
+            self._simulation_3d.update_schematic_projection(
+                {} if self.runtime_state == "stopped" else projection, seconds=snapshot.get("timeMicros", 0) / 1e6,
+            )
         if reply.get("id") == self._load_request and self._start_session == self.runtime.session:
             self._start_session = None
             self.runtime.send("start")
@@ -2311,6 +2433,15 @@ class MainWindow(QMainWindow):
             else:
                 self.start_loaded()
             return
+        if self._example_image is not None and not self._busy:
+            image, image_format, firmware = self._example_image
+            key = self._source_key()
+            if firmware.matches(self.document):
+                try:
+                    self._load_image(image, image_format, "code", "compiled example source", auto_start=True, key=key)
+                except ValueError as error:
+                    self._error(str(error))
+                return
         self.build_code(True)
 
     def _build_progress(self, progress):
@@ -2481,13 +2612,59 @@ class MainWindow(QMainWindow):
         self._pcb_workspace.raise_()
         self._pcb_workspace.activateWindow()
 
+    def _open_simulation_3d(self) -> None:
+        """@brief Open the independent 3D window with the active schematic and MCU controls injected."""
+        from ..simulation3d.project import bundled_assets
+        from .simulation3d_window import Simulation3DWindow
+
+        if self._simulation_3d is None:
+            try:
+                library = bundled_assets()
+            except (OSError, ValueError) as error:
+                self._error(str(error))
+                return
+            workspace = Simulation3DWindow(
+                library, project_directory=self.data_dir / "3d-projects",
+                recovery_path=self.data_dir / "drafts" / "3d-scene.zip",
+                schematic_source=self._simulation_3d_parts,
+                send_serial=lambda identity, text: self._instrument_action(identity, "send", text),
+                schematic_actions=self._schematic_simulation_actions,
+                instrument_actions=self._schematic_instrument_actions, parent=self,
+            )
+            workspace.destroyed.connect(self._clear_simulation_3d)
+            self._simulation_3d = workspace
+        if self._simulation_3d.isMinimized():
+            self._simulation_3d.setWindowState(self._simulation_3d.windowState() & ~Qt.WindowState.WindowMinimized)
+        self._simulation_3d.show()
+        self._simulation_3d.raise_()
+        self._simulation_3d.activateWindow()
+
+    def _simulation_3d_parts(self):
+        return [{**part, "kind": self._effective_kind(part)} for part in self._simulation_components()]
+
+    def _clear_simulation_3d(self):
+        self._simulation_3d = None
+
     def _clear_pcb_workspace(self) -> None:
         self._pcb_workspace = None
+
+    def _open_linked_pcb(self) -> None:
+        """@brief Show the existing PCB linked to the current simulation for editing or export."""
+        if self._linked_pcb is not None:
+            self._open_pcb_workspace()
+            self._pcb_workspace.open_board(self._linked_pcb)
+
+    def _example_pcb_directory(self) -> Path:
+        return self.data_dir / "pcb" / "examples"
 
     def _create_pcb_from_simulation(self) -> None:
         """@brief Open PCB Design and use the one-click local generation command."""
         self._open_pcb_workspace()
-        self._pcb_workspace.create_from_simulation()
+        linked = self._linked_pcb
+        if self._structured_example or (linked is not None and Path(linked).is_relative_to(self._example_pcb_directory())):
+            self._pcb_workspace.update_or_create_from_simulation(linked, discover_existing=False)
+        else:
+            self._pcb_workspace.create_from_simulation()
 
     def _update_pcb_from_simulation(self) -> None:
         """@brief Open the active schematic's PCB and synchronize the current schematic snapshot."""
@@ -2526,7 +2703,9 @@ class MainWindow(QMainWindow):
 
     def _open_component_workspace(self) -> None:
         """@brief Open or restore the model development workspace."""
-        selected = self._selected_component_kind()
+        self._ensure_component_workspace(self._selected_component_kind()).show_editor()
+
+    def _ensure_component_workspace(self, selected=None):
         if self._component_workspace is None:
             from .component_workspace import ComponentDesignWorkspace
 
@@ -2547,16 +2726,51 @@ class MainWindow(QMainWindow):
             self._component_workspace = workspace
         elif selected is not None:
             self._component_workspace.select_kind(selected)
-        self._component_workspace.show_editor()
+        return self._component_workspace
+
+    def _component_library_edit_actions(self, kind):
+        commands = set()
+        if kind in self.component_library.designs or kind in self.component_library.bundled_override_kinds:
+            commands.add("symbol")
+        definition = self.registry.get(kind)
+        if footprint_component_catalog({kind: definition})[kind]["footprintEligible"]:
+            commands.update(("footprint", "mapping"))
+        return commands
+
+    def _edit_library_component(self, kind, command):
+        if command == "symbol":
+            workspace = self._ensure_component_workspace(kind)
+            if workspace.component.selected_kind == kind:
+                workspace.component.edit_symbol_drawing(parent=self)
+            return
+        workspace = self._component_workspace or self._ensure_component_workspace(kind)
+        if command == "footprint":
+            drawing = workspace.open_footprint_drawing(kind, parent=self)
+            if drawing is not None and drawing is not self._footprint_drawing:
+                self._footprint_drawing = drawing
+                drawing.finished.connect(self._clear_footprint_drawing)
+        elif command == "mapping":
+            definition = self.registry.get(kind)
+            if workspace.edit_footprint_mapping(kind, self.registry.create(kind), definition, parent=self):
+                self._notice(f"Saved the PCB footprint mapping for {definition['name']}.")
 
     def _clear_component_workspace(self) -> None:
         self._component_workspace = None
+
+    def _clear_footprint_drawing(self) -> None:
+        self._footprint_drawing = None
 
     def _on_component_design_saved(self, kind: str) -> None:
         self._refresh_component_catalog()
         if any(component["kind"] == kind for component in self.project["components"]):
             self.scene.set_project(self.project, refresh_kind=kind)
         self._notice(f"Saved {self.registry.get(kind)['name']} in Components.")
+
+    def _on_library_archive_imported(self, component_kinds) -> None:
+        self._refresh_component_catalog()
+        placed_kinds = {component["kind"] for component in self.project["components"]}
+        for kind in placed_kinds.intersection(component_kinds):
+            self.scene.set_project(self.project, refresh_kind=kind)
 
     def _refresh_component_catalog(self) -> None:
         """@brief Apply a registry change to the canvas and any open authoring workspace."""
@@ -2590,7 +2804,6 @@ class MainWindow(QMainWindow):
         """@brief Add persistent grid style and physical spacing choices to View."""
         settings = SchematicGridSettings.from_profile(self._settings)
         self.editor_preferences.set_schematic_grid(settings)
-        self.scene.set_schematic_grid(settings)
         menu = view_menu.addMenu("Schematic Grid")
         menu.setObjectName("schematic-grid-menu")
         self.grid_style_group = self._display_preference_menu(
@@ -2601,21 +2814,26 @@ class MainWindow(QMainWindow):
             menu, "Spacing", ((spacing, "") for spacing in GRID_SPACINGS), settings.spacing,
             lambda spacing: self._set_schematic_grid(GRID_SPACING_SETTING, spacing),
         )
-        self._refresh_schematic_grid_spacing_labels(self.editor_preferences.unit)
+        self._apply_grid_resolution(self.editor_preferences.grid_resolution)
         self.editor_preferences.unit_changed.connect(self._refresh_schematic_grid_spacing_labels)
         self.editor_preferences.schematic_grid_changed.connect(self._apply_schematic_grid)
+        self.editor_preferences.grid_resolution_changed.connect(self._apply_grid_resolution)
 
     def _refresh_schematic_grid_spacing_labels(self, unit):
+        resolution = self.editor_preferences.grid_resolution
+        decimals = 7 if unit == "mm" else 4
+        if resolution == DEFAULT_GRID_RESOLUTION:
+            decimals = 4 if unit == "mm" else 2
         for action in self.grid_spacing_group.actions():
-            spacing = action.data() / SYMBOL_UNITS_PER_MM
-            action.setText(f"{format_length_mm(spacing, unit, decimals=4 if unit == 'mm' else 2)} {unit}")
+            spacing = action.data() / (SYMBOL_UNITS_PER_MM * resolution)
+            action.setText(f"{format_length_mm(spacing, unit, decimals=decimals)} {unit}")
 
     def _set_schematic_grid(self, key, value):
         settings = SchematicGridSettings.from_profile({**self._settings, key: value})
         self.editor_preferences.set_schematic_grid(settings)
 
     def _apply_schematic_grid(self, grid):
-        self.scene.set_schematic_grid(grid)
+        self._apply_grid_resolution(self.editor_preferences.grid_resolution)
         for group, selected in ((self.grid_style_group, grid.style), (self.grid_spacing_group, grid.spacing)):
             for action in group.actions():
                 action.setChecked(action.data() == selected)
@@ -2625,6 +2843,10 @@ class MainWindow(QMainWindow):
             self._save_settings()
         except OSError as error:
             self._error(f"Could not save schematic grid settings: {error}")
+
+    def _apply_grid_resolution(self, resolution: int) -> None:
+        self.scene.set_schematic_grid(self.editor_preferences.schematic_grid.with_resolution(resolution))
+        self._refresh_schematic_grid_spacing_labels(self.editor_preferences.unit)
 
     def _set_editor_unit(self, unit):
         self._settings["editorUnit"] = unit
@@ -2649,6 +2871,14 @@ class MainWindow(QMainWindow):
             measurement_unit.addItem(name, unit)
         measurement_unit.setCurrentIndex(measurement_unit.findData(self.view.measurement.unit))
         layout.addRow("Schematic measurement unit", measurement_unit)
+        grid_resolution = QComboBox()
+        grid_resolution.setObjectName("globalGridResolution")
+        grid_resolution.setToolTip("Subdivide the snap spacing in schematic, symbol, footprint, and PCB canvases.")
+        for resolution in GRID_RESOLUTIONS:
+            label = "Standard (1×)" if resolution == DEFAULT_GRID_RESOLUTION else f"{resolution}× finer"
+            grid_resolution.addItem(label, resolution)
+        grid_resolution.setCurrentIndex(grid_resolution.findData(self.editor_preferences.grid_resolution))
+        layout.addRow("Grid resolution", grid_resolution)
         center_guides = CenterGuideFields(self.editor_preferences.center_guides, dialog)
         layout.addRow(center_guides)
         prompt = QCheckBox("Show save prompt when closing saved projects")
@@ -2680,6 +2910,7 @@ class MainWindow(QMainWindow):
             self._settings[MEASUREMENT_UNIT_SETTING] = measurement_unit.currentData()
             self._settings[CENTER_GUIDE_SETTING] = guide_settings.to_profile()
             self._settings[AUTOSAVE_MINUTES_SETTING] = autosave_interval.value()
+            self._settings[GRID_RESOLUTION_SETTING] = grid_resolution.currentData()
             try:
                 self._save_settings()
             except OSError as error:
@@ -2690,6 +2921,7 @@ class MainWindow(QMainWindow):
                 self.editor_preferences.set_measurement_unit(measurement_unit.currentData())
                 self.editor_preferences.set_center_guides(guide_settings)
                 self.editor_preferences.set_autosave_minutes(autosave_interval.value())
+                self.editor_preferences.set_grid_resolution(grid_resolution.currentData())
 
     def _save_settings(self):
         """@brief Write the active local application settings atomically."""
@@ -2765,7 +2997,10 @@ class MainWindow(QMainWindow):
             return
         # Retain recovery even if the user declined to save to a project file.
         recovery_revision = self._autosave()
-        for editor in (self._pcb_workspace, self._component_workspace):
+        if self._footprint_drawing is not None and not self._footprint_drawing.close():
+            event.ignore()
+            return
+        for editor in (self._pcb_workspace, self._component_workspace, self._simulation_3d):
             if editor is not None and editor.isVisible() and not editor.close():
                 event.ignore()
                 return

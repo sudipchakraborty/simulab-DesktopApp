@@ -17,7 +17,7 @@ from .no_connect import NO_CONNECT_PINS, supports_no_connect
 from .bench import GENERATOR_KINDS, validate_generator
 from .physics_parameters import LED_DEFAULTS, validate_led_parameters
 from .ports import (MAX_PORT_NAME_LENGTH, NET_FLAG_KINDS, NET_FLAG_MAX_WIDTH, NET_FLAG_MIN_WIDTH, NET_FLAG_WIDTH,
-                    PORT_DEFAULT_NETS, PORT_KINDS)
+                    PORT_DEFAULT_NETS, PORT_KINDS, PORT_SCALE_MAX, PORT_SCALE_MIN, PORT_SCALE_PROPERTIES)
 from .schematic_drawings import normalize_schematic_drawings
 from .schematic_geometry import (DEFAULT_WIRE_COLOR, LEAD_LENGTH_MAX, LEAD_LENGTH_MIN, SCHEMATIC_DISPLAY_PROPERTIES,
                                  WIRE_COLOR_OVERRIDE, validate_schematic_display, validate_wire_color,
@@ -111,6 +111,12 @@ def _validate_properties(kind: str, properties: dict, registry: ComponentRegistr
             raise ValueError("Net flag width is reserved for net flags.")
         if type(width) is not int or not NET_FLAG_MIN_WIDTH <= width <= NET_FLAG_MAX_WIDTH:
             raise ValueError(f"Net flag width must be a whole number within {NET_FLAG_MIN_WIDTH}..{NET_FLAG_MAX_WIDTH}.")
+    for name in properties.keys() & PORT_SCALE_PROPERTIES:
+        if kind not in PORT_KINDS:
+            raise ValueError("Port size settings are reserved for schematic ports.")
+        scale = properties[name]
+        if type(scale) is not int or not PORT_SCALE_MIN <= scale <= PORT_SCALE_MAX:
+            raise ValueError(f"{name} must be a whole percentage within {PORT_SCALE_MIN}..{PORT_SCALE_MAX}.")
     if kind in PORT_KINDS:
         properties["netName"] = _text(properties.get("netName", PORT_DEFAULT_NETS.get(kind, "")),
                                       MAX_PORT_NAME_LENGTH, "port net name").strip()

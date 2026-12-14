@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "name": "p12_KnockLock",
+    "width": 110,
+    "height": 85,
+    "bindings": {
+      "servo": {
+        "source": "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical",
+        "pins": {
+          "GND": [
+            "1"
+          ],
+          "VCC": [
+            "2"
+          ],
+          "PWM": [
+            "3"
+          ]
+        },
+        "excluded": false
+      },
+      "piezo": {
+        "source": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal",
+        "pins": {
+          "POS": [
+            "1"
+          ],
+          "NEG": [
+            "2"
+          ]
+        },
+        "excluded": false
+      },
+      "bypass": {
+        "source": "Capacitor_THT:CP_Radial_D6.3mm_P2.50mm",
+        "pins": {
+          "1": [
+            "1"
+          ],
+          "2": [
+            "2"
+          ]
+        },
+        "excluded": false
+      }
+    }
+  }
+}

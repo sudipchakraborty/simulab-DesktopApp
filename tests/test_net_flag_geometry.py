@@ -4,7 +4,14 @@ import pytest
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QImage, QPainter
 
+from simulab_desktop.core.ports import PORT_SCALE_DEFAULT, PORT_SCALE_PROPERTIES
 from simulab_desktop.core.registry import create_registry
+
+
+def _compact_flag(kind):
+    flag = create_registry().create(kind)
+    flag["properties"].update(dict.fromkeys(PORT_SCALE_PROPERTIES, PORT_SCALE_DEFAULT))
+    return flag
 
 
 @pytest.mark.parametrize(("kind", "left_tip", "right_tip"), [
@@ -23,7 +30,7 @@ def test_net_flag_stretches_its_middle_without_moving_its_pin_or_arrow_ends(qapp
     assert wide.width() - small.width() == width - 44
     assert port_symbols.net_flag_resize_point(kind, width) == QPointF(width - 5, 17)
 
-    component = create_registry().create(kind)
+    component = _compact_flag(kind)
     image = QImage(width, 34, QImage.Format.Format_ARGB32_Premultiplied)
     image.fill(Qt.GlobalColor.transparent)
     painter = QPainter(image)
@@ -41,8 +48,7 @@ def test_net_flag_stretches_its_middle_without_moving_its_pin_or_arrow_ends(qapp
 def test_net_flag_name_is_painted_inside_the_outline(qapp):
     from simulab_desktop.ui import port_symbols
 
-    registry = create_registry()
-    flag = registry.create("net-flag-bidirectional")
+    flag = _compact_flag("net-flag-bidirectional")
     flag["properties"]["netName"] = "UART_RX"
     width = 144
     text_rect = port_symbols.net_flag_text_rect(flag["kind"], width)

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-digitalreadserial",
+  "title": "DigitalReadSerial",
+  "category": "01.Basics",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/DigitalReadSerial.ino"
+  },
+  "availability": "simulation",
+  "notes": "Press the D2 button to change the serial reading from 0 to 1. A 10 kΩ pulldown holds the pin low on release.",
+  "pcb": "schematics/DigitalReadSerial.simulab-pcb.json",
+  "firmware": {
+    "path": "code/DigitalReadSerial.hex",
+    "board": "uno",
+    "sourceSha256": "f6455eb178f73c89a3b2991ec6bc6f9a945e85b3c0d8634cf1ac1daf1c3105ed"
+  }
+}

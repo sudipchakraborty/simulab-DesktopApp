@@ -18,15 +18,20 @@ class NetFlagResizeHandle(QGraphicsRectItem):
     @param preview Function applying a pending width to the drawing.
     @param finish Function committing the requested width.
     @param edit_name Function opening the inline editor on a double-click.
+    @param scale Function returning scene units per unit of the saved flag width.
+    @param spacing Function returning the requested resize grid interval in scene units.
     """
 
     def __init__(self, parent, read_width: Callable[[], int], preview: Callable[[int], None],
-                 finish: Callable[[int], None], edit_name: Callable[[], None]):
+                 finish: Callable[[int], None], edit_name: Callable[[], None], *, scale: Callable[[], float],
+                 spacing: Callable[[], float]):
         super().__init__(-4, -4, 8, 8, parent)
         self._read_width = read_width
         self._preview = preview
         self._finish = finish
         self._edit_name = edit_name
+        self._scale = scale
+        self._spacing = spacing
         self._drag = None
         self.setFlag(self.GraphicsItemFlag.ItemIgnoresTransformations)
         self.setZValue(8)
@@ -45,7 +50,11 @@ class NetFlagResizeHandle(QGraphicsRectItem):
 
     def _proposed_width(self, event):
         start, width = self._drag
-        return width + round(self._local_x(event) - start)
+        distance = self._local_x(event) - start
+        spacing = self._spacing()
+        if spacing:
+            distance = round(distance / spacing) * spacing
+        return width + round(distance / self._scale())
 
     def mousePressEvent(self, event):
         self._drag = self._local_x(event), self._read_width()

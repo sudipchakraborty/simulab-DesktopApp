@@ -159,7 +159,7 @@ class SymbolDrawingDialog(QDialog):
         self._saving_drawing = False
         self.setObjectName("symbolDrawingDialog")
         self.setWindowTitle("Edit Symbol Drawing")
-        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint)
+        self.setWindowFlag(Qt.WindowType.WindowMinMaxButtonsHint)
         available = self.screen().availableGeometry()
         self.resize(min(1120, available.width() - 24), min(740, available.height() - 36))
         self._artwork = tuple(artwork)

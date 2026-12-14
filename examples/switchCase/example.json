@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-switchcase",
+  "title": "switchCase",
+  "category": "05.Control",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/switchCase.ino"
+  },
+  "availability": "simulation",
+  "notes": "A photoresistor and 10 kΩ pull-down provide the A0 voltage. Adjust incident light to change the dark, dim, medium, or bright message. The original four-case map expects its calibrated 0–600 ADC range.",
+  "pcb": "schematics/switchCase.simulab-pcb.json",
+  "firmware": {
+    "path": "code/switchCase.hex",
+    "board": "uno",
+    "sourceSha256": "d2a64164926b282a0eb1b8c22d3d304696e8b3101a70b51f99b7ec908d35001c"
+  }
+}

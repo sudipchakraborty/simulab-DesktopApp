@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named p08_DigitalHourglass. Rename its main sketch to p08_DigitalHourglass.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/p08_DigitalHourglass.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/p08_DigitalHourglass"
+  },
+  "sourceSha256": "1ced1e60d97f111778dc81345ceb7c3e0470c07d73574a0cc732942a6dea25db",
+  "sourceFileSha256": {
+    "sketch.ino": "bd08d8440c6714589664d213334841105f4f70c1531200beafc781f7e132a04e"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "bd08d8440c6714589664d213334841105f4f70c1531200beafc781f7e132a04e"
+  },
+  "firmwareSha256": "6fb22bb8ae62c6f8ba3821db0ab6388619731647e5211acd1da0a83f776d2460"
+}

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-serialcallresponse",
+  "title": "SerialCallResponse",
+  "category": "04.Communication",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/SerialCallResponse.ino"
+  },
+  "availability": "simulation",
+  "notes": "The Uno sends A repeatedly until the monitor sends a byte. Each subsequent request returns three raw bytes for A0, A1, and button D2. Nonprinting byte values may appear as blank or special characters in a text monitor.",
+  "pcb": "schematics/SerialCallResponse.simulab-pcb.json",
+  "firmware": {
+    "path": "code/SerialCallResponse.hex",
+    "board": "uno",
+    "sourceSha256": "7f55bd875039900c5ca32c5658318d155414a87d2d0a5534bfc02586c5ef95d0"
+  }
+}

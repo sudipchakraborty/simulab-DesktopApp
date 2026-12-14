@@ -1,10 +1,11 @@
 """@brief Symbol geometry shared by the schematic canvas and its connection tools."""
 
 from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap, QPolygonF
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QIcon, QPainter, QPen, QPixmap, QPolygonF, QTransform
 
 from ..core.ports import (GROUND_PORT_KINDS, LABELED_PORT_KINDS, NET_FLAG_KINDS, NET_FLAG_MIN_WIDTH, NET_FLAG_WIDTH,
-                          NET_LABEL_KIND, PORT_DEFAULT_NETS, SIGNAL_PORT_KINDS, SUPPLY_PORT_KINDS, port_net_name)
+                          NET_LABEL_KIND, PORT_DEFAULT_NETS, PORT_SYMBOL_SCALE, PORT_TEXT_SCALE, SIGNAL_PORT_KINDS,
+                          SUPPLY_PORT_KINDS, port_display_scale, port_net_name, port_stroke_width)
 from .theme import canvas_colors, canvas_stroke, schematic_selection_color
 
 _SIGNAL_GLYPH_SCALE = 1.5
@@ -51,6 +52,39 @@ def port_layout(kind: str) -> tuple[int, int, float, float]:
     return 44, 34, 0, 17
 
 
+def port_symbol_scale(component: dict) -> float:
+    """@brief Return the outline scale, allowing inline flag text to enlarge its frame.
+    @param component Placed port with optional appearance percentages.
+    @return Multiplier for geometry anchored at the existing electrical terminal.
+    """
+    scale = port_display_scale(component, PORT_SYMBOL_SCALE)
+    if component["kind"] in NET_FLAG_KINDS:
+        return max(scale, port_display_scale(component, PORT_TEXT_SCALE))
+    return scale
+
+
+def _pin_transform(kind: str, scale: float) -> QTransform:
+    _, _, px, py = port_layout(kind)
+    return QTransform().translate(px, py).scale(scale, scale).translate(-px, -py)
+
+
+def port_symbol_bounds(component: dict, width: float, height: float, *, include_label: bool = False) -> QRectF:
+    """@brief Find the scaled outline bounds without moving the local connection point.
+    @param component Placed port with optional appearance percentages.
+    @param width Local outline width before scaling, including any net flag extension.
+    @param height Local outline height before scaling.
+    @param include_label Include the painted label for a detached preview.
+    @return Bounds in unrotated local scene coordinates.
+    """
+    kind = component["kind"]
+    scale = port_symbol_scale(component)
+    bounds = _pin_transform(kind, scale).mapRect(QRectF(0, 0, width, height))
+    if include_label:
+        _, label = _label_layout(kind, width, height, scale, port_display_scale(component, PORT_TEXT_SCALE))
+        return bounds.united(label)
+    return bounds
+
+
 def _line(painter, *coordinates) -> None:
     painter.drawPolyline(QPolygonF([QPointF(x, y) for x, y in coordinates]))
 
@@ -74,23 +108,25 @@ def _flag_extension(width: float) -> float:
     return (width - NET_FLAG_MIN_WIDTH) / _SIGNAL_GLYPH_SCALE
 
 
-def net_flag_resize_point(kind: str, width: float) -> QPointF | None:
+def net_flag_resize_point(kind: str, width: float, *, scale: float = 1) -> QPointF | None:
     """@brief Give the right outline point used for a net flag's resize handle.
     @param kind Registered component kind.
     @param width Width of the local flag bounds in canvas units.
+    @param scale Outline scale relative to the fixed terminal.
     @return Rightmost outline point at the pin height, or None for other components.
     """
     if kind not in NET_FLAG_KINDS:
         return None
     _, _, pin_x, pin_y = port_layout(kind)
     right = max(x for x, _ in _flag_outline(kind, _flag_extension(width)))
-    return QPointF(pin_x + right * _SIGNAL_GLYPH_SCALE, pin_y)
+    return _pin_transform(kind, scale).map(QPointF(pin_x + right * _SIGNAL_GLYPH_SCALE, pin_y))
 
 
-def net_flag_text_rect(kind: str, width: float) -> QRectF:
+def net_flag_text_rect(kind: str, width: float, *, scale: float = 1) -> QRectF:
     """@brief Give the centered label area between the fixed arrow shoulders.
     @param kind Registered component kind.
     @param width Width of the local flag bounds in canvas units.
+    @param scale Outline scale relative to the fixed terminal.
     @return Local label rectangle, or an empty rectangle for other components.
     """
     if kind not in NET_FLAG_KINDS:
@@ -101,13 +137,17 @@ def net_flag_text_rect(kind: str, width: float) -> QRectF:
     right = pin_x + max(shoulders) * _SIGNAL_GLYPH_SCALE
     top = pin_y + (_FLAG_TOP_Y - _FLAG_MIDDLE_Y) * _SIGNAL_GLYPH_SCALE
     height = (_FLAG_BOTTOM_Y - _FLAG_TOP_Y) * _SIGNAL_GLYPH_SCALE
-    return QRectF(left, top, right - left, height).adjusted(2, 2, -2, -2)
+    bounds = QRectF(left, top, right - left, height).adjusted(2, 2, -2, -2)
+    return _pin_transform(kind, scale).mapRect(bounds)
 
 
-def net_flag_font() -> QFont:
-    """@brief Create the shared font for the inline flag name and its measurements."""
+def net_flag_font(scale: float = 1) -> QFont:
+    """@brief Create the font shared by flag labels, width measurement, and inline editing.
+    @param scale Label scale from the port's appearance settings.
+    @return Font in schematic pixels.
+    """
     font = QFont("Consolas", weight=QFont.Weight.DemiBold)
-    font.setPixelSize(9)
+    font.setPixelSize(round(9 * scale))
     return font
 
 
@@ -144,15 +184,16 @@ def _supply_bar(center, pin, scale=1) -> QLineF:
     return QLineF(center - half_width, top, center + half_width, top)
 
 
-def supply_bar(kind: str) -> QLineF | None:
+def supply_bar(kind: str, *, scale: float = 1) -> QLineF | None:
     """@brief Find the bar a supply symbol's schematic caption belongs to.
     @param kind Registered component kind.
+    @param scale Outline scale relative to the fixed terminal.
     @return Horizontal bar in unrotated local canvas units, or None for other symbols.
     """
     if kind not in SUPPLY_PORT_KINDS:
         return None
     _, _, pin_x, pin_y = port_layout(kind)
-    return _supply_bar(pin_x, pin_y)
+    return _supply_bar(pin_x, pin_y, scale=scale)
 
 
 def _paint_supply(painter, bar, pin) -> None:
@@ -192,6 +233,30 @@ def port_icon(kind: str, color, *, flip_horizontal: bool = False) -> QIcon:
     return QIcon(image)
 
 
+def _label_layout(kind: str, width: float, height: float, symbol_scale: float, text_scale: float):
+    if kind in NET_FLAG_KINDS:
+        return net_flag_font(text_scale), net_flag_text_rect(kind, width, scale=symbol_scale)
+    font = QFont("Consolas", 10, QFont.Weight.DemiBold)
+    if kind in LABELED_PORT_KINDS:
+        font.setPixelSize(round(8 * text_scale))
+        rect = QRectF(0, 25, width, height - 25)
+    elif kind in GROUND_PORT_KINDS:
+        label_y = _GROUND_STEMS[kind] + max(16, _GROUND_MARK_HEIGHTS[kind] + 2)
+        rect = QRectF(2, label_y, width - 4, height - label_y)
+    else:
+        bar = supply_bar(kind)
+        rect = QRectF(2, 1, width - 4, bar.y1() - 5)
+    if kind not in LABELED_PORT_KINDS:
+        font.setPointSizeF(font.pointSizeF() * text_scale)
+    bounds = _pin_transform(kind, symbol_scale).mapRect(rect)
+    if text_scale != 1 or symbol_scale != 1:
+        fitted_width = max(bounds.width(), rect.width() * text_scale)
+        fitted_height = max(bounds.height(), QFontMetricsF(font).height())
+        y = bounds.bottom() - fitted_height if kind in SUPPLY_PORT_KINDS else bounds.top()
+        bounds = QRectF(bounds.center().x() - fitted_width / 2, y, fitted_width, fitted_height)
+    return font, bounds
+
+
 def paint_port(painter: QPainter, component: dict, *, selected: bool = False, show_caption: bool = True,
                flag_width: float | None = None, symbol_ink: QColor | None = None,
                label_ink: QColor | None = None) -> None:
@@ -207,43 +272,37 @@ def paint_port(painter: QPainter, component: dict, *, selected: bool = False, sh
     is_flag = kind in NET_FLAG_KINDS
     if is_flag:
         width = component.get("properties", {}).get(NET_FLAG_WIDTH, width) if flag_width is None else flag_width
+    symbol_scale = port_symbol_scale(component)
+    text_scale = port_display_scale(component, PORT_TEXT_SCALE)
     colors = canvas_colors()
     selection_ink = schematic_selection_color() if selected else None
     painter.save()
     try:
+        painter.save()
         painter.setBrush(Qt.BrushStyle.NoBrush)
         color = selection_ink or symbol_ink or canvas_stroke(_SIGNAL_COLORS.get(kind, colors["ink"]))
-        painter.setPen(QPen(color, 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        painter.setFont(QFont("Consolas", 10, QFont.Weight.DemiBold))
-        name = port_net_name(component)
+        stroke_width = port_stroke_width(component) / symbol_scale
         if kind in LABELED_PORT_KINDS:
-            painter.save()
+            stroke_width /= _SIGNAL_GLYPH_SCALE
+        painter.setPen(QPen(color, stroke_width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.setWorldTransform(_pin_transform(kind, symbol_scale), True)
+        if kind in LABELED_PORT_KINDS:
             painter.translate(pin_x, pin_y - 8 * _SIGNAL_GLYPH_SCALE)
             painter.scale(_SIGNAL_GLYPH_SCALE, _SIGNAL_GLYPH_SCALE)
             _named_marker_glyph(painter, kind, schematic=True, flag_extension=_flag_extension(width) if is_flag else 0)
-            painter.restore()
-            if not show_caption or not name:
-                return
-            if is_flag:
-                painter.setFont(net_flag_font())
-                text_rect = net_flag_text_rect(kind, width)
-            else:
-                font = painter.font()
-                font.setPixelSize(8)
-                painter.setFont(font)
-                text_rect = QRectF(0, 25, width, height - 25)
         elif kind in GROUND_PORT_KINDS:
             _ground(painter, kind, width / 2, pin_y)
-            label_y = _GROUND_STEMS[kind] + max(16, _GROUND_MARK_HEIGHTS[kind] + 2)
-            text_rect = QRectF(2, label_y, width - 4, height - label_y)
         else:
             bar = _supply_bar(pin_x, pin_y)
             _paint_supply(painter, bar, QPointF(pin_x, pin_y))
-            text_rect = QRectF(2, 1, width - 4, bar.y1() - 5)
+        painter.restore()
+        name = port_net_name(component)
+        if kind in LABELED_PORT_KINDS and not name:
+            return
         if show_caption:
-            caption_ink = selection_ink or label_ink
-            if caption_ink is not None:
-                painter.setPen(caption_ink)
+            font, text_rect = _label_layout(kind, width, height, symbol_scale, text_scale)
+            painter.setFont(font)
+            painter.setPen(selection_ink or label_ink or color)
             label = painter.fontMetrics().elidedText(name or "Unassigned", Qt.TextElideMode.ElideRight, int(text_rect.width()))
             painter.drawText(text_rect, Qt.AlignmentFlag.AlignCenter, label)
     finally:

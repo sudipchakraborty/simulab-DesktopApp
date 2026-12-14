@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named StateChangeDetection. Rename its main sketch to StateChangeDetection.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/StateChangeDetection.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/StateChangeDetection"
+  },
+  "sourceSha256": "6957783d1dde4d1fec8b5b83ada982e7ccfc45914c6c69ab6c234a3efe1486a8",
+  "sourceFileSha256": {
+    "sketch.ino": "2582702b09e548f4b20a18556c0a799dda1cc9ff469a110241899b4b74e9bff1"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "2582702b09e548f4b20a18556c0a799dda1cc9ff469a110241899b4b74e9bff1"
+  },
+  "firmwareSha256": "77f619dfc64a9017178f3044e1fcfe9a133d171a498a6d6832c54fdddbe4f6f1"
+}

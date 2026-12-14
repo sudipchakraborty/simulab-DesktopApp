@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named RowColumnScanning. Rename its main sketch to RowColumnScanning.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/RowColumnScanning.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/RowColumnScanning"
+  },
+  "sourceSha256": "da449241cea1a7784db5800df6aa244ffe44a54f832bf692ee2280b664c49072",
+  "sourceFileSha256": {
+    "sketch.ino": "4e7f16c3ffdf1f950fcdbbf18990f93d473508f8eee46df7f4f446d3ee6445ef"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "4e7f16c3ffdf1f950fcdbbf18990f93d473508f8eee46df7f4f446d3ee6445ef"
+  },
+  "firmwareSha256": "d675da1ea1b9b9910c5328bc9e371bd37e598c50bd54195e9c393a18a4d4ca40"
+}

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-debounce",
+  "title": "Debounce",
+  "category": "02.Digital",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/Debounce.ino"
+  },
+  "availability": "simulation",
+  "notes": "Press and hold D2 briefly, then release. The code toggles the LED after a stable rising edge. The simulated contact is ideal.",
+  "pcb": "schematics/Debounce.simulab-pcb.json",
+  "firmware": {
+    "path": "code/Debounce.hex",
+    "board": "uno",
+    "sourceSha256": "270fee105ee478235629013a54605723b01b79cb2866e3f5620a91835f56285f"
+  }
+}

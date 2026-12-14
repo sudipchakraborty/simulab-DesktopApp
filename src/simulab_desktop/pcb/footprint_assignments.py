@@ -85,6 +85,23 @@ def _verify_assignment(kind: str, binding: FootprintBinding, pin_ids: Iterable[s
     return verified
 
 
+def encode_footprint_assignment(kind: str, binding: FootprintBinding) -> tuple[str, bytes]:
+    """@brief Encode a validated binding as a sidecar with its canonical filename.
+    @param kind Component currently associated with the physical package.
+    @param binding Verified pin mapping and local source or library reference.
+    @return Filename and UTF-8 sidecar payload.
+    """
+    name = _assignment_name(kind)
+    error = footprint_binding_error(binding)
+    if error or not binding.source or binding.excluded:
+        raise ValueError(error or "Choose an associated footprint.")
+    raw = (json.dumps({"schemaVersion": 1, "kind": kind, "source": binding.source, "pins": binding.pins},
+                      ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    if len(raw) > _MAX_BYTES:
+        raise ValueError("The footprint assignment exceeds the maximum file size.")
+    return name, raw
+
+
 class ComponentFootprintAssignments:
     """@brief Store versioned local package choices per component kind.
     @param directory Host-owned application data directory for assignment sidecars.
@@ -126,12 +143,9 @@ class ComponentFootprintAssignments:
         @param pin_ids Current physical simulator terminals for the kind.
         @param pad_numbers Numbered electrical pads from a validated KiCad footprint. Native files are inspected directly.
         """
-        path = self.directory / _assignment_name(kind)
         binding = _verify_assignment(kind, binding, pin_ids, pad_numbers)
-        raw = (json.dumps({"schemaVersion": 1, "kind": kind, "source": binding.source, "pins": binding.pins},
-                          ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-        if len(raw) > _MAX_BYTES:
-            raise ValueError("The footprint assignment exceeds the maximum file size.")
+        name, raw = encode_footprint_assignment(kind, binding)
+        path = self.directory / name
         self.directory.mkdir(parents=True, exist_ok=True)
         temporary = None
         try:

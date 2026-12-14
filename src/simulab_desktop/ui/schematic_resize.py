@@ -74,7 +74,7 @@ class SchematicResizeGesture:
         self._origin = pointer
         self._anchor = QPointF(*schematic_resize_handles(self.original["points"])[handle])
 
-    def preview(self, pointer: QPointF, *, spacing: int) -> None:
+    def preview(self, pointer: QPointF, *, spacing: float) -> None:
         """@brief Render the latest resize without changing the workspace.
         @param pointer Current pointer in scene coordinates.
         @param spacing Active snap-grid spacing.

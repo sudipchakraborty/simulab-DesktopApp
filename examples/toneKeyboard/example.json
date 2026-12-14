@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-tonekeyboard",
+  "title": "toneKeyboard",
+  "category": "02.Digital",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "pitches.h": "code/pitches.h",
+    "sketch.ino": "code/toneKeyboard.ino"
+  },
+  "availability": "simulation",
+  "notes": "The three light-dependent dividers drive A0–A2. Adjust their illuminance in Properties. The included pitches.h defines the note names.",
+  "pcb": "schematics/toneKeyboard.simulab-pcb.json",
+  "firmware": {
+    "path": "code/toneKeyboard.hex",
+    "board": "uno",
+    "sourceSha256": "e9294f21eccf96df175bb1a2134490b5efac252b0b7ebaec3a4e851a61f5c551"
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "name": "p09_MotorizedPinwheel",
+    "width": 110,
+    "height": 85,
+    "bindings": {
+      "motor": {
+        "source": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal",
+        "pins": {
+          "POS": [
+            "1"
+          ],
+          "NEG": [
+            "2"
+          ]
+        },
+        "excluded": false
+      },
+      "battery": {
+        "source": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal",
+        "pins": {
+          "POS": [
+            "1"
+          ],
+          "NEG": [
+            "2"
+          ]
+        },
+        "excluded": false
+      }
+    }
+  }
+}

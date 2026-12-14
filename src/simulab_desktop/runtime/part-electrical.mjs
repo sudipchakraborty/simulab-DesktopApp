@@ -90,11 +90,79 @@ export class MatrixKeypad {
   }
 }
 
-/** @brief Construct a ground-referenced LM35 voltage source with a configured temperature. */
-export function temperatureSensor(temperatureC) {
+/** @brief Construct a ground-referenced linear temperature sensor with its supply limits. */
+export function temperatureSensor(temperatureC, offsetV = 0, minSupply = 4, maxSupply = 30) {
   return { update(_timeUs, pins) {
-    const voltageV = powered(pins, "VCC", "GND", 4, 30) ? temperatureC * 0.01 : null;
+    const voltageV = powered(pins, "VCC", "GND", minSupply, maxSupply) ? offsetV + temperatureC * 0.01 : null;
     return state({ temperatureC, voltageV }, { OUT: voltageV });
+  } };
+}
+
+/** @brief Apply one damped piezo knock pulse on the live circuit at the MCU's emulated time. */
+export class PiezoPickup {
+  constructor(peakV) {
+    this.peakV = peakV;
+    this.knockedAt = -Infinity;
+  }
+
+  knock(timeUs) {
+    this.knockedAt = timeUs;
+  }
+
+  update(timeUs, pins) {
+    const elapsed = timeUs - this.knockedAt;
+    const active = elapsed >= 0 && elapsed < 3000;
+    const voltageV = active && pins.NEG === 0 ? this.peakV * (1 - elapsed / 6000) : null;
+    return state({ active: voltageV !== null, voltageV }, voltageV === null ? {} : { POS: voltageV }, [],
+      active && voltageV === null ? ["Connect the piezo return to ground."] : []);
+  }
+}
+
+/** @brief Approximate the regulated ADXL335 module at its nominal analog sensitivity. */
+export function analogAccelerometer(accelerationXG, accelerationYG, accelerationZG) {
+  return { update(_timeUs, pins) {
+    const axes = { X: accelerationXG, Y: accelerationYG, Z: accelerationZG };
+    const enabled = powered(pins, "VIN", "GND", 3.3, 5.5);
+    const outputs = Object.fromEntries(Object.entries(axes).map(([axis, acceleration]) =>
+      [axis, enabled ? 1.65 + 0.33 * acceleration : null]));
+    return state(axes, outputs);
+  } };
+}
+
+/** @brief Emit the Parallax module's nominal 100 Hz acceleration-dependent duty cycle. */
+export function dutyCycleAccelerometer(accelerationXG, accelerationYG) {
+  return { update(timeUs, pins) {
+    const phase = timeUs % 10000;
+    const enabled = powered(pins, "VCC", "GND", 3.3, 5.5);
+    const output = acceleration => enabled ? (phase < 5000 + 1250 * acceleration ? pins.VCC : 0) : null;
+    return state({ accelerationXG, accelerationYG }, { X: output(accelerationXG), Y: output(accelerationYG) });
+  } };
+}
+
+/** @brief Model the Parallax PING))) shared trigger/echo pin at room temperature. */
+export function ultrasonicPing(distanceCm) {
+  let triggerAt = null;
+  let echoAt = -Infinity;
+  let echoEnd = -Infinity;
+  return { update(timeUs, pins) {
+    if (!powered(pins, "VCC", "GND", 4.5, 5.5)) {
+      triggerAt = null;
+      echoAt = echoEnd = -Infinity;
+      return state({ distanceCm, echo: false });
+    }
+    if (timeUs >= echoEnd + 200) {
+      if (logic(pins.SIG) === 1) {
+        triggerAt ??= timeUs;
+      } else if (triggerAt !== null) {
+        if (timeUs - triggerAt >= 2) {
+          echoAt = timeUs + 350;
+          echoEnd = echoAt + distanceCm * 58;
+        }
+        triggerAt = null;
+      }
+    }
+    const echo = timeUs >= echoAt && timeUs < echoEnd;
+    return state({ distanceCm, echo }, { SIG: timeUs < echoEnd + 200 ? (echo ? pins.VCC : 0) : null });
   } };
 }
 
@@ -104,5 +172,19 @@ export function transistor(pnp) {
     const baseEmitterV = Number.isFinite(pins.B) && Number.isFinite(pins.E) ? pins.B - pins.E : null;
     const conducting = baseEmitterV !== null && (pnp ? baseEmitterV <= -0.65 : baseEmitterV >= 0.65);
     return state({ conducting, baseEmitterV }, {}, conducting ? [["C", "E"]] : []);
+  } };
+}
+
+/** @brief Drive an isolated, low-current phototransistor contact from the input LED. */
+export function optocoupler4n35() {
+  let visibleUntil = -Infinity;
+  return { update(timeUs, pins) {
+    const inputVolts = Number.isFinite(pins.A) && Number.isFinite(pins.K) ? pins.A - pins.K : null;
+    const opticallyDriven = inputVolts !== null && inputVolts >= 0.8;
+    const baseVolts = Number.isFinite(pins.B) && Number.isFinite(pins.E) ? pins.B - pins.E : null;
+    const conducting = opticallyDriven || (baseVolts !== null && baseVolts >= 0.65);
+    if (opticallyDriven) visibleUntil = timeUs + 350_000;
+    return state({ conducting, inputVolts, channels: { G: { lit: timeUs < visibleUntil } } },
+      {}, conducting ? [["C", "E"]] : []);
   } };
 }

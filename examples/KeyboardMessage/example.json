@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-keyboardmessage",
+  "title": "KeyboardMessage",
+  "category": "09.USB",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/KeyboardMessage.ino"
+  },
+  "availability": "hardware-required",
+  "notes": "The physical lesson uses a button on D4 with a 10 kΩ pull-down and a Leonardo or Micro with native USB keyboard support. SimuLab does not emulate that interface."
+}

@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named switchCase. Rename its main sketch to switchCase.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/switchCase.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/switchCase"
+  },
+  "sourceSha256": "d2a64164926b282a0eb1b8c22d3d304696e8b3101a70b51f99b7ec908d35001c",
+  "sourceFileSha256": {
+    "sketch.ino": "a7cc846f87606752062669b48dba44fbcd37f1571a5d110624ae877d8d3a28e0"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "a7cc846f87606752062669b48dba44fbcd37f1571a5d110624ae877d8d3a28e0"
+  },
+  "firmwareSha256": "044ba7992dc0691de281301c39066b5710108027e875fa1df600a2a82cd20054"
+}

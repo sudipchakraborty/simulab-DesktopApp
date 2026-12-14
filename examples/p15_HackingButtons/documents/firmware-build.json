@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named p15_HackingButtons. Rename its main sketch to p15_HackingButtons.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/p15_HackingButtons.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/p15_HackingButtons"
+  },
+  "sourceSha256": "7623ef492480a1a7bcef83cb54741153a6f26efa9bc6427c93036e011ba2d444",
+  "sourceFileSha256": {
+    "sketch.ino": "df41895a49a20340d0ff257a9e387faaff7931449d9a92bd94396037732ec7e0"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "df41895a49a20340d0ff257a9e387faaff7931449d9a92bd94396037732ec7e0"
+  },
+  "firmwareSha256": "a42ef9d36968dc3c16b27d2cefaead164c2306041569458bf1f74ae0a25e26d7"
+}

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-tonemelody",
+  "title": "toneMelody",
+  "category": "02.Digital",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "pitches.h": "code/pitches.h",
+    "sketch.ino": "code/toneMelody.ino"
+  },
+  "availability": "simulation",
+  "notes": "The original startup melody plays only once per reset. A 220 Ω resistor limits current into the passive speaker on D8.",
+  "pcb": "schematics/toneMelody.simulab-pcb.json",
+  "firmware": {
+    "path": "code/toneMelody.hex",
+    "board": "uno",
+    "sourceSha256": "b7876ddd9f8e39bfea2659a6cb917c86400722f620b3e18652213ee3ea418bfb"
+  }
+}

@@ -1,4 +1,122 @@
 {
+  "ping-ultrasonic": {
+    "name": "Parallax PING))) Ultrasonic Rangefinder",
+    "category": "Sensors",
+    "description": "Single-pin trigger and echo sonar. Set the target distance in Properties.",
+    "pins": [
+      {"id": "GND", "electricalType": "ground", "side": "bottom", "edgePosition": 25},
+      {"id": "VCC", "label": "5 V", "electricalType": "power", "side": "bottom", "edgePosition": 50},
+      {"id": "SIG", "electricalType": "bidirectional", "side": "bottom", "edgePosition": 75}
+    ],
+    "defaultProperties": {"distanceCm": 100.0},
+    "symbol": {"width": 155, "height": 103, "shape": "none", "artwork": [
+      {"kind": "polygon", "width": 2.6, "stroke": "#176565", "fill": "#d4ebe7", "points": [[0.09,0.10],[0.91,0.10],[0.95,0.17],[0.95,0.69],[0.85,0.78],[0.15,0.78],[0.05,0.69],[0.05,0.17]]},
+      {"kind": "ellipse", "width": 2.8, "stroke": "#42606d", "fill": "#a6c1c5", "points": [[0.13,0.19],[0.45,0.66]]},
+      {"kind": "ellipse", "width": 2.8, "stroke": "#42606d", "fill": "#a6c1c5", "points": [[0.55,0.19],[0.87,0.66]]},
+      {"kind": "ellipse", "width": 2, "stroke": "#42606d", "points": [[0.19,0.27],[0.39,0.58]]},
+      {"kind": "ellipse", "width": 2, "stroke": "#42606d", "points": [[0.61,0.27],[0.81,0.58]]},
+      {"kind": "polyline", "width": 2.6, "stroke": "#176565", "points": [[0.25,0.78],[0.25,1]]},
+      {"kind": "polyline", "width": 2.6, "stroke": "#176565", "points": [[0.50,0.78],[0.50,1]]},
+      {"kind": "polyline", "width": 2.6, "stroke": "#176565", "points": [[0.75,0.78],[0.75,1]]}
+    ]}
+  },
+  "adxl335-breakout": {
+    "name": "ADXL335 Analog Accelerometer Breakout",
+    "category": "Sensors",
+    "description": "Regulated ADXL335 breakout. Configure three accelerations to observe the corresponding analog voltages.",
+    "pins": [
+      {"id": "VIN", "electricalType": "power", "side": "top", "edgePosition": 50},
+      {"id": "GND", "electricalType": "ground", "side": "bottom", "edgePosition": 50},
+      {"id": "X", "electricalType": "output", "side": "right", "edgePosition": 30},
+      {"id": "Y", "electricalType": "output", "side": "right", "edgePosition": 50},
+      {"id": "Z", "electricalType": "output", "side": "right", "edgePosition": 70}
+    ],
+    "defaultProperties": {"accelerationXG": 0.0, "accelerationYG": 0.0, "accelerationZG": 1.0},
+    "symbol": {"width": 125, "height": 120, "shape": "none", "artwork": [
+      {"kind": "polygon", "width": 2.6, "stroke": "#146a70", "fill": "#d7eeea", "points": [[0.08,0.12],[0.89,0.12],[0.94,0.19],[0.94,0.81],[0.89,0.88],[0.08,0.88],[0.04,0.81],[0.04,0.19]]},
+      {"kind": "rectangle", "width": 2.5, "stroke": "#294e5d", "fill": "#a5c4c9", "points": [[0.24,0.26],[0.69,0.73]]},
+      {"kind": "polyline", "width": 3, "stroke": "#19665a", "points": [[0.38,0.60],[0.38,0.40],[0.43,0.46],[0.38,0.40],[0.33,0.46]]},
+      {"kind": "polyline", "width": 3, "stroke": "#19665a", "points": [[0.38,0.60],[0.57,0.60],[0.52,0.54],[0.57,0.60],[0.52,0.65]]},
+      {"kind": "polyline", "width": 3, "stroke": "#19665a", "points": [[0.38,0.60],[0.52,0.43],[0.51,0.50],[0.52,0.43],[0.46,0.44]]}
+    ]}
+  },
+  "memsic-2125": {
+    "name": "Memsic 2125 Dual-Axis Accelerometer",
+    "category": "Sensors",
+    "description": "Parallax 28017 module. X and Y emit nominal 100 Hz duty-cycle signals proportional to acceleration.",
+    "pins": [
+      {"id": "VCC", "label": "VDD", "padNumber": "6", "electricalType": "power", "side": "top", "edgePosition": 50},
+      {"id": "GND", "padNumbers": ["3", "4"], "electricalType": "ground", "side": "bottom", "edgePosition": 50},
+      {"id": "X", "label": "Xout", "padNumber": "5", "electricalType": "output", "side": "right", "edgePosition": 38},
+      {"id": "Y", "label": "Yout", "padNumber": "2", "electricalType": "output", "side": "right", "edgePosition": 62}
+    ],
+    "defaultProperties": {"accelerationXG": 0.0, "accelerationYG": 0.0},
+    "symbol": {"width": 134, "height": 110, "shape": "none", "artwork": [
+      {"kind": "polygon", "width": 2.8, "stroke": "#2f586f", "fill": "#d5e9f6", "points": [[0.10,0.13],[0.88,0.13],[0.93,0.20],[0.93,0.80],[0.88,0.87],[0.10,0.87],[0.05,0.80],[0.05,0.20]]},
+      {"kind": "rectangle", "width": 2, "stroke": "#294e5d", "points": [[0.26,0.27],[0.72,0.73]]},
+      {"kind": "polyline", "width": 2.8, "stroke": "#614088", "points": [[0.28,0.50],[0.36,0.50],[0.36,0.38],[0.49,0.38],[0.49,0.50],[0.66,0.50]]},
+      {"kind": "polyline", "width": 2.8, "stroke": "#19665a", "points": [[0.28,0.63],[0.41,0.63],[0.41,0.53],[0.54,0.53],[0.54,0.63],[0.66,0.63]]}
+    ]}
+  },
+  "piezo-pickup": {
+    "name": "Piezo Disc Knock Pickup",
+    "shortName": "Piezo Pickup",
+    "category": "Sensors",
+    "designatorPrefix": "PZ",
+    "kicadReference": "J",
+    "description": "Two-lead piezo disc pickup. Tap the disc during simulation to emit one damped voltage pulse. Connect the return to ground and shunt both leads with 1 MΩ.",
+    "pins": [
+      {"id": "POS", "label": "Pickup +", "electricalType": "output", "side": "right", "edgePosition": 33},
+      {"id": "NEG", "label": "Return −", "electricalType": "ground", "side": "right", "edgePosition": 69}
+    ],
+    "defaultProperties": {"knockVoltage": 1.25},
+    "symbol": {"width": 139, "height": 106, "shape": "none", "artwork": [
+      {"kind": "ellipse", "width": 2.8, "stroke": "#80601e", "fill": "#d3a953", "points": [[0.08,0.09],[0.73,0.91]]},
+      {"kind": "ellipse", "width": 2.4, "stroke": "#635e50", "fill": "#eee9dc", "points": [[0.16,0.19],[0.65,0.79]]},
+      {"kind": "ellipse", "width": 1.7, "stroke": "#8e8773", "points": [[0.20,0.24],[0.61,0.74]]},
+      {"kind": "polyline", "width": 2.7, "stroke": "#883a31", "points": [[0.24,0.51],[0.33,0.51],[0.40,0.35],[0.46,0.63],[0.52,0.46],[0.57,0.50]]},
+      {"kind": "polyline", "width": 2.8, "stroke": "#a64437", "points": [[0.55,0.34],[0.68,0.24],[0.85,0.24],[0.91,0.33],[1,0.33]]},
+      {"kind": "polyline", "width": 2.8, "stroke": "#345464", "points": [[0.63,0.73],[0.77,0.81],[0.88,0.81],[0.93,0.69],[1,0.69]]},
+      {"kind": "ellipse", "width": 1.5, "stroke": "#81352d", "fill": "#f0bf92", "points": [[0.53,0.32],[0.57,0.37]]},
+      {"kind": "ellipse", "width": 1.5, "stroke": "#345464", "fill": "#d9e0dd", "points": [[0.61,0.70],[0.65,0.75]]}
+    ]}
+  },
+  "potentiometer": {
+    "name": "10 kΩ Linear Potentiometer",
+    "category": "Passive Components",
+    "kicadReference": "RV",
+    "description": "Two resistive sections meet at the wiper. Set the wiper position in Properties.",
+    "pins": [
+      {"id": "1", "label": "CCW", "electricalType": "passive", "side": "left", "edgePosition": 60},
+      {"id": "2", "label": "Wiper", "electricalType": "passive", "side": "top", "edgePosition": 50},
+      {"id": "3", "label": "CW", "electricalType": "passive", "side": "right", "edgePosition": 60}
+    ],
+    "defaultProperties": {"resistanceOhms": 10000.0, "wiperPercent": 50.0},
+    "symbol": {"width": 108, "height": 80, "shape": "none", "artwork": [
+      {"kind": "polyline", "width": 2.8, "stroke": "#9b5c26", "points": [[0,0.60],[0.18,0.60],[0.24,0.46],[0.33,0.74],[0.42,0.46],[0.51,0.74],[0.60,0.46],[0.69,0.74],[0.76,0.60],[1,0.60]]},
+      {"kind": "polyline", "width": 2.8, "stroke": "#9b5c26", "points": [[0.50,0],[0.50,0.39],[0.44,0.28],[0.50,0.39],[0.56,0.28]]}
+    ]}
+  },
+  "tmp36": {
+    "name": "TMP36 Temperature Sensor",
+    "category": "Sensors",
+    "kicadReference": "U",
+    "description": "Analog Devices TMP36 TO-92. The output is 500 mV plus 10 mV per °C with a valid supply.",
+    "pins": [
+      {"id": "VCC", "label": "+VS", "padNumber": "1", "electricalType": "power", "side": "top", "edgePosition": 50},
+      {"id": "OUT", "label": "VOUT", "padNumber": "2", "electricalType": "output", "side": "right", "edgePosition": 53},
+      {"id": "GND", "label": "GND", "padNumber": "3", "electricalType": "ground", "side": "bottom", "edgePosition": 50}
+    ],
+    "defaultProperties": {"temperatureC": 25.0},
+    "symbol": {"width": 114, "height": 106, "shape": "none", "artwork": [
+      {"kind": "polygon", "width": 2.8, "stroke": "#146a70", "fill": "#e0f2ef", "points": [[0.14,0.67],[0.14,0.35],[0.25,0.20],[0.39,0.15],[0.62,0.15],[0.77,0.21],[0.87,0.35],[0.87,0.67],[0.78,0.77],[0.22,0.77]]},
+      {"kind": "polyline", "width": 2.8, "stroke": "#146a70", "points": [[0.50,0],[0.50,0.15],[0.50,0.30]]},
+      {"kind": "polyline", "width": 2.8, "stroke": "#146a70", "points": [[0.50,0.68],[0.50,1]]},
+      {"kind": "polyline", "width": 2.8, "stroke": "#146a70", "points": [[0.64,0.53],[1,0.53]]},
+      {"kind": "polyline", "width": 4, "stroke": "#c34837", "points": [[0.41,0.32],[0.41,0.57]]},
+      {"kind": "ellipse", "width": 2, "stroke": "#c34837", "fill": "#c34837", "points": [[0.35,0.54],[0.47,0.66]]}
+    ]}
+  },
   "capacitor": {
     "name": "Capacitor (Parallel Plates)",
     "category": "Capacitors",
@@ -489,6 +607,54 @@
     ],
     "defaultProperties": {"temperatureC":25}
   },
+  "led-matrix-8x8": {
+    "name": "Lumex LDM-24488NI 8×8 LED Matrix",
+    "shortName": "8×8 LED Matrix",
+    "category": "Displays",
+    "designatorPrefix": "DS",
+    "kicadReference": "DS",
+    "description": "Passive red matrix with row anodes R1–R8 and column cathodes C1–C8. Drive with external current-limiting resistors.",
+    "pins": [
+      {"id":"R1","label":"R1","padNumber":"9","electricalType":"passive","side":"left","edgePosition":15},
+      {"id":"R2","label":"R2","padNumber":"14","electricalType":"passive","side":"left","edgePosition":25},
+      {"id":"R3","label":"R3","padNumber":"8","electricalType":"passive","side":"left","edgePosition":35},
+      {"id":"R4","label":"R4","padNumber":"12","electricalType":"passive","side":"left","edgePosition":45},
+      {"id":"R5","label":"R5","padNumber":"1","electricalType":"passive","side":"left","edgePosition":55},
+      {"id":"R6","label":"R6","padNumber":"7","electricalType":"passive","side":"left","edgePosition":65},
+      {"id":"R7","label":"R7","padNumber":"2","electricalType":"passive","side":"left","edgePosition":75},
+      {"id":"R8","label":"R8","padNumber":"5","electricalType":"passive","side":"left","edgePosition":85},
+      {"id":"C1","label":"C1","padNumber":"13","electricalType":"passive","side":"right","edgePosition":15},
+      {"id":"C2","label":"C2","padNumber":"3","electricalType":"passive","side":"right","edgePosition":25},
+      {"id":"C3","label":"C3","padNumber":"4","electricalType":"passive","side":"right","edgePosition":35},
+      {"id":"C4","label":"C4","padNumber":"10","electricalType":"passive","side":"right","edgePosition":45},
+      {"id":"C5","label":"C5","padNumber":"6","electricalType":"passive","side":"right","edgePosition":55},
+      {"id":"C6","label":"C6","padNumber":"11","electricalType":"passive","side":"right","edgePosition":65},
+      {"id":"C7","label":"C7","padNumber":"15","electricalType":"passive","side":"right","edgePosition":75},
+      {"id":"C8","label":"C8","padNumber":"16","electricalType":"passive","side":"right","edgePosition":85}
+    ],
+    "defaultProperties": {},
+    "symbol": {"width": 205, "height": 190, "shape": "none", "artwork": [
+      {"kind":"polygon","width":2.4,"stroke":"#744049","fill":"#f0d9dc","points":[[0.045,0.12],[0.10,0.055],[0.90,0.055],[0.955,0.12],[0.955,0.88],[0.90,0.945],[0.10,0.945],[0.045,0.88]]},
+      {"kind":"rectangle","width":1.8,"stroke":"#744049","points":[[0.20,0.155],[0.80,0.845]]},
+      {"kind":"polyline","width":2.0,"stroke":"#744049","points":[[0.12,0.90],[0.21,0.90],[0.21,0.93]]},
+      {"kind":"polyline","width":2.0,"stroke":"#744049","points":[[0,0.15],[0.045,0.15]]},
+      {"kind":"polyline","width":2.0,"stroke":"#744049","points":[[0,0.25],[0.045,0.25]]},
+      {"kind":"polyline","width":2.0,"stroke":"#744049","points":[[0,0.35],[0.045,0.35]]},
+      {"kind":"polyline","width":2.0,"stroke":"#744049","points":[[0,0.45],[0.045,0.45]]},
+      {"kind":"polyline","width":2.0,"stroke":"#744049","points":[[0,0.55],[0.045,0.55]]},
+      {"kind":"polyline","width":2.0,"stroke":"#744049","points":[[0,0.65],[0.045,0.65]]},
+      {"kind":"polyline","width":2.0,"stroke":"#744049","points":[[0,0.75],[0.045,0.75]]},
+      {"kind":"polyline","width":2.0,"stroke":"#744049","points":[[0,0.85],[0.045,0.85]]},
+      {"kind":"polyline","width":2.0,"stroke":"#744049","points":[[0.955,0.15],[1,0.15]]},
+      {"kind":"polyline","width":2.0,"stroke":"#744049","points":[[0.955,0.25],[1,0.25]]},
+      {"kind":"polyline","width":2.0,"stroke":"#744049","points":[[0.955,0.35],[1,0.35]]},
+      {"kind":"polyline","width":2.0,"stroke":"#744049","points":[[0.955,0.45],[1,0.45]]},
+      {"kind":"polyline","width":2.0,"stroke":"#744049","points":[[0.955,0.55],[1,0.55]]},
+      {"kind":"polyline","width":2.0,"stroke":"#744049","points":[[0.955,0.65],[1,0.65]]},
+      {"kind":"polyline","width":2.0,"stroke":"#744049","points":[[0.955,0.75],[1,0.75]]},
+      {"kind":"polyline","width":2.0,"stroke":"#744049","points":[[0.955,0.85],[1,0.85]]}
+    ]}
+  },
   "p15-panel": {
     "name": "P1.5 RGB matrix (HUB75E)",
     "category": "Displays",
@@ -585,6 +751,49 @@
     ],
     "defaultProperties": {}
   },
+  "irf520": {
+    "name": "IRF520 N-channel MOSFET",
+    "category": "Transistors",
+    "kicadReference": "Q",
+    "description": "Low-side power MOSFET with an approximate gate-dependent channel resistance and integral body diode.",
+    "pins": [
+      {"id":"G","label":"Gate","padNumber":"1","electricalType":"input","side":"left","edgePosition":50},
+      {"id":"D","label":"Drain","padNumber":"2","electricalType":"passive","side":"top","edgePosition":60},
+      {"id":"S","label":"Source","padNumber":"3","electricalType":"passive","side":"bottom","edgePosition":60}
+    ],
+    "defaultProperties": {},
+    "symbol":{"width":112,"height":106,"shape":"none","artwork":[
+      {"kind":"ellipse","width":2.2,"stroke":"#51657d","fill":"#e8eef4","points":[[0.18,0.12],[0.97,0.88]]},
+      {"kind":"polyline","width":3,"stroke":"#304f7a","points":[[0,0.50],[0.40,0.50],[0.40,0.27],[0.40,0.72]]},
+      {"kind":"polyline","width":3,"stroke":"#304f7a","points":[[0.60,0],[0.60,0.32],[0.49,0.32]]},
+      {"kind":"polyline","width":3,"stroke":"#304f7a","points":[[0.49,0.23],[0.49,0.41]]},
+      {"kind":"polyline","width":3,"stroke":"#304f7a","points":[[0.49,0.45],[0.49,0.55]]},
+      {"kind":"polyline","width":3,"stroke":"#304f7a","points":[[0.49,0.59],[0.49,0.77]]},
+      {"kind":"polyline","width":3,"stroke":"#304f7a","points":[[0.49,0.68],[0.60,0.68],[0.60,1]]},
+      {"kind":"polyline","width":2.2,"stroke":"#304f7a","points":[[0.49,0.50],[0.65,0.50],[0.65,0.68],[0.60,0.68]]},
+      {"kind":"polygon","width":1.6,"stroke":"#304f7a","fill":"#304f7a","points":[[0.50,0.50],[0.57,0.46],[0.57,0.54]]},
+      {"kind":"polyline","width":2.2,"stroke":"#97382d","points":[[0.60,0.32],[0.81,0.32],[0.81,0.46],[0.75,0.46],[0.87,0.46]]},
+      {"kind":"polygon","width":1.6,"stroke":"#97382d","fill":"#e08a74","points":[[0.75,0.56],[0.87,0.56],[0.81,0.46]]},
+      {"kind":"polyline","width":2.2,"stroke":"#97382d","points":[[0.81,0.56],[0.81,0.68],[0.65,0.68]]}
+    ]}
+  },
+  "diode-1n4007": {
+    "name": "1N4007 Rectifier Diode",
+    "category": "Diodes",
+    "kicadReference": "D",
+    "description": "Polarized silicon rectifier with a piecewise-linear forward characteristic. Cathode is the banded lead.",
+    "pins": [
+      {"id":"A","label":"Anode","padNumber":"2","electricalType":"passive","side":"left","edgePosition":50},
+      {"id":"K","label":"Cathode","padNumber":"1","electricalType":"passive","side":"right","edgePosition":50}
+    ],
+    "defaultProperties": {},
+    "symbol":{"width":106,"height":52,"shape":"none","artwork":[
+      {"kind":"polyline","width":3,"stroke":"#97382d","points":[[0,0.50],[0.34,0.50]]},
+      {"kind":"polygon","width":2.6,"stroke":"#97382d","fill":"#e08a74","points":[[0.34,0.17],[0.34,0.83],[0.65,0.50]]},
+      {"kind":"polyline","width":3,"stroke":"#97382d","points":[[0.65,0.15],[0.65,0.85]]},
+      {"kind":"polyline","width":3,"stroke":"#97382d","points":[[0.65,0.50],[1,0.50]]}
+    ]}
+  },
   "bc548": {
     "name": "BC548 NPN transistor",
     "category": "Transistors",
@@ -606,6 +815,33 @@
       {"id":"E","label":"E","electricalType":"passive"}
     ],
     "defaultProperties": {}
+  },
+  "opto-4n35": {
+    "name": "4N35 Optocoupler",
+    "category": "Interface",
+    "kicadReference": "U",
+    "description": "An isolated phototransistor switch for low-current signals. The green activity indicator extends short input pulses for visibility.",
+    "pins": [
+      {"id":"A", "label":"Anode", "padNumber":"1", "electricalType":"passive", "side":"left", "edgePosition":30},
+      {"id":"K", "label":"Cathode", "padNumber":"2", "electricalType":"passive", "side":"left", "edgePosition":70},
+      {"id":"B", "label":"Base", "padNumber":"6", "electricalType":"passive", "side":"right", "edgePosition":50},
+      {"id":"C", "label":"Collector", "padNumber":"5", "electricalType":"passive", "side":"right", "edgePosition":30},
+      {"id":"E", "label":"Emitter", "padNumber":"4", "electricalType":"passive", "side":"right", "edgePosition":70}
+    ],
+    "defaultProperties": {},
+    "symbol":{"width":165,"height":108,"shape":"none","artwork":[
+      {"kind":"polygon","width":2.8,"stroke":"#324a5f","fill":"#e3eaf0","points":[[0.12,0.11],[0.88,0.11],[0.95,0.21],[0.95,0.79],[0.88,0.89],[0.12,0.89],[0.05,0.79],[0.05,0.21]]},
+      {"kind":"polyline","width":2.5,"stroke":"#9e3834","points":[[0,0.30],[0.29,0.30],[0.29,0.44]]},
+      {"kind":"polygon","width":2.3,"stroke":"#9e3834","fill":"#e28b76","points":[[0.23,0.44],[0.35,0.44],[0.29,0.56]]},
+      {"kind":"polyline","width":2.5,"stroke":"#9e3834","points":[[0.23,0.56],[0.35,0.56],[0.29,0.56],[0.29,0.70],[0,0.70]]},
+      {"kind":"polyline","width":2.2,"stroke":"#a26629","points":[[0.36,0.43],[0.53,0.38],[0.48,0.36],[0.53,0.38],[0.49,0.44]]},
+      {"kind":"polyline","width":2.2,"stroke":"#a26629","points":[[0.36,0.57],[0.53,0.52],[0.48,0.50],[0.53,0.52],[0.49,0.58]]},
+      {"kind":"polyline","width":2.7,"stroke":"#304f7a","points":[[0.63,0.40],[0.63,0.62],[0.63,0.56],[0.76,0.70],[1,0.70]]},
+      {"kind":"polyline","width":2.7,"stroke":"#304f7a","points":[[0.63,0.46],[0.76,0.30],[1,0.30]]},
+      {"kind":"polygon","width":1.5,"stroke":"#304f7a","fill":"#304f7a","points":[[0.72,0.61],[0.76,0.70],[0.69,0.66]]},
+      {"kind":"polyline","width":2.4,"stroke":"#304f7a","points":[[0.63,0.50],[1,0.50]]},
+      {"kind":"ellipse","width":2.2,"stroke":"#34874d","fill":"#4ba968","channel":"G","points":[[0.45,0.69],[0.55,0.82]]}
+    ]}
   },
   "terminal-2": {
     "name": "Terminal block 2-pin",

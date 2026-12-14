@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-blinkwithoutdelay",
+  "title": "BlinkWithoutDelay",
+  "category": "02.Digital",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/BlinkWithoutDelay.ino"
+  },
+  "availability": "simulation",
+  "notes": "Watch the D13 LED alternate as the sketch compares millis() timestamps.",
+  "pcb": "schematics/BlinkWithoutDelay.simulab-pcb.json",
+  "firmware": {
+    "path": "code/BlinkWithoutDelay.hex",
+    "board": "uno",
+    "sourceSha256": "1888bb5405fbcab0648af0a07caaaca222546534e57a8dadbb2591ba0edecf48"
+  }
+}

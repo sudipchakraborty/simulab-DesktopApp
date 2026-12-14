@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-stringlengthtrim",
+  "title": "StringLengthTrim",
+  "category": "08.Strings",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/StringLengthTrim.ino"
+  },
+  "availability": "simulation",
+  "notes": "Read the Serial Monitor to compare string lengths before and after trimming surrounding whitespace. No external circuit is needed.",
+  "firmware": {
+    "path": "code/StringLengthTrim.hex",
+    "board": "uno",
+    "sourceSha256": "98a92c55246ac427dd60b4d10a7af430c63d2ef944697bc3c308557c00c9b1ac"
+  }
+}

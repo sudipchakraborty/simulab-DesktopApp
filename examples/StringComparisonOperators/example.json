@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-stringcomparisonoperators",
+  "title": "StringComparisonOperators",
+  "category": "08.Strings",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/StringComparisonOperators.ino"
+  },
+  "availability": "simulation",
+  "notes": "Watch the Serial Monitor for case-sensitive and case-insensitive comparisons. The loop also compares strings containing the A0 and A5 ADC readings.",
+  "pcb": "schematics/StringComparisonOperators.simulab-pcb.json",
+  "firmware": {
+    "path": "code/StringComparisonOperators.hex",
+    "board": "uno",
+    "sourceSha256": "9a35b90eeb5b3a7db936f5adf6011ea6476783c98dcfd318429ce5fafe9f4f69"
+  }
+}

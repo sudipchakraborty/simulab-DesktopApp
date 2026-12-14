@@ -1,0 +1,33 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named toneKeyboard. Rename its main sketch to toneKeyboard.ino if needed.",
+    "inputs": {
+      "pitches.h": "code/pitches.h",
+      "sketch.ino": "code/toneKeyboard.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/toneKeyboard"
+  },
+  "sourceSha256": "e9294f21eccf96df175bb1a2134490b5efac252b0b7ebaec3a4e851a61f5c551",
+  "sourceFileSha256": {
+    "pitches.h": "6fe0301b77fffb8e6888df3a6f4c1ab8b9d88bcf32d127abd90045cab6d113e5",
+    "sketch.ino": "8b3d95e56ab42b6b81b838d01ecc49c0368f664bc304ef467cd8c15f554628cf"
+  },
+  "compilerInputFileSha256": {
+    "pitches.h": "6fe0301b77fffb8e6888df3a6f4c1ab8b9d88bcf32d127abd90045cab6d113e5",
+    "sketch.ino": "8b3d95e56ab42b6b81b838d01ecc49c0368f664bc304ef467cd8c15f554628cf"
+  },
+  "firmwareSha256": "1c39d779599e4633372d4a476f4b07361965bd4639fd47860ba643ae283115db"
+}

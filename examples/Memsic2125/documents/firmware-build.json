@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.6",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.6",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.6.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named Memsic2125. Rename its main sketch to Memsic2125.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/Memsic2125.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/Memsic2125"
+  },
+  "sourceSha256": "265da8d975ce048a0e54582ba0ce87bb91a43a8d3994656e7a33bf3be9f028d7",
+  "sourceFileSha256": {
+    "sketch.ino": "4c782aff6cf8035a402d60c62bae4630ab2355c5a47470fee98f4ce254691dee"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "4c782aff6cf8035a402d60c62bae4630ab2355c5a47470fee98f4ce254691dee"
+  },
+  "firmwareSha256": "ecc0a7d0667f3292d6651192f7239c7c49402339f38d1c33cf78bf98e4576bca"
+}

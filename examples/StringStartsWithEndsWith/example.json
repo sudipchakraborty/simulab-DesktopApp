@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-stringstartswithendswith",
+  "title": "StringStartsWithEndsWith",
+  "category": "08.Strings",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/StringStartsWithEndsWith.ino"
+  },
+  "availability": "simulation",
+  "notes": "The sketch prints prefix and suffix tests, including a test for whether the decimal A0 reading ends in zero. Set the potentiometer before starting to change the setup output.",
+  "pcb": "schematics/StringStartsWithEndsWith.simulab-pcb.json",
+  "firmware": {
+    "path": "code/StringStartsWithEndsWith.hex",
+    "board": "uno",
+    "sourceSha256": "2b5516d788ea58aa07f007bb1c0c3d2813cbaf005c35c0678dcb578bd1689774"
+  }
+}

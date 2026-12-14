@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named ReadASCIIString. Rename its main sketch to ReadASCIIString.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/ReadASCIIString.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/ReadASCIIString"
+  },
+  "sourceSha256": "f924e90b1969df1e202502ea3de3e0577128eea381879b993a00dbae37627c01",
+  "sourceFileSha256": {
+    "sketch.ino": "25202f1221112484bdd65d3538f415db417e05343c24ecb0666a564cfea69c2a"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "25202f1221112484bdd65d3538f415db417e05343c24ecb0666a564cfea69c2a"
+  },
+  "firmwareSha256": "a4973e9327f5a9d13d9a03c4fa37aa4a16e9fd07ad44694aa3d51960afae49b9"
+}

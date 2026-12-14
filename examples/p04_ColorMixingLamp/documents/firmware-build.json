@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named p04_ColorMixingLamp. Rename its main sketch to p04_ColorMixingLamp.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/p04_ColorMixingLamp.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/p04_ColorMixingLamp"
+  },
+  "sourceSha256": "858831ecebb92f2fad6b035c1a466e722e5ba3e5193edf7e718083babefbdb33",
+  "sourceFileSha256": {
+    "sketch.ino": "048dbc69bc81a65224aef625bbaa645e729a351daeb22c23e3b109a0fbcafada"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "048dbc69bc81a65224aef625bbaa645e729a351daeb22c23e3b109a0fbcafada"
+  },
+  "firmwareSha256": "0e7a01bb6c9d74ebbf72ff517d5ffdf73728f71490cc9059b248c8401c523fb8"
+}

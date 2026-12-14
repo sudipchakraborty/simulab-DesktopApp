@@ -8,7 +8,9 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QPushButton
 import pytest
 
 from simulab_desktop.footprints import Footprint, Pad, load_footprint
+from simulab_desktop.ui.editor_preferences import EditorPreferences
 from simulab_desktop.ui.footprint_editor import FootprintEditorPanel
+from simulab_desktop.ui.footprint_preview import FootprintPreview
 
 
 def _open_editor(qtbot, tmp_path):
@@ -81,6 +83,53 @@ def test_selected_mil_grid_snaps_pad_drags_and_saves_millimeters(qtbot, tmp_path
     saved = load_footprint(path)
     assert (saved.pads[1].x, saved.pads[1].y, saved.body_width) == (3.81, 1.27, 2.54)
     assert saved.body_height == 5.08
+
+
+def test_open_footprint_uses_global_subdivisions_for_move_and_resize(qtbot, tmp_path):
+    editor, path, original = _open_editor(qtbot, tmp_path)
+    original = replace(original, pads=(replace(original.pads[0], width=2.5, height=2.5), original.pads[1]))
+    editor.show_document(original, path)
+    preferences = editor.grid_settings.preferences
+    previous_resolution = preferences.grid_resolution
+    view = editor.preview
+    try:
+        preferences.set_grid_resolution(4)
+        assert editor.grid_controls.resolution.currentText() == "0.125"
+        assert editor.footprint() == original and not editor.has_unsaved_changes()
+        assert editor.snap.isChecked()
+        for start, target in ((QPointF(1.25, 0), QPointF(0.625, 0)), (QPointF(3, 0), QPointF(3.625, 0.375))):
+            view.grab()
+            start = view._transform.map(start).toPoint()
+            target = view._transform.map(target).toPoint()
+            qtbot.mousePress(view, Qt.MouseButton.LeftButton, pos=start)
+            qtbot.mouseMove(view, target)
+            qtbot.mouseRelease(view, Qt.MouseButton.LeftButton, pos=target)
+        first, second = editor.footprint().pads
+        assert (first.width, first.height, first.drill) == (1.25, 1.25, original.pads[0].drill)
+        assert (second.x, second.y) == (3.625, 0.375)
+
+        preferences.set_grid_resolution(1)
+        assert not editor.snap.isChecked()
+        preferences.set_grid_resolution(4)
+        assert editor.snap.isChecked()
+        _click(qtbot, editor, "footprintSnap", QCheckBox)
+        preferences.set_grid_resolution(5)
+        assert not editor.snap.isChecked() and view._snap_spacing() == 0.0
+    finally:
+        preferences.set_grid_resolution(previous_resolution)
+
+
+def test_automatic_footprint_grid_refines_at_the_existing_zoom(qtbot):
+    preferences = EditorPreferences()
+    view = FootprintPreview(preferences=preferences)
+    qtbot.addWidget(view)
+    view.set_footprint(Footprint("LED", "led", (Pad(number="1"), Pad(number="2", x=3))), 0)
+    view.set_snap_spacing(None)
+    view.grab()
+    base = view._grid_spacing()
+
+    preferences.set_grid_resolution(4)
+    assert view._grid_spacing() == view._snap_spacing() == base / 4
 
 
 def test_footprint_zoom_stays_anchored_and_fit_resets_view(qtbot, tmp_path):

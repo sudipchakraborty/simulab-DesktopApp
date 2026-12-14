@@ -1,0 +1,2 @@
+graft examples
+recursive-exclude examples .* *.lock *.lck *.kicad_prl *.py[cod]

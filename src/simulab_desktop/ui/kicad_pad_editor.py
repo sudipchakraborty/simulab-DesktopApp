@@ -5,7 +5,7 @@ from dataclasses import replace
 from math import hypot
 import re
 
-from PySide6.QtCore import QByteArray, QPointF, Qt, QSignalBlocker
+from PySide6.QtCore import QByteArray, QPointF, Qt, QSignalBlocker, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtSvgWidgets import QSvgWidget
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout,
@@ -51,15 +51,26 @@ class KiCadPadEditor(QDialog):
     @param source_name Display name identifying the footprint being edited.
     @param outlines Read-only footprint artwork for the canvas.
     @param colors Optional existing preview colors for this component.
+    @param save_requested Optional save callback for an editor embedded in a footprint window.
+    @param close_requested Optional close callback for Escape in an embedded editor.
+    @param external_edit_requested Optional callback to open the complete footprint in KiCad.
     """
 
+    draft_changed = Signal()
+
     def __init__(self, pads, parent=None, *, note="", reserved_numbers=(), preview_svg=b"", source_name="",
-                 outlines=(), colors=None):
+                 outlines=(), colors=None, save_requested=None, close_requested=None, external_edit_requested=None):
         super().__init__(parent)
+        self._save_requested = save_requested
+        self._close_requested = close_requested
+        self._external_edit_requested = external_edit_requested
         self.setObjectName("modelKiCadPadEditor")
         self.setWindowTitle("PCB Footprint · Edit KiCad Pads")
-        self.setWindowFlag(Qt.WindowType.WindowMinMaxButtonsHint)
-        self.resize(1040, 610)
+        if save_requested is None:
+            self.setWindowFlag(Qt.WindowType.WindowMinMaxButtonsHint)
+            self.resize(1040, 610)
+        else:
+            self.setWindowFlags(Qt.WindowType.Widget)
         self._original = {pad.index: pad for pad in pads}
         self._current = dict(self._original)
         self._history = History(self._current)
@@ -98,10 +109,13 @@ class KiCadPadEditor(QDialog):
         layout.addWidget(self._issue)
         layout.addLayout(self._footer())
         self._grid_settings.spacing_changed.connect(self._set_grid_spacing)
+        self._grid_settings.bind_default_snap(self.snap)
+        self._grid_settings.preferences.grid_resolution_changed.connect(self._set_grid_spacing)
         self._grid_settings.unit_changed.connect(self._set_unit)
         self._bind_shortcuts()
         self._refresh()
         self._set_unit(self._grid_settings.unit)
+        self._set_grid_spacing()
 
     @property
     def edits(self):
@@ -118,6 +132,10 @@ class KiCadPadEditor(QDialog):
     def removed_pads(self):
         """@brief Return original identities selected for removal from the copy."""
         return tuple(pad for index, pad in self._original.items() if index not in self._current)
+
+    def has_unsaved_changes(self) -> bool:
+        """@return Whether the pad geometry differs from the loaded footprint."""
+        return self._current != self._original
 
     @staticmethod
     def _tool(text, name, tip, callback, *, checkable=False):
@@ -152,6 +170,11 @@ class KiCadPadEditor(QDialog):
                                           self._toggle_original, checkable=True)
         set_editor_icon(self.original_button, "grid")
         tools.addWidget(self.original_button)
+        if self._external_edit_requested is not None:
+            external = self._tool("KiCad Edit…", "editDrawingFootprintInKiCad",
+                                  "Edit the complete footprint artwork in KiCad", self._external_edit_requested)
+            set_editor_icon(external, "external-edit")
+            tools.addWidget(external)
         return tools
 
     def _navigator(self):
@@ -180,7 +203,7 @@ class KiCadPadEditor(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         controls = QHBoxLayout()
         controls.setSpacing(4)
-        self.snap = self._tool("Snap", "modelKiCadPadSnap", "Snap dragged pads to the selected grid",
+        self.snap = self._tool("Snap", "modelKiCadPadSnap", "Snap pad moves and resize handles to the current grid",
                                self._toggle_snap, checkable=True)
         self.zoom_out = self._tool("−", "modelKiCadPadZoomOut", "Zoom out",
                                    lambda: self.canvas.zoom(1 / 1.3))
@@ -306,7 +329,10 @@ class KiCadPadEditor(QDialog):
         self._draft_summary = QLabel()
         self._draft_summary.setObjectName("muted")
         footer.addWidget(self._draft_summary, 1)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+        choices = QDialogButtonBox.StandardButton.Save
+        if self._save_requested is None:
+            choices |= QDialogButtonBox.StandardButton.Cancel
+        buttons = QDialogButtonBox(choices)
         self.save_button = buttons.button(QDialogButtonBox.StandardButton.Save)
         self.save_button.setText("Save Copy")
         self.save_button.setToolTip("Keep the original footprint and save an edited local copy")
@@ -329,10 +355,10 @@ class KiCadPadEditor(QDialog):
             widget.setEnabled(not checked)
 
     def _toggle_snap(self, checked):
-        self.canvas.snap_mm = self._grid_settings.spacing_mm if checked else 0.0
+        self.canvas.snap_mm = self._grid_settings.snap_spacing_mm if checked else 0.0
 
-    def _set_grid_spacing(self, spacing):
-        self.canvas.grid_mm = spacing
+    def _set_grid_spacing(self):
+        self.canvas.grid_mm = self._grid_settings.snap_spacing_mm
         self._toggle_snap(self.snap.isChecked())
         self.canvas.update()
 
@@ -375,11 +401,12 @@ class KiCadPadEditor(QDialog):
         self.remove_button.setEnabled(pad is not None)
         self.undo_button.setEnabled(self._history.can_undo)
         self.redo_button.setEnabled(self._history.can_redo)
-        changed = self._current != self._original
+        changed = self.has_unsaved_changes()
         self.reset_button.setEnabled(changed)
         self.save_button.setEnabled(changed)
         self._draft_summary.setText("Changes will be saved to a local copy." if changed else "No changes")
         self._issue.hide()
+        self.draft_changed.emit()
 
     def _display_pads(self):
         counts = Counter(pad.number for pad in self._current.values())
@@ -563,14 +590,30 @@ class KiCadPadEditor(QDialog):
         self._issue.show()
 
     def accept(self):
-        """@brief Validate the changed geometry before asking the host to save."""
+        """@brief Route the Save button through geometry validation."""
+        self.request_save()
+
+    def request_save(self) -> bool:
+        """@brief Validate the changed geometry and pass it to the outstanding save action.
+        @return Whether the dialog accepted or the embedded host started saving.
+        """
         if not self._renumber():
             self.number.setFocus()
-            return
+            return False
         for pad in (*self.edits.values(), *self.added_pads):
             if pad.kind == "through_hole" and (not pad.drill_width or not pad.drill_height or
                                                pad.drill_width > pad.width or pad.drill_height > pad.height):
                 self._select(pad.index)
                 self._show_issue(f"Pad {pad.number} needs a nonzero drill no larger than the pad.")
-                return
+                return False
+        if self._save_requested is not None:
+            return self._save_requested()
         super().accept()
+        return True
+
+    def reject(self):
+        """@brief Let an embedded editor's window handle Escape and its unsaved draft."""
+        if self._close_requested is not None:
+            self._close_requested()
+        else:
+            super().reject()

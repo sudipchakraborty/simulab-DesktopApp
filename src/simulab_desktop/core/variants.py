@@ -10,7 +10,7 @@ VARIANT_CATEGORIES = {
     **dict.fromkeys((
         "led", "ws2812", "rgb-led-common-cathode", "led-bicolor-antiparallel",
         "led-bicolor-common-cathode", "led-bicolor-common-anode", "ir-emitter", "ir-detector",
-        "lcd1602", "lcd1604", "fnd-common-anode", "fnd-common-cathode", "p15-panel", "p10-panel",
+        "lcd1602", "lcd1604", "fnd-common-anode", "fnd-common-cathode", "led-matrix-8x8", "p15-panel", "p10-panel",
     ), OPTOELECTRONICS),
     "relay": "Relays", "electromagnetic-switch": "Relays",
     "switch": "Switches", "tactile-switch": "Switches", "resistor": "Resistors",

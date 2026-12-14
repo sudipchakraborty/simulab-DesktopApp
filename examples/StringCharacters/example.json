@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-stringcharacters",
+  "title": "StringCharacters",
+  "category": "08.Strings",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/StringCharacters.ino"
+  },
+  "availability": "simulation",
+  "notes": "The example prints selected and replaced characters with charAt() and setCharAt(). No external circuit is needed.",
+  "firmware": {
+    "path": "code/StringCharacters.hex",
+    "board": "uno",
+    "sourceSha256": "668c1e981ed139736f9a4c4c3ec434ce042c90731ab19a53ebeeb16d7911ce84"
+  }
+}

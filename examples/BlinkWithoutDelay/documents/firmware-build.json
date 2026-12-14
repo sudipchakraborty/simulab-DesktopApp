@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named BlinkWithoutDelay. Rename its main sketch to BlinkWithoutDelay.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/BlinkWithoutDelay.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/BlinkWithoutDelay"
+  },
+  "sourceSha256": "1888bb5405fbcab0648af0a07caaaca222546534e57a8dadbb2591ba0edecf48",
+  "sourceFileSha256": {
+    "sketch.ino": "29ac60c8e649c7ff0fd576ba2feb91dd537046cbd9ee95d43d314102aa4123e1"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "29ac60c8e649c7ff0fd576ba2feb91dd537046cbd9ee95d43d314102aa4123e1"
+  },
+  "firmwareSha256": "324afa5cd3270c77024782a828e16b8192a4cb04ff0cb5206ec16f8f35b53c1a"
+}

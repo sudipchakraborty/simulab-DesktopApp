@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-p02-spaceshipinterface",
+  "title": "p02_SpaceshipInterface",
+  "category": "10.StarterKit_BasicKit",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/p02_SpaceshipInterface.ino"
+  },
+  "availability": "simulation",
+  "notes": "The green D3 LED is on at rest. Hold the D2 button to alternate the two red LEDs on D4 and D5. Each LED has a 220 Ω series resistor.",
+  "pcb": "schematics/p02_SpaceshipInterface.simulab-pcb.json",
+  "firmware": {
+    "path": "code/p02_SpaceshipInterface.hex",
+    "board": "uno",
+    "sourceSha256": "09c40c21cad1fc5377cfd8a87589ae0321e42e4ee81be89078c215b045b2c7d6"
+  }
+}

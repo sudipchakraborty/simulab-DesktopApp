@@ -1,11 +1,12 @@
 """@brief Decorative schematic dimensions and routing, independent of Qt and net topology."""
 from __future__ import annotations
 
-from math import copysign, dist, hypot, isfinite
+from math import copysign, dist, hypot, isclose, isfinite
 import re
 
 from .no_connect import NO_CONNECT_PINS
-from .ports import NET_FLAG_WIDTH
+from .ports import NET_FLAG_WIDTH, PORT_SCALE_PROPERTIES
+from .schematic_style import SCHEMATIC_STROKE_WIDTH
 
 LEAD_LENGTH_MIN = 0
 LEAD_LENGTH_MAX = 120
@@ -15,10 +16,10 @@ CAPTION_PROPERTIES = frozenset({"legendOffsetX", "legendOffsetY", "valueOffsetX"
 CAPTION_VISIBILITY_PROPERTIES = frozenset({"showReference", "showValue", "showPinLabels"})
 FLIP_PROPERTIES = frozenset({"flipHorizontal", "flipVertical"})
 SCHEMATIC_DISPLAY_PROPERTIES = (CAPTION_PROPERTIES | CAPTION_VISIBILITY_PROPERTIES | FLIP_PROPERTIES
-                                | {"designator", "leadLength", NET_FLAG_WIDTH})
+                                | PORT_SCALE_PROPERTIES | {"designator", "leadLength", NET_FLAG_WIDTH})
 DEFAULT_WIRE_COLOR = "#5bbfa8"
 WIRE_COLOR_OVERRIDE = "wireColorOverride"
-DEFAULT_WIRE_WIDTH = 2.2
+DEFAULT_WIRE_WIDTH = SCHEMATIC_STROKE_WIDTH
 WIRE_WIDTH_MIN = 0.5
 WIRE_WIDTH_MAX = 12.0
 DEFAULT_WIRE_ROUTING = "orthogonal"
@@ -142,12 +143,25 @@ def validate_wire_routing(style) -> str:
     return style
 
 
+def orthogonal_motion_bias(delta: Point, threshold: float) -> float | None:
+    """@brief Pick a right-angle wire's first axis from clear pointer movement.
+    @param delta Pointer displacement from the start of the current leg.
+    @param threshold Minimum displacement along the dominant axis in the same units as delta.
+    @return 0 for vertical-first, 1 for horizontal-first, or None while the direction is unclear.
+    """
+    horizontal, vertical = map(abs, delta)
+    if max(horizontal, vertical) < threshold or isclose(horizontal, vertical):
+        return None
+    return 1.0 if horizontal > vertical else 0.0
+
+
 def wire_points(start: Point, end: Point, style: str = DEFAULT_WIRE_ROUTING, *, bias: float = .5) -> tuple[Point, ...]:
     """@brief Generate a deterministic polyline between the two electrical terminals.
     @param start First terminal in scene coordinates.
     @param end Second terminal or cursor position in scene coordinates.
     @param style Straight, orthogonal or diagonal routing.
-    @param bias Fraction of the straight offset placed before the central segment.
+    @param bias Fraction of the straight offset before the central segment. In orthogonal routing,
+        0 and 1 give a single elbow with a vertical and horizontal first segment respectively.
     @return Polyline points ordered from start to end.
     """
     validate_wire_routing(style)
@@ -155,6 +169,10 @@ def wire_points(start: Point, end: Point, style: str = DEFAULT_WIRE_ROUTING, *, 
     if style == "straight" or dx == 0 or dy == 0:
         return start, end
     if style == "orthogonal":
+        if bias == 0:
+            return start, (start[0], end[1]), end
+        if bias == 1:
+            return start, (end[0], start[1]), end
         middle = start[0] + dx * bias
         return start, (middle, start[1]), (middle, end[1]), end
 
@@ -192,12 +210,14 @@ def compact_wire_route(route: tuple[Point, ...]) -> tuple[Point, ...]:
     return (*compact[:-1], route[-1]) if len(compact) > 1 else (route[0], route[-1])
 
 
-def move_wire_segment(route: tuple[Point, ...], hit: Point, delta: Point, style: str) -> tuple[Point, ...]:
+def move_wire_segment(route: tuple[Point, ...], hit: Point, delta: Point, style: str, *,
+                      spacing: float = 0) -> tuple[Point, ...]:
     """@brief Slide the segment at the pointer and reconnect it to the fixed route.
     @param route Displayed polyline between its original electrical terminals.
     @param hit Point used to pick one segment of the polyline.
     @param delta Cursor displacement from the start of the gesture.
     @param style Routing style used to join either end of the shifted segment.
+    @param spacing Snap interval in scene units, or zero for continuous movement.
     @return New polyline with the same terminal positions.
     """
     _, segment = _nearest_wire_segment(hit, route)
@@ -210,6 +230,12 @@ def move_wire_segment(route: tuple[Point, ...], hit: Point, delta: Point, style:
     distance = delta[0] * normal_x + delta[1] * normal_y
     if abs(distance) < 1e-7:
         return route
+    if spacing:
+        # Axis-aligned segments land on the grid. Angled segments snap their travel.
+        origin = a[0] * normal_x + a[1] * normal_y if dx == 0 or dy == 0 else 0
+        distance = round((origin + distance) / spacing) * spacing - origin
+        if abs(distance) < 1e-7:
+            return route
     x, y = distance * normal_x, distance * normal_y
     before = route[:segment] or (a,)
     after = route[segment + 2:] or (b,)
@@ -301,7 +327,8 @@ def reroute_moved_wire(start: Point, end: Point, wire: dict, *, first_offset: Po
     """
     ordinary = routed_wire_points(start, end, wire, offset=common_wire_offset(first_offset, second_offset))
     style = wire.get("routing", DEFAULT_WIRE_ROUTING)
-    if dist(first_offset, second_offset) < _MOVE_TOLERANCE or style == "straight":
+    if (dist(first_offset, second_offset) < _MOVE_TOLERANCE or style == "straight"
+            or (len(ordinary) == 2 and "routingPoints" not in wire)):
         return ordinary
 
     previous_start = start[0] - first_offset[0], start[1] - first_offset[1]

@@ -1,0 +1,408 @@
+{
+  "ASCIITable": {
+    "serial": 9600,
+    "notes": "Open the Serial Monitor before running. The Uno prints a character map with decimal, hexadecimal, octal, and binary values. No external circuit is needed."
+  },
+  "Dimmer": {
+    "leds": [["D9", "red"]],
+    "serial": 9600,
+    "notes": "D9 drives an LED through a 220 Ω series resistor. The sketch uses the numeric value of each incoming byte, so sending A gives PWM value 65. The Arduino sketch also includes optional Processing and Max/MSP companion code."
+  },
+  "Graph": {
+    "analog": [["A0", "pot"]],
+    "serial": 9600,
+    "notes": "Adjust the potentiometer on A0 to change the ADC values printed to the Serial Monitor. The optional Processing sketch in the source renders those values as a graph."
+  },
+  "Midi": {
+    "availability": "hardware-required",
+    "notes": "The sketch writes MIDI note messages at 31,250 baud on the Uno's D1 TX pin. Hearing the notes requires a MIDI output interface and a MIDI synthesizer. The Serial Monitor does not decode MIDI or synthesize sound for this circuit."
+  },
+  "MultiSerial": {
+    "board": "mega2560",
+    "availability": "hardware-required",
+    "serial": 9600,
+    "notes": "The source relays bytes between UART0 and UART1. A physical Mega uses D18 (TX1), D19 (RX1), and a shared ground for the second serial device. SimuLab's AVR runtime instantiates UART0 only."
+  },
+  "PhysicalPixel": {
+    "leds": [["D13", "red"]],
+    "serial": 9600,
+    "notes": "Send H through the Serial Monitor to turn on the D13 LED, or send L to turn it off. The LED uses a 220 Ω series resistor."
+  },
+  "ReadASCIIString": {
+    "serial": 9600,
+    "parts": {
+      "rgb": {"kind": "rgb-led-common-cathode"},
+      "red": {"kind": "resistor-220"},
+      "green": {"kind": "resistor-220"},
+      "blue": {"kind": "resistor-220"}
+    },
+    "nets": [["@D3", "red.1"], ["red.2", "rgb.R"], ["@D5", "green.1"], ["green.2", "rgb.G"], ["@D6", "blue.1"], ["blue.2", "rgb.B"], ["@GND", "rgb.K"]],
+    "notes": "Send three comma-separated values followed by a newline, for example 255,64,0. PWM outputs D3, D5, and D6 drive the RGB channels through individual 220 Ω resistors. The sketch also prints hexadecimal channel values."
+  },
+  "SerialCallResponse": {
+    "analog": [["A0", "pot"], ["A1", "pot"]],
+    "buttons": [["D2", "down"]],
+    "serial": 9600,
+    "notes": "The Uno sends A repeatedly until the monitor sends a byte. Each subsequent request returns three raw bytes for A0, A1, and button D2. Nonprinting byte values may appear as blank or special characters in a text monitor."
+  },
+  "SerialCallResponseASCII": {
+    "analog": [["A0", "pot"], ["A1", "pot"]],
+    "buttons": [["D2", "down"]],
+    "serial": 9600,
+    "notes": "Send a request byte through the Serial Monitor. Adjust A0 and A1 or press D2 to change the comma-separated ASCII response. The initial contact message is 0,0,0."
+  },
+  "SerialEvent": {
+    "serial": 9600,
+    "notes": "Send text ending in a newline. The Uno accumulates bytes and prints the completed line. No external circuit is needed."
+  },
+  "SerialPassthrough": {
+    "board": "mega2560",
+    "availability": "hardware-required",
+    "serial": 9600,
+    "notes": "The sketch bridges Serial and Serial1. The original lesson shows boards with a separate native USB serial interface, such as the Arduino Micro. A Mega can use UART0 and UART1 with the same sketch, but SimuLab's AVR runtime instantiates UART0 only."
+  },
+  "VirtualColorMixer": {
+    "analog": [["A0", "pot"], ["A1", "pot"], ["A2", "pot"]],
+    "serial": 9600,
+    "notes": "The potentiometers on A0, A1, and A2 control the red, green, and blue values printed as a comma-separated line. The Processing or Max/MSP companion in the source displays the changing color."
+  },
+  "Arrays": {
+    "leds": [["D2", "red"], ["D3", "red"], ["D4", "red"], ["D5", "red"], ["D6", "red"], ["D7", "red"]],
+    "notes": "Six LEDs connect to D2 through D7 with one series resistor per LED. The sketch lights the LEDs in the array order D2, D7, D4, D6, D5, D3, then reverses it."
+  },
+  "ForLoopIteration": {
+    "leds": [["D2", "red"], ["D3", "red"], ["D4", "red"], ["D5", "red"], ["D6", "red"], ["D7", "red"]],
+    "notes": "Six LEDs connect to D2 through D7 with one series resistor per LED. Watch the contiguous pin sequence advance and reverse."
+  },
+  "IfStatementConditional": {
+    "leds": [["D13", "red"]],
+    "analog": [["A0", "pot"]],
+    "serial": 9600,
+    "notes": "Adjust A0 and watch the reported ADC value. The D13 LED lights above the sketch's threshold of 400."
+  },
+  "switchCase": {
+    "analog": [["A0", "light"]],
+    "serial": 9600,
+    "notes": "A photoresistor and 10 kΩ pull-down provide the A0 voltage. Adjust incident light to change the dark, dim, medium, or bright message. The original four-case map expects its calibrated 0–600 ADC range."
+  },
+  "switchCase2": {
+    "leds": [["D2", "red"], ["D3", "red"], ["D4", "red"], ["D5", "red"], ["D6", "red"]],
+    "serial": 9600,
+    "notes": "Send a, b, c, d, or e to set the corresponding D2–D6 LED high. Send another character to switch all five off. Use no line ending so a trailing newline does not immediately clear the LEDs."
+  },
+  "WhileStatementConditional": {
+    "leds": [["D9", "red"], ["D13", "green"]],
+    "analog": [["A0", "light"]],
+    "buttons": [["D2", "down"]],
+    "notes": "Hold D2 high while changing the light on A0 to establish distinct minimum and maximum readings. D13 indicates calibration. Release D2 and vary the light to see the calibrated D9 PWM brightness."
+  },
+  "ADXL3xx": {
+    "serial": 9600,
+    "parts": {"accelerometer": {"kind": "adxl335-breakout"}},
+    "nets": [["@5V", "accelerometer.VIN"], ["@GND", "accelerometer.GND"], ["@A3", "accelerometer.X"], ["@A2", "accelerometer.Y"], ["@A1", "accelerometer.Z"]],
+    "notes": "Adjust X, Y, and Z acceleration in the breakout's Properties and compare the three ADC readings in Serial Monitor. This lab powers a regulated breakout from the 5 V rail. The original A4/A5 software power pins stay unconnected."
+  },
+  "Knock": {
+    "leds": [["D13", "red"]],
+    "serial": 9600,
+    "parts": {"piezo": {"kind": "piezo-pickup"}, "pulldown": {"kind": "resistor", "properties": {"resistanceOhms": 1000000}}},
+    "nets": [["@A0", "piezo.POS", "pulldown.1"], ["@GND", "piezo.NEG", "pulldown.2"]],
+    "notes": "Run the sketch and double-click the piezo disc (or right-click and choose Tap piezo pickup). Each 1.25 V damped pulse crosses the original ADC threshold of 100, prints Knock! and toggles D13. The 1 MΩ shunt brings A0 to ground between taps."
+  },
+  "Memsic2125": {
+    "serial": 9600,
+    "parts": {"accelerometer": {"kind": "memsic-2125"}},
+    "nets": [["@5V", "accelerometer.VCC"], ["@GND", "accelerometer.GND"], ["@D2", "accelerometer.X"], ["@D3", "accelerometer.Y"]],
+    "notes": "Adjust the two acceleration settings in Properties. The sketch measures the modeled 100 Hz high pulse widths on D2 and D3 and reports both axes in milli-g. The module's temperature output is unused."
+  },
+  "Ping": {
+    "serial": 9600,
+    "parts": {"rangefinder": {"kind": "ping-ultrasonic"}},
+    "nets": [["@5V", "rangefinder.VCC"], ["@GND", "rangefinder.GND"], ["@D7", "rangefinder.SIG"]],
+    "notes": "The PING))) rangefinder shares one trigger and echo line on D7. Change Target distance in Properties and compare the inches and centimetres printed in Serial Monitor."
+  },
+  "barGraph": {
+    "leds": [["D2", "red"], ["D3", "red"], ["D4", "red"], ["D5", "red"], ["D6", "red"], ["D7", "red"], ["D8", "red"], ["D9", "red"], ["D10", "red"], ["D11", "red"]],
+    "analog": [["A0", "pot"]],
+    "notes": "Adjust the A0 potentiometer to set the number of lit LEDs across D2–D11. The circuit has a separate series resistor for every LED."
+  },
+  "RowColumnScanning": {
+    "parts": {
+      "matrix": {"kind":"led-matrix-8x8","properties":{"showPinLabels":true}},
+      "sensor-A0": {"kind":"potentiometer", "properties":{"legendOffsetX":78}},
+      "sensor-A1": {"kind":"potentiometer", "properties":{"legendOffsetX":78}},
+      "limit-C1": {"kind":"resistor-220","properties":{"designator":"R1"}},
+      "limit-C2": {"kind":"resistor-220","properties":{"designator":"R2"}},
+      "limit-C3": {"kind":"resistor-220","properties":{"designator":"R3"}},
+      "limit-C4": {"kind":"resistor-220","properties":{"designator":"R4"}},
+      "limit-C5": {"kind":"resistor-220","properties":{"designator":"R5"}},
+      "limit-C6": {"kind":"resistor-220","properties":{"designator":"R6"}},
+      "limit-C7": {"kind":"resistor-220","properties":{"designator":"R7"}},
+      "limit-C8": {"kind":"resistor-220","properties":{"designator":"R8"}}
+    },
+    "layout": {
+      "pageSize": [1760, 930],
+      "positions": {
+        "controller":[285,220], "matrix":[735,322], "sensor-A0":[382,725], "sensor-A1":[710,725],
+        "limit-C1":[1150,195], "limit-C2":[1150,290], "limit-C3":[1150,385], "limit-C4":[1150,480],
+        "limit-C5":[1450,195], "limit-C6":[1450,290], "limit-C7":[1450,385], "limit-C8":[1450,480]
+      },
+      "namedNets": {
+        "ROW1":["@D2","matrix.R1"], "ROW2":["@D7","matrix.R2"], "ROW3":["@A5","matrix.R3"], "ROW4":["@D5","matrix.R4"],
+        "ROW5":["@D13","matrix.R5"], "ROW6":["@A4","matrix.R6"], "ROW7":["@D12","matrix.R7"], "ROW8":["@A2","matrix.R8"],
+        "DRV1":["@D6","limit-C1.1"], "DRV2":["@D11","limit-C2.1"], "DRV3":["@D10","limit-C3.1"], "DRV4":["@D3","limit-C4.1"],
+        "DRV5":["@A3","limit-C5.1"], "DRV6":["@D4","limit-C6.1"], "DRV7":["@D8","limit-C7.1"], "DRV8":["@D9","limit-C8.1"],
+        "COL1":["limit-C1.2","matrix.C1"], "COL2":["limit-C2.2","matrix.C2"], "COL3":["limit-C3.2","matrix.C3"], "COL4":["limit-C4.2","matrix.C4"],
+        "COL5":["limit-C5.2","matrix.C5"], "COL6":["limit-C6.2","matrix.C6"], "COL7":["limit-C7.2","matrix.C7"], "COL8":["limit-C8.2","matrix.C8"],
+        "A0":["@A0","sensor-A0.2"], "A1":["@A1","sensor-A1.2"],
+        "5V":["@5V","sensor-A0.3","sensor-A1.3"], "GND":["@GND","sensor-A0.1","sensor-A1.1"]
+      }
+    },
+    "notes": "Adjust the A0 and A1 potentiometer wipers to move the scanned red dot. Matching labels identify electrically joined nets. The Lumex LDM-24488NI has row anodes and column cathodes. A 220 Ω resistor on each column limits physical LED current. The display shows the GPIO scan pulses with a short persistence so the dot stays visible."
+  },
+  "CharacterAnalysis": {
+    "serial": 9600,
+    "notes": "Send a character. The sketch reports which ASCII and C character classes apply, such as a digit, alphabetic character, or punctuation. No external circuit is needed."
+  },
+  "StringAdditionOperator": {
+    "analog": [["A0", "pot"]],
+    "serial": 9600,
+    "notes": "The sketch demonstrates string concatenation with numbers, characters, ADC values, and timestamps. Set A0 before starting to change its one-time sensor result."
+  },
+  "StringAppendOperator": {
+    "analog": [["A0", "pot"]],
+    "serial": 9600,
+    "notes": "The sketch prints String += and concat() examples, including an A0 reading and elapsed milliseconds. Set the potentiometer before starting to change the setup output."
+  },
+  "StringCaseChanges": {
+    "serial": 9600,
+    "notes": "Watch the Serial Monitor for examples of converting strings to uppercase and lowercase. No external circuit is needed."
+  },
+  "StringCharacters": {
+    "serial": 9600,
+    "notes": "The example prints selected and replaced characters with charAt() and setCharAt(). No external circuit is needed."
+  },
+  "StringComparisonOperators": {
+    "analog": [["A0", "pot"], ["A5", "pot"]],
+    "serial": 9600,
+    "notes": "Watch the Serial Monitor for case-sensitive and case-insensitive comparisons. The loop also compares strings containing the A0 and A5 ADC readings."
+  },
+  "StringConstructors": {
+    "analog": [["A0", "pot"]],
+    "serial": 9600,
+    "notes": "The sketch constructs String values from literals, numeric bases, A0, and elapsed time. Set the potentiometer before starting to change the setup output."
+  },
+  "StringIndexOf": {
+    "serial": 9600,
+    "notes": "The example prints the offsets of characters and tags in sample strings using indexOf() and lastIndexOf(). No external circuit is needed."
+  },
+  "StringLength": {
+    "serial": 9600,
+    "notes": "Send text to the Serial Monitor and watch the accumulated string length. The sketch compares the length to its 140-character message limit."
+  },
+  "StringLengthTrim": {
+    "serial": 9600,
+    "notes": "Read the Serial Monitor to compare string lengths before and after trimming surrounding whitespace. No external circuit is needed."
+  },
+  "StringReplace": {
+    "serial": 9600,
+    "notes": "The sketch prints original and modified strings showing both single-character and substring replacement. No external circuit is needed."
+  },
+  "StringStartsWithEndsWith": {
+    "analog": [["A0", "pot"]],
+    "serial": 9600,
+    "notes": "The sketch prints prefix and suffix tests, including a test for whether the decimal A0 reading ends in zero. Set the potentiometer before starting to change the setup output."
+  },
+  "StringSubstring": {
+    "serial": 9600,
+    "notes": "The example prints substring checks that classify a sample URL and file extension. No external circuit is needed."
+  },
+  "StringToInt": {
+    "serial": 9600,
+    "notes": "Send digits followed by a newline, for example 123. The sketch accumulates the digits and prints their numeric value at the end of the line."
+  },
+  "ButtonMouseControl": {
+    "board": null,
+    "availability": "hardware-required",
+    "notes": "The physical lesson uses a native USB HID-capable board and five pushbuttons on D2–D6. SimuLab has no native USB mouse model for the Leonardo, Micro, or Due."
+  },
+  "JoystickMouseControl": {
+    "board": null,
+    "availability": "hardware-required",
+    "notes": "The physical lesson uses a native USB HID-capable board, joystick axes on A0/A1, buttons on D2/D3, and an indicator on D5. SimuLab has no native USB mouse model for the target boards."
+  },
+  "KeyboardAndMouseControl": {
+    "board": null,
+    "availability": "hardware-required",
+    "notes": "The example combines a Leonardo-class USB keyboard and mouse interface with five buttons on D2–D6. SimuLab does not emulate the board's native USB HID hardware."
+  },
+  "KeyboardLogout": {
+    "board": null,
+    "availability": "hardware-required",
+    "notes": "The lesson requires simulated or physical native USB HID keyboard support on a Leonardo or Micro. SimuLab does not emulate that interface."
+  },
+  "KeyboardMessage": {
+    "board": null,
+    "availability": "hardware-required",
+    "notes": "The physical lesson uses a button on D4 with a 10 kΩ pull-down and a Leonardo or Micro with native USB keyboard support. SimuLab does not emulate that interface."
+  },
+  "KeyboardReprogram": {
+    "board": null,
+    "availability": "hardware-required",
+    "notes": "This example requires a board with native USB keyboard support and a host editor. SimuLab does not emulate the target's USB HID hardware or automate a host editor."
+  },
+  "KeyboardSerial": {
+    "board": null,
+    "availability": "hardware-required",
+    "notes": "The example converts incoming serial characters to outgoing USB keystrokes. It requires a native USB HID-capable board such as the Leonardo or Micro. SimuLab does not emulate the USB keyboard interface."
+  },
+  "p02_SpaceshipInterface": {
+    "leds": [["D3", "green"], ["D4", "red"], ["D5", "red"]],
+    "buttons": [["D2", "down"]],
+    "notes": "The green D3 LED is on at rest. Hold the D2 button to alternate the two red LEDs on D4 and D5. Each LED has a 220 Ω series resistor."
+  },
+  "p03_LoveOMeter": {
+    "leds": [["D2", "red"], ["D3", "red"], ["D4", "red"]],
+    "analog": [["A0", "temperature"]],
+    "serial": 9600,
+    "notes": "Adjust the TMP36 temperature. The sketch prints ADC value, volts, and degrees Celsius and steps through the three LEDs above its 20 °C baseline."
+  },
+  "p04_ColorMixingLamp": {
+    "analog": [["A0", "light"], ["A1", "light"], ["A2", "light"]],
+    "serial": 9600,
+    "parts": {
+      "rgb": {"kind": "rgb-led-common-cathode"},
+      "red": {"kind": "resistor-220"},
+      "green": {"kind": "resistor-220"},
+      "blue": {"kind": "resistor-220"}
+    },
+    "nets": [["@D10", "red.1"], ["red.2", "rgb.R"], ["@D9", "green.1"], ["green.2", "rgb.G"], ["@D11", "blue.1"], ["blue.2", "rgb.B"], ["@GND", "rgb.K"]],
+    "notes": "The A0, A1, and A2 light sensors control red, green, and blue PWM on D10, D9, and D11. Adjust each sensor's illumination to represent the colored filters in the physical kit."
+  },
+  "p05_ServoMoodIndicator": {
+    "analog": [["A0", "pot"]],
+    "serial": 9600,
+    "parts": {
+      "servo": {"kind": "servo"},
+      "cap1": {"kind": "capacitor-electrolytic", "properties": {"capacitanceNf": 100000, "ratedVoltage": 25}, "package": "panasonic-eeufr1e101"},
+      "cap2": {"kind": "capacitor-electrolytic", "properties": {"capacitanceNf": 100000, "ratedVoltage": 25}, "package": "panasonic-eeufr1e101"}
+    },
+    "nets": [["@5V", "servo.VCC", "cap1.1", "cap2.1"], ["@GND", "servo.GND", "cap1.2", "cap2.2"], ["@D9", "servo.PWM"]],
+    "notes": "The A0 potentiometer controls a servo on D9. The Serial Monitor shows the raw ADC value and requested 0–179 degree angle. The two 100 µF bypass capacitors are across the supply rails. Use a suitable regulated servo supply with a common ground in a physical prototype."
+  },
+  "p06_LightTheremin": {
+    "analog": [["A0", "light"]],
+    "leds": [["D13", "red"]],
+    "tone": ["D8"],
+    "notes": "Vary the light on A0 during the first five seconds while D13 is on. After calibration, the sketch maps the sensed light to a tone on D8. The physical lesson uses a passive piezo element."
+  },
+  "p07_Keyboard": {
+    "serial": 9600,
+    "tone": ["D8"],
+    "parts": {
+      "key1": {"kind": "switch-push-to-on"},
+      "key2": {"kind": "switch-push-to-on"},
+      "key3": {"kind": "switch-push-to-on"},
+      "key4": {"kind": "switch-push-to-on"},
+      "step2": {"kind": "resistor-220"},
+      "step3": {"kind": "resistor", "properties": {"resistanceOhms": 10000}},
+      "step4": {"kind": "resistor", "properties": {"resistanceOhms": 1000000}},
+      "pulldown": {"kind": "resistor", "properties": {"resistanceOhms": 10000}}
+    },
+    "nets": [["@5V", "key1.1", "key2.1", "key3.1", "key4.1"], ["key2.2", "step2.1"], ["key3.2", "step3.1"], ["key4.2", "step4.1"], ["@A0", "key1.2", "step2.2", "step3.2", "step4.2", "pulldown.1"], ["@GND", "pulldown.2"]],
+    "notes": "Press one key at a time. The resistor network sets four distinct ADC values on A0, which the sketch maps to four notes on D8. The lowest key is sensitive to analog offsets and resistor tolerances because the sketch accepts only readings 5 through 10."
+  },
+  "p08_DigitalHourglass": {
+    "leds": [["D2", "red"], ["D3", "red"], ["D4", "red"], ["D5", "red"], ["D6", "red"], ["D7", "red"]],
+    "parts": {
+      "tilt": {"kind": "switch-toggle"},
+      "pulldown": {"kind": "resistor", "properties": {"resistanceOhms": 10000}}
+    },
+    "nets": [["@5V", "tilt.1"], ["@D8", "tilt.2", "pulldown.1"], ["@GND", "pulldown.2"]],
+    "notes": "Use the Latched Toggle as the electrical equivalent of the physical D8 tilt switch. The source turns on one LED per ten minutes and clears the group when the switch changes. The official sketch intentionally leaves the end-of-hour behavior unfinished."
+  },
+  "p09_MotorizedPinwheel": {
+    "buttons": [["D2", "down"]],
+    "parts": {
+      "driver": {"kind": "irf520", "properties": {"showPinLabels": true}},
+      "flyback": {"kind": "diode-1n4007", "properties": {"showPinLabels": true}},
+      "motor": {"kind": "dc-motor", "properties": {"ratedVoltage": 9, "ratedRpm": 9000, "resistance": 18, "inertia": 0.000001, "windingInductanceH": 0.002}},
+      "battery": {"kind": "dc-supply", "properties": {"voltage": 9}}
+    },
+    "nets": [
+      ["@D9", "driver.G"],
+      ["@GND", "driver.S", "battery.NEG"],
+      ["battery.POS", "motor.POS", "flyback.K"],
+      ["motor.NEG", "driver.D", "flyback.A"]
+    ],
+    "notes": "Press the D2 pushbutton to start the motor and release it to stop powering it. D9 drives the IRF520 gate. The motor draws from a separate 9 V source with a common ground. The 1N4007 returns the winding current to the motor supply briefly after switch-off, with its banded cathode toward positive. The simulation estimates current, flyback decay and rotor speed with a nominal 9 V motor and ideal supply. It omits battery sag, diode recovery, MOSFET heating and breakdown. The IRF520 resistance is specified at 10 V gate drive. For a physical prototype, use a motor rated for the supply and verify the stall current and gate drive."
+  },
+  "p10_Zoetrope": {
+    "analog": [["A0", "pot"]],
+    "buttons": [["D4", "down"], ["D5", "down"]],
+    "parts": {
+      "driver": {"kind": "h-bridge"},
+      "motor": {"kind": "dc-motor", "properties": {"ratedVoltage": 9}},
+      "battery": {"kind": "dc-supply", "properties": {"voltage": 9}}
+    },
+    "nets": [["@D2", "driver.IN1"], ["@D3", "driver.IN2"], ["@D9", "driver.EN"], ["@5V", "driver.VCC"], ["@GND", "driver.GND", "battery.NEG"], ["battery.POS", "driver.VM"], ["driver.OUT1", "motor.POS"], ["driver.OUT2", "motor.NEG"]],
+    "notes": "D5 toggles the motor, D4 reverses it, and A0 controls the D9 PWM speed. The existing ideal H-bridge models the logic and motor outputs, with a separate 9 V source. Select and verify a physical driver's footprint and pin mapping before fabricating a board."
+  },
+  "p11_CrystalBall": {
+    "parts": {
+      "lcd": {"kind": "lcd1602"},
+      "tilt": {"kind": "switch-toggle"},
+      "pulldown": {"kind": "resistor", "properties": {"resistanceOhms": 10000}},
+      "backlight": {"kind": "resistor-220"},
+      "contrast_top": {"kind": "resistor", "properties": {"resistanceOhms": 4700}},
+      "contrast_bottom": {"kind": "resistor-470"}
+    },
+    "nets": [["@5V", "lcd.VDD", "tilt.1", "backlight.1", "contrast_top.1"], ["@GND", "lcd.VSS", "lcd.RW", "lcd.K", "pulldown.2", "contrast_bottom.2"], ["@D6", "tilt.2", "pulldown.1"], ["@D12", "lcd.RS"], ["@D11", "lcd.E"], ["@D5", "lcd.D4"], ["@D4", "lcd.D5"], ["@D3", "lcd.D6"], ["@D2", "lcd.D7"], ["backlight.2", "lcd.A"], ["contrast_top.2", "contrast_bottom.1", "lcd.VO"]],
+    "notes": "Toggle D6 to select a reply on the 16×2 LCD. The latching switch reproduces the tilt switch contact. A fixed voltage divider sets LCD contrast in this schematic. The kit uses an adjustable 10 kΩ potentiometer for contrast."
+  },
+  "p12_KnockLock": {
+    "leds": [["D3", "orange"], ["D4", "green"], ["D5", "red"]],
+    "buttons": [["D2", "down"]],
+    "serial": 9600,
+    "parts": {
+      "servo": {"kind": "servo"},
+      "piezo": {"kind": "piezo-pickup", "properties": {"knockVoltage": 0.25}},
+      "shunt": {"kind": "resistor", "properties": {"resistanceOhms": 1000000}},
+      "bypass": {"kind": "capacitor-electrolytic", "properties": {"capacitanceNf": 100000, "ratedVoltage": 25}, "package": "panasonic-eeufr1e101"}
+    },
+    "nets": [["@5V", "servo.VCC", "bypass.1"], ["@GND", "servo.GND", "bypass.2", "piezo.NEG", "shunt.2"], ["@D9", "servo.PWM"], ["@A0", "piezo.POS", "shunt.1"]],
+    "notes": "Run and press D2 to lock the box, then wait for the servo. Double-click the piezo disc three times with a brief pause between taps. Each 0.25 V pulse falls within the original ADC window (greater than 10 and less than 100). Watch the valid knock count in Serial Monitor and the D9 servo unlock. The PCB starter uses the Panasonic EEU-FR1E101 bypass capacitor with its positive lead on 5 V."
+  },
+  "p13_TouchSensorLamp": {
+    "availability": "hardware-required",
+    "leds": [["D12", "red"]],
+    "serial": 9600,
+    "parts": {"link": {"kind": "resistor", "properties": {"resistanceOhms": 1000000}}},
+    "nets": [["@D4", "link.1"], ["@D2", "link.2"]],
+    "notes": "The source requires the CapacitiveSensor library and a touch electrode connected to the D2 sense node. D4 energizes it through 1 MΩ, and D12 drives the lamp LED. The current simulator does not model finger capacitance at the electrode."
+  },
+  "p14_TweakTheArduinoLogo": {
+    "analog": [["A0", "pot"]],
+    "serial": 9600,
+    "notes": "The Arduino emits raw bytes from A0 to drive the optional Processing visualization in the source. The Processing sketch requires its own environment and fetches a logo over the network. The firmware itself runs independently in SimuLab."
+  },
+  "p15_HackingButtons": {
+    "parts": {
+      "input-resistor": {"kind": "resistor-220"},
+      "opto": {"kind": "opto-4n35"},
+      "isolated-supply": {"kind": "dc-supply", "properties": {"voltage": 4.5}},
+      "indicator-resistor": {"kind": "resistor-470"},
+      "indicator": {"kind": "led-green"}
+    },
+    "nets": [["@D2", "input-resistor.1"], ["input-resistor.2", "opto.A"], ["@GND", "opto.K"],
+      ["isolated-supply.POS", "indicator-resistor.1"], ["indicator-resistor.2", "indicator.A"],
+      ["indicator.K", "opto.C"], ["opto.E", "isolated-supply.NEG"]],
+    "notes": "The original sketch pulses D2 through 220 Ω. The 4N35 closes its isolated output for 15 milliseconds, then waits 21 seconds. A separate 4.5 V supply and LED demonstrate the external button circuit. The green dot in the 4N35 symbol holds each pulse briefly so it remains visible. A physical version can use the switch contacts on a suitable battery-powered device."
+  },
+  "ArduinoISP": {
+    "availability": "hardware-required",
+    "leds": [["D9", "green"], ["D8", "red"], ["D7", "orange"]],
+    "serial": 19200,
+    "notes": "The Uno can emit the programmer status signals, but the lesson requires a second AVR as the ISP target and a host programmer client. The programmer uses D10 for target reset and the Uno hardware SPI signals on D11, D12 and D13. SimuLab does not provide an emulated second AVR target with ISP support."
+  }
+}

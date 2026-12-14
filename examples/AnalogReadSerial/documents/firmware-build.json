@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named AnalogReadSerial. Rename its main sketch to AnalogReadSerial.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/AnalogReadSerial.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/AnalogReadSerial"
+  },
+  "sourceSha256": "1dcbd4d7aa46cb5ae7771f0b8af5db5a261746b44024d88aa42eddde9687453a",
+  "sourceFileSha256": {
+    "sketch.ino": "732458331e5e4d4b9eb2620eb1e37734f4af1dace33ba32efde2a86755c713aa"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "732458331e5e4d4b9eb2620eb1e37734f4af1dace33ba32efde2a86755c713aa"
+  },
+  "firmwareSha256": "36df6cf263c17fbf7e79b423b96335b293610f5e96aacecf1dfeb766fdacd019"
+}

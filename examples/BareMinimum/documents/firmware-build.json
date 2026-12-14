@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named BareMinimum. Rename its main sketch to BareMinimum.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/BareMinimum.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/BareMinimum"
+  },
+  "sourceSha256": "a8fdd5a76d384ed43e256d6c78553045e90f92877f8b9050990e46e619736440",
+  "sourceFileSha256": {
+    "sketch.ino": "9f4d87376a5052479f96078f165c70a4a9d54fc817aeec9a023b6d95518acf65"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "9f4d87376a5052479f96078f165c70a4a9d54fc817aeec9a023b6d95518acf65"
+  },
+  "firmwareSha256": "98f207bbf28870f509fa73bd120ee88b72efd06f0bf40aa8b64a176d408f7c3a"
+}

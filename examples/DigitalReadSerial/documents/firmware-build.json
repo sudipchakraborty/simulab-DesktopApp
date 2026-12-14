@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named DigitalReadSerial. Rename its main sketch to DigitalReadSerial.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/DigitalReadSerial.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/DigitalReadSerial"
+  },
+  "sourceSha256": "f6455eb178f73c89a3b2991ec6bc6f9a945e85b3c0d8634cf1ac1daf1c3105ed",
+  "sourceFileSha256": {
+    "sketch.ino": "e3c93547e4ea22773a3f6574fad1098cecceec5b7dc7cee72121885b00887183"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "e3c93547e4ea22773a3f6574fad1098cecceec5b7dc7cee72121885b00887183"
+  },
+  "firmwareSha256": "27465d3754a22a45f6820eca2c1fee049ae8cf2cbe2e530bf682bc201b56723a"
+}

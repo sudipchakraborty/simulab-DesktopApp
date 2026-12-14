@@ -1,0 +1,340 @@
+{
+  "version": 1,
+  "id": "conveyor",
+  "name": "Conveyor belt",
+  "category": "Material handling",
+  "description": "Animated belt surface with visible supporting frame and drive motor. The existing conveyor output maps to belt speed.",
+  "controls": [
+    {
+      "id": "speedMps",
+      "label": "Belt speed (m/s)",
+      "minimum": -20,
+      "maximum": 20,
+      "default": 0
+    }
+  ],
+  "parts": [
+    {
+      "name": "Dark belt deck",
+      "shape": "box",
+      "offset": [0, 0, 0.177],
+      "size": [0.824, 0.28, 0.04],
+      "color": "#1A2530"
+    },
+    {
+      "name": "Left aluminum rail",
+      "shape": "box",
+      "offset": [0, 0.164, 0.18],
+      "size": [0.88, 0.031, 0.049],
+      "color": "#C4D1D6"
+    },
+    {
+      "name": "Right aluminum rail",
+      "shape": "box",
+      "offset": [0, -0.164, 0.18],
+      "size": [0.88, 0.031, 0.049],
+      "color": "#C4D1D6"
+    },
+    {
+      "name": "Motor gearbox",
+      "shape": "box",
+      "offset": [0.403, 0.194, 0.135],
+      "size": [0.102, 0.071, 0.083],
+      "color": "#547C86"
+    },
+    {
+      "name": "Motor body",
+      "shape": "cylinder",
+      "offset": [0.403, 0.243, 0.135],
+      "radius": 0.045,
+      "length": 0.073,
+      "segments": 16,
+      "color": "#344759",
+      "rotation": [90, 0, 0]
+    },
+    {
+      "name": "Drive roller",
+      "shape": "cylinder",
+      "offset": [0.414, 0, 0.17],
+      "radius": 0.026,
+      "length": 0.283,
+      "segments": 16,
+      "color": "#344759",
+      "rotation": [90, 0, 0]
+    },
+    {
+      "name": "Idler roller",
+      "shape": "cylinder",
+      "offset": [-0.414, 0, 0.17],
+      "radius": 0.026,
+      "length": 0.283,
+      "segments": 16,
+      "color": "#344759",
+      "rotation": [90, 0, 0]
+    },
+    {
+      "name": "Corner support",
+      "shape": "box",
+      "offset": [-0.34, -0.14, 0.086],
+      "size": [0.035, 0.038, 0.171],
+      "color": "#344759"
+    },
+    {
+      "name": "Mounting foot",
+      "shape": "box",
+      "offset": [-0.34, -0.14, 0.007],
+      "size": [0.088, 0.071, 0.014],
+      "color": "#C4D1D6"
+    },
+    {
+      "name": "Corner support",
+      "shape": "box",
+      "offset": [-0.34, 0.14, 0.086],
+      "size": [0.035, 0.038, 0.171],
+      "color": "#344759"
+    },
+    {
+      "name": "Mounting foot",
+      "shape": "box",
+      "offset": [-0.34, 0.14, 0.007],
+      "size": [0.088, 0.071, 0.014],
+      "color": "#C4D1D6"
+    },
+    {
+      "name": "Corner support",
+      "shape": "box",
+      "offset": [0.34, -0.14, 0.086],
+      "size": [0.035, 0.038, 0.171],
+      "color": "#344759"
+    },
+    {
+      "name": "Mounting foot",
+      "shape": "box",
+      "offset": [0.34, -0.14, 0.007],
+      "size": [0.088, 0.071, 0.014],
+      "color": "#C4D1D6"
+    },
+    {
+      "name": "Corner support",
+      "shape": "box",
+      "offset": [0.34, 0.14, 0.086],
+      "size": [0.035, 0.038, 0.171],
+      "color": "#344759"
+    },
+    {
+      "name": "Mounting foot",
+      "shape": "box",
+      "offset": [0.34, 0.14, 0.007],
+      "size": [0.088, 0.071, 0.014],
+      "color": "#C4D1D6"
+    },
+    {
+      "name": "Belt tread",
+      "shape": "box",
+      "offset": [-0.386, 0, 0.198],
+      "size": [0.013, 0.276, 0.005],
+      "color": "#667582",
+      "motion": {
+        "control": "speedMps",
+        "axis": [1, 0, 0],
+        "mode": "slide",
+        "length": 0.8
+      }
+    },
+    {
+      "name": "Belt tread",
+      "shape": "box",
+      "offset": [-0.336, 0, 0.198],
+      "size": [0.013, 0.276, 0.005],
+      "color": "#667582",
+      "motion": {
+        "control": "speedMps",
+        "axis": [1, 0, 0],
+        "mode": "slide",
+        "length": 0.8
+      }
+    },
+    {
+      "name": "Belt tread",
+      "shape": "box",
+      "offset": [-0.286, 0, 0.198],
+      "size": [0.013, 0.276, 0.005],
+      "color": "#667582",
+      "motion": {
+        "control": "speedMps",
+        "axis": [1, 0, 0],
+        "mode": "slide",
+        "length": 0.8
+      }
+    },
+    {
+      "name": "Belt tread",
+      "shape": "box",
+      "offset": [-0.236, 0, 0.198],
+      "size": [0.013, 0.276, 0.005],
+      "color": "#667582",
+      "motion": {
+        "control": "speedMps",
+        "axis": [1, 0, 0],
+        "mode": "slide",
+        "length": 0.8
+      }
+    },
+    {
+      "name": "Belt tread",
+      "shape": "box",
+      "offset": [-0.186, 0, 0.198],
+      "size": [0.013, 0.276, 0.005],
+      "color": "#667582",
+      "motion": {
+        "control": "speedMps",
+        "axis": [1, 0, 0],
+        "mode": "slide",
+        "length": 0.8
+      }
+    },
+    {
+      "name": "Belt tread",
+      "shape": "box",
+      "offset": [-0.136, 0, 0.198],
+      "size": [0.013, 0.276, 0.005],
+      "color": "#667582",
+      "motion": {
+        "control": "speedMps",
+        "axis": [1, 0, 0],
+        "mode": "slide",
+        "length": 0.8
+      }
+    },
+    {
+      "name": "Belt tread",
+      "shape": "box",
+      "offset": [-0.086, 0, 0.198],
+      "size": [0.013, 0.276, 0.005],
+      "color": "#667582",
+      "motion": {
+        "control": "speedMps",
+        "axis": [1, 0, 0],
+        "mode": "slide",
+        "length": 0.8
+      }
+    },
+    {
+      "name": "Belt tread",
+      "shape": "box",
+      "offset": [-0.036, 0, 0.198],
+      "size": [0.013, 0.276, 0.005],
+      "color": "#667582",
+      "motion": {
+        "control": "speedMps",
+        "axis": [1, 0, 0],
+        "mode": "slide",
+        "length": 0.8
+      }
+    },
+    {
+      "name": "Belt tread",
+      "shape": "box",
+      "offset": [0.014, 0, 0.198],
+      "size": [0.013, 0.276, 0.005],
+      "color": "#667582",
+      "motion": {
+        "control": "speedMps",
+        "axis": [1, 0, 0],
+        "mode": "slide",
+        "length": 0.8
+      }
+    },
+    {
+      "name": "Belt tread",
+      "shape": "box",
+      "offset": [0.064, 0, 0.198],
+      "size": [0.013, 0.276, 0.005],
+      "color": "#667582",
+      "motion": {
+        "control": "speedMps",
+        "axis": [1, 0, 0],
+        "mode": "slide",
+        "length": 0.8
+      }
+    },
+    {
+      "name": "Belt tread",
+      "shape": "box",
+      "offset": [0.114, 0, 0.198],
+      "size": [0.013, 0.276, 0.005],
+      "color": "#667582",
+      "motion": {
+        "control": "speedMps",
+        "axis": [1, 0, 0],
+        "mode": "slide",
+        "length": 0.8
+      }
+    },
+    {
+      "name": "Belt tread",
+      "shape": "box",
+      "offset": [0.164, 0, 0.198],
+      "size": [0.013, 0.276, 0.005],
+      "color": "#667582",
+      "motion": {
+        "control": "speedMps",
+        "axis": [1, 0, 0],
+        "mode": "slide",
+        "length": 0.8
+      }
+    },
+    {
+      "name": "Belt tread",
+      "shape": "box",
+      "offset": [0.214, 0, 0.198],
+      "size": [0.013, 0.276, 0.005],
+      "color": "#667582",
+      "motion": {
+        "control": "speedMps",
+        "axis": [1, 0, 0],
+        "mode": "slide",
+        "length": 0.8
+      }
+    },
+    {
+      "name": "Belt tread",
+      "shape": "box",
+      "offset": [0.264, 0, 0.198],
+      "size": [0.013, 0.276, 0.005],
+      "color": "#667582",
+      "motion": {
+        "control": "speedMps",
+        "axis": [1, 0, 0],
+        "mode": "slide",
+        "length": 0.8
+      }
+    },
+    {
+      "name": "Belt tread",
+      "shape": "box",
+      "offset": [0.314, 0, 0.198],
+      "size": [0.013, 0.276, 0.005],
+      "color": "#667582",
+      "motion": {
+        "control": "speedMps",
+        "axis": [1, 0, 0],
+        "mode": "slide",
+        "length": 0.8
+      }
+    },
+    {
+      "name": "Belt tread",
+      "shape": "box",
+      "offset": [0.364, 0, 0.198],
+      "size": [0.013, 0.276, 0.005],
+      "color": "#667582",
+      "motion": {
+        "control": "speedMps",
+        "axis": [1, 0, 0],
+        "mode": "slide",
+        "length": 0.8
+      }
+    }
+  ]
+}

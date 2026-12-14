@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-virtualcolormixer",
+  "title": "VirtualColorMixer",
+  "category": "04.Communication",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/VirtualColorMixer.ino"
+  },
+  "availability": "simulation",
+  "notes": "The potentiometers on A0, A1, and A2 control the red, green, and blue values printed as a comma-separated line. The Processing or Max/MSP companion in the source displays the changing color.",
+  "pcb": "schematics/VirtualColorMixer.simulab-pcb.json",
+  "firmware": {
+    "path": "code/VirtualColorMixer.hex",
+    "board": "uno",
+    "sourceSha256": "39edff6801fb5e4075072be013a4ec880033d2ea4e01098a0cf0b83ebf12682d"
+  }
+}

@@ -2,10 +2,11 @@
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QKeyEvent
+from PySide6.QtGui import QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import QApplication
 
 from simulab_desktop.pcb.kicad import BoardAirwires
+from simulab_desktop.ui.editor_preferences import editor_preferences
 from simulab_desktop.ui.pcb_drawing_tools import PcbDrawingTools
 from simulab_desktop.ui.pcb_widgets import BoardPreview
 
@@ -159,6 +160,51 @@ def test_route_sketch_gates_other_nets_and_emits_one_saved_route_request(board, 
     assert (first, last) == ("first", "last")
     assert len(waypoints) == 1
     assert waypoints[0] == pytest.approx((55, 96), abs=0.15)
+
+
+def test_global_grid_resolution_updates_an_active_board_route_and_keeps_exact_pad_anchors(board, qtbot):
+    preferences = editor_preferences()
+    previous_resolution = preferences.grid_resolution
+    try:
+        preferences.set_grid_resolution(1)
+        board.set_plot(SVG, plot_origin=(40, 80), mirror=True)
+        board.zoom_by(1.013)
+        first, last = (50.0003, 90.0003), (70.0003, 94.0003)
+        board.set_route_pads([
+            {"uuid": "first", "net": "sense", "x": first[0], "y": first[1]},
+            {"uuid": "last", "net": "sense", "x": last[0], "y": last[1]},
+        ])
+        board.set_route_mode(True)
+        viewport = board.viewport()
+        qtbot.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=board._viewport_point(*first))
+        assert board.route_in_progress()
+
+        near_corner = board._viewport_point(55, 96)
+        for offset in range(1, 8):
+            corner = near_corner + QPoint(offset, 0)
+            unsnapped = board.board_coordinates(corner).toTuple()
+            base = tuple(round(value, 3) for value in unsnapped)
+            fine = tuple(round(value * 4000) / 4000 for value in unsnapped)
+            if fine != base:
+                break
+        assert fine != base
+        pointer_move = QMouseEvent(QEvent.Type.MouseMove, QPointF(corner), QPointF(viewport.mapToGlobal(corner)),
+                                   Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(viewport, pointer_move)
+        route = board._route_ghosts["F.Cu"]
+        expected_start = board._board_to_scene.map(QPointF(*first))
+        assert route.path().elementAt(0).x == pytest.approx(expected_start.x())
+        assert route.path().elementAt(0).y == pytest.approx(expected_start.y())
+        assert route.path().currentPosition() == board._board_to_scene.map(QPointF(*base))
+
+        preferences.set_grid_resolution(4)
+        assert route.path().currentPosition() == board._board_to_scene.map(QPointF(*fine))
+        with qtbot.waitSignal(board.route_requested) as request:
+            qtbot.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=corner)
+            qtbot.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=board._viewport_point(*last))
+        assert request.args == ["first", "last", (fine,)]
+    finally:
+        preferences.set_grid_resolution(previous_resolution)
 
 
 def test_footprint_context_selects_the_part_and_disabled_editing_blocks_requests(board, qtbot):

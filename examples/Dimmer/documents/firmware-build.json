@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named Dimmer. Rename its main sketch to Dimmer.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/Dimmer.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/Dimmer"
+  },
+  "sourceSha256": "ada9c93db0c541e8268b6b81c34108bb80c0a08a06d82ec1930103d15a9233b2",
+  "sourceFileSha256": {
+    "sketch.ino": "92301f79352c00b8f2109fc5074f6e83d8d619b5dba23e02991c1270b2eac5fc"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "92301f79352c00b8f2109fc5074f6e83d8d619b5dba23e02991c1270b2eac5fc"
+  },
+  "firmwareSha256": "dcb640930566051b22e5fc88cc6dc5d94eee68bb7eff800c75889ea74c145fbf"
+}

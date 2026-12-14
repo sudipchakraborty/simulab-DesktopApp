@@ -1,0 +1,23 @@
+{
+  "AnalogReadSerial": {"analog": [["A0", "pot"]], "serial": 9600, "notes": "Change the A0 potentiometer wiper in Properties and read the ADC counts in Serial Monitor at 9600 baud."},
+  "BareMinimum": {"notes": "This empty starter intentionally produces no serial output or visible change."},
+  "Blink": {"notes": "The external LED is in series with 220 Ω on D13. The bundled carrier also has an unused auxiliary switch on D2. The original sketch alternates D13 every second."},
+  "DigitalReadSerial": {"buttons": [["D2", "down"]], "serial": 9600, "notes": "Press the D2 button to change the serial reading from 0 to 1. A 10 kΩ pulldown holds the pin low on release."},
+  "Fade": {"leds": [["D9", "red"]], "notes": "D9 PWM sweeps the current-limited LED brightness."},
+  "ReadAnalogVoltage": {"analog": [["A0", "pot"]], "serial": 9600, "notes": "Change the A0 wiper to vary the input between 0 and 5 V. Read the converted voltage in Serial Monitor."},
+  "BlinkWithoutDelay": {"leds": [["D13", "red"]], "notes": "Watch the D13 LED alternate as the sketch compares millis() timestamps."},
+  "Button": {"buttons": [["D2", "down"]], "leds": [["D13", "red"]], "notes": "Press the D2 button to light the D13 LED. A 10 kΩ pulldown sets the released state."},
+  "Debounce": {"buttons": [["D2", "down"]], "leds": [["D13", "red"]], "notes": "Press and hold D2 briefly, then release. The code toggles the LED after a stable rising edge. The simulated contact is ideal."},
+  "DigitalInputPullup": {"buttons": [["D2", "internal"]], "leds": [["D13", "red"]], "serial": 9600, "notes": "The button connects D2 to ground and the sketch enables its internal pullup. Press to read 0 and light D13."},
+  "StateChangeDetection": {"buttons": [["D2", "down"]], "leds": [["D13", "red"]], "serial": 9600, "notes": "Press and release D2 repeatedly. Read the rising-edge count in Serial Monitor and watch D13 change state."},
+  "toneKeyboard": {"analog": [["A0", "light"], ["A1", "light"], ["A2", "light"]], "tone": ["D8"], "notes": "The three light-dependent dividers drive A0–A2. Adjust their illuminance in Properties. The included pitches.h defines the note names."},
+  "toneMelody": {"tone": ["D8"], "notes": "The original startup melody plays only once per reset. A 220 Ω resistor limits current into the passive speaker on D8."},
+  "toneMultiple": {"tone": ["D6", "D7", "D8"], "notes": "Three individually current-limited speakers reproduce the sketch's sequential D6, D7, and D8 tones."},
+  "tonePitchFollower": {"analog": [["A0", "light"]], "tone": ["D9"], "notes": "Change the A0 photoresistor's illuminance to vary the D9 tone. The 10 kΩ divider returns to ground."},
+  "AnalogInOutSerial": {"analog": [["A0", "pot"]], "leds": [["D9", "red"]], "serial": 9600, "notes": "The A0 wiper controls D9 PWM. Serial Monitor shows the original ADC count and mapped duty value."},
+  "AnalogInput": {"analog": [["A0", "pot"]], "leds": [["D13", "red"]], "notes": "The A0 wiper controls the time between changes of the D13 LED."},
+  "AnalogWriteMega": {"board": "mega2560", "leds": [["D2", "red"], ["D3", "green"], ["D4", "red"], ["D5", "green"], ["D6", "red"], ["D7", "green"], ["D8", "red"], ["D9", "green"], ["D10", "red"], ["D11", "green"], ["D12", "red"], ["D13", "green"]], "notes": "This is the original Mega PWM sweep. Twelve LEDs, each with an individual 220 Ω resistor, follow D2 through D13."},
+  "Calibration": {"analog": [["A0", "light"]], "leds": [["D9", "red"], ["D13", "green"]], "notes": "Change the A0 light level during the first five seconds while D13 is on. Then compare the calibrated reading against D9 LED brightness."},
+  "Fading": {"leds": [["D9", "red"]], "notes": "D9 fades a current-limited LED using the two original PWM sweep loops."},
+  "Smoothing": {"analog": [["A0", "pot"]], "serial": 9600, "notes": "Change the potentiometer setting and watch the ten-sample running average in Serial Monitor."}
+}

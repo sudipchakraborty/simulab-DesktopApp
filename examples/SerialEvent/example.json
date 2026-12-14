@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-serialevent",
+  "title": "SerialEvent",
+  "category": "04.Communication",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/SerialEvent.ino"
+  },
+  "availability": "simulation",
+  "notes": "Send text ending in a newline. The Uno accumulates bytes and prints the completed line. No external circuit is needed.",
+  "firmware": {
+    "path": "code/SerialEvent.hex",
+    "board": "uno",
+    "sourceSha256": "8a82833858d0af85fbd17d6e6990ff163ce491c61b33f911cbebccce3026409c"
+  }
+}

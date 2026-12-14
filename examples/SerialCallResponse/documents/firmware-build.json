@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named SerialCallResponse. Rename its main sketch to SerialCallResponse.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/SerialCallResponse.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/SerialCallResponse"
+  },
+  "sourceSha256": "7f55bd875039900c5ca32c5658318d155414a87d2d0a5534bfc02586c5ef95d0",
+  "sourceFileSha256": {
+    "sketch.ino": "8e6f08253964093ffee4fd5a32adcf30aac75f92b160c3603ed8c56b29f1d5e6"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "8e6f08253964093ffee4fd5a32adcf30aac75f92b160c3603ed8c56b29f1d5e6"
+  },
+  "firmwareSha256": "54b11b264af9a5d82929805661772ebd0720faf2a4ee1f3d96a1842d65268ddb"
+}

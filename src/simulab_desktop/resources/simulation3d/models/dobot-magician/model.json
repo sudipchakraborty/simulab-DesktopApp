@@ -1,0 +1,236 @@
+{
+  "version": 1,
+  "id": "dobot-magician",
+  "name": "Dobot Magician",
+  "category": "Robot arms",
+  "description": "Educational articulated model using the simulation profile's joint limits and default link lengths. Mechanical shapes are approximate.",
+  "controls": [
+    {
+      "id": "joint1Deg",
+      "label": "J1 Base yaw (deg)",
+      "minimum": -135,
+      "maximum": 135,
+      "default": 0
+    },
+    {
+      "id": "joint2Deg",
+      "label": "J2 Shoulder (deg)",
+      "minimum": -5,
+      "maximum": 85,
+      "default": 26
+    },
+    {
+      "id": "joint3Deg",
+      "label": "J3 Elbow (deg)",
+      "minimum": -10,
+      "maximum": 95,
+      "default": 12
+    },
+    {
+      "id": "joint4Deg",
+      "label": "J4 Wrist roll (deg)",
+      "minimum": -90,
+      "maximum": 90,
+      "default": 0
+    }
+  ],
+  "parts": [
+    {
+      "name": "Rubber base",
+      "shape": "box",
+      "offset": [0, 0, 0.012],
+      "size": [0.188, 0.172, 0.024],
+      "color": "#1A2530"
+    },
+    {
+      "name": "Control deck",
+      "shape": "box",
+      "offset": [0, 0, 0.033],
+      "size": [0.178, 0.16, 0.026],
+      "color": "#E9E7DB"
+    },
+    {
+      "name": "Front indicator",
+      "shape": "box",
+      "offset": [0.091, 0.024, 0.031],
+      "size": [0.008, 0.027, 0.008],
+      "color": "#2998DE"
+    },
+    {
+      "name": "Base yaw",
+      "shape": "group",
+      "offset": [0, 0, 0.08],
+      "motion": {
+        "control": "joint1Deg",
+        "axis": [0, 0, 1],
+        "mode": "angle"
+      },
+      "children": [
+        {
+          "name": "Rotating pedestal",
+          "shape": "cylinder",
+          "offset": [0, 0, -0.028],
+          "radius": 0.05,
+          "length": 0.046,
+          "segments": 16,
+          "color": "#E9E7DB"
+        },
+        {
+          "name": "Shoulder",
+          "shape": "group",
+          "offset": [0, 0, 0],
+          "motion": {
+            "control": "joint2Deg",
+            "axis": [0, -1, 0],
+            "mode": "angle"
+          },
+          "children": [
+            {
+              "name": "Shoulder housing",
+              "shape": "cylinder",
+              "offset": [0, 0, 0],
+              "radius": 0.048,
+              "length": 0.0615,
+              "segments": 12,
+              "color": "#E9E7DB",
+              "rotation": [90, 0, 0]
+            },
+            {
+              "name": "Left shoulder plate",
+              "shape": "cylinder",
+              "offset": [0, 0.03157, 0],
+              "radius": 0.03552,
+              "length": 0.009,
+              "segments": 12,
+              "color": "#2998DE",
+              "rotation": [90, 0, 0]
+            },
+            {
+              "name": "Right shoulder plate",
+              "shape": "cylinder",
+              "offset": [0, -0.03157, 0],
+              "radius": 0.03552,
+              "length": 0.009,
+              "segments": 12,
+              "color": "#2998DE",
+              "rotation": [90, 0, 0]
+            },
+            {
+              "name": "Elbow",
+              "shape": "group",
+              "offset": [0.135, 0, 0],
+              "motion": {
+                "control": "joint3Deg",
+                "axis": [0, -1, 0],
+                "mode": "angle"
+              },
+              "children": [
+                {
+                  "name": "Elbow frame",
+                  "shape": "cylinder",
+                  "offset": [0, 0, 0],
+                  "radius": 0.037,
+                  "length": 0.05412,
+                  "segments": 12,
+                  "color": "#B9C8D1",
+                  "rotation": [90, 0, 0]
+                },
+                {
+                  "name": "Left elbow cap",
+                  "shape": "cylinder",
+                  "offset": [0, 0.0287, 0],
+                  "radius": 0.02442,
+                  "length": 0.009,
+                  "segments": 12,
+                  "color": "#2998DE",
+                  "rotation": [90, 0, 0]
+                },
+                {
+                  "name": "Right elbow cap",
+                  "shape": "cylinder",
+                  "offset": [0, -0.0287, 0],
+                  "radius": 0.02442,
+                  "length": 0.009,
+                  "segments": 12,
+                  "color": "#2998DE",
+                  "rotation": [90, 0, 0]
+                },
+                {
+                  "name": "Forearm beam",
+                  "shape": "box",
+                  "offset": [0.0735, 0, 0],
+                  "size": [0.147, 0.02911, 0.030340000000000002],
+                  "color": "#E9E7DB"
+                },
+                {
+                  "name": "Forearm inlay",
+                  "shape": "box",
+                  "offset": [0.07938, 0, 0.01599],
+                  "size": [0.09114, 0.01845, 0.007],
+                  "color": "#B9C8D1"
+                },
+                {
+                  "name": "Wrist roll",
+                  "shape": "group",
+                  "offset": [0.147, 0, 0],
+                  "motion": {
+                    "control": "joint4Deg",
+                    "axis": [1, 0, 0],
+                    "mode": "angle"
+                  },
+                  "children": [
+                    {
+                      "name": "Wrist roll barrel",
+                      "shape": "cylinder",
+                      "offset": [0.027, 0, 0],
+                      "radius": 0.033,
+                      "length": 0.058,
+                      "segments": 12,
+                      "color": "#E9E7DB",
+                      "rotation": [0, 90, 0]
+                    },
+                    {
+                      "name": "Tool flange",
+                      "shape": "box",
+                      "offset": [0.014, 0, 0],
+                      "size": [0.028, 0.05, 0.033],
+                      "color": "#2998DE"
+                    },
+                    {
+                      "name": "Left jaw",
+                      "shape": "box",
+                      "offset": [0.022, 0.022, 0],
+                      "size": [0.044, 0.01, 0.022],
+                      "color": "#C4D1D6"
+                    },
+                    {
+                      "name": "Right jaw",
+                      "shape": "box",
+                      "offset": [0.022, -0.022, 0],
+                      "size": [0.044, 0.01, 0.022],
+                      "color": "#C4D1D6"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "Parallel metal link",
+              "shape": "box",
+              "offset": [0.0675, -0.01271, 0],
+              "size": [0.135, 0.0123, 0.02706],
+              "color": "#E9E7DB"
+            },
+            {
+              "name": "Parallel metal link",
+              "shape": "box",
+              "offset": [0.0675, 0.01271, 0],
+              "size": [0.135, 0.0123, 0.02706],
+              "color": "#E9E7DB"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

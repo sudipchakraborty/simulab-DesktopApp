@@ -247,13 +247,14 @@ def test_rail_value_tracks_its_bar_without_a_duplicate_caption(qtbot, rotation, 
     value = part.captions["valueOffset"]
     assert value.isVisible() and value.text() == "3.3V"
     assert not part.captions["legendOffset"].isVisible()
-    bar = supply_bar(component["kind"])
+    bar = supply_bar(component["kind"], scale=1.9)
     first, last = part.mapToScene(bar.p1()), part.mapToScene(bar.p2())
     assert value.sceneBoundingRect().center().x() == pytest.approx((first.x() + last.x()) / 2)
     if above:
-        assert value.sceneBoundingRect().bottom() == pytest.approx(min(first.y(), last.y()) - 2)
+        clearance = min(first.y(), last.y()) - value.sceneBoundingRect().bottom()
     else:
-        assert value.sceneBoundingRect().top() == pytest.approx(max(first.y(), last.y()) + 2)
+        clearance = value.sceneBoundingRect().top() - max(first.y(), last.y())
+    assert clearance > 8.2 / 2
     component["properties"].update(netName="VDD_A", showReference=False)
     scene.set_project(project)
     assert value.isVisible() and value.text() == "VDD_A"

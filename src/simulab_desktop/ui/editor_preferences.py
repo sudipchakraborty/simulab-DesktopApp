@@ -14,6 +14,9 @@ AUTOSAVE_MINUTES_SETTING = "autosaveMinutes"
 DEFAULT_AUTOSAVE_MINUTES = 5
 MIN_AUTOSAVE_MINUTES = 1
 MAX_AUTOSAVE_MINUTES = 60
+GRID_RESOLUTION_SETTING = "gridResolution"
+GRID_RESOLUTIONS = (1, 2, 4, 5, 10, 20, 40)
+DEFAULT_GRID_RESOLUTION = 1
 
 
 class EditorPreferences(QObject):
@@ -23,6 +26,7 @@ class EditorPreferences(QObject):
     measurement_unit_changed = Signal(str)
     cursor_mode_changed = Signal(str)
     schematic_grid_changed = Signal(SchematicGridSettings)
+    grid_resolution_changed = Signal(int)
     center_guides_changed = Signal(CenterGuideSettings)
     autosave_minutes_changed = Signal(int)
 
@@ -34,6 +38,7 @@ class EditorPreferences(QObject):
         self._rotation_step = DEFAULT_SCHEMATIC_ROTATION_STEP
         self._schematic_colors = SchematicColorProfile()
         self._schematic_grid = SchematicGridSettings()
+        self._grid_resolution = DEFAULT_GRID_RESOLUTION
         self._center_guides = CenterGuideSettings()
         self._autosave_minutes = DEFAULT_AUTOSAVE_MINUTES
 
@@ -49,8 +54,13 @@ class EditorPreferences(QObject):
 
     @property
     def schematic_grid(self) -> SchematicGridSettings:
-        """@brief Return the shared appearance and spacing for schematic authoring grids."""
+        """@brief Return the shared appearance and base spacing for schematic authoring grids."""
         return self._schematic_grid
+
+    @property
+    def grid_resolution(self) -> int:
+        """@return Number of snap intervals in one base grid interval across the editors."""
+        return self._grid_resolution
 
     @property
     def center_guides(self) -> CenterGuideSettings:
@@ -123,6 +133,16 @@ class EditorPreferences(QObject):
         if settings != self._schematic_grid:
             self._schematic_grid = settings
             self.schematic_grid_changed.emit(settings)
+
+    def set_grid_resolution(self, resolution: int) -> None:
+        """@brief Subdivide each canvas's base grid without altering saved geometry.
+        @param resolution Supported number of intervals per base grid step.
+        """
+        if type(resolution) is not int or resolution not in GRID_RESOLUTIONS:
+            resolution = DEFAULT_GRID_RESOLUTION
+        if resolution != self._grid_resolution:
+            self._grid_resolution = resolution
+            self.grid_resolution_changed.emit(resolution)
 
     def set_center_guides(self, settings: CenterGuideSettings) -> None:
         """@brief Apply shared center guide preferences to the drawing editors.

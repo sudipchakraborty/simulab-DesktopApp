@@ -1,6 +1,6 @@
 """@brief Follow a model selection, show its physical footprint, and save PCB defaults."""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from hashlib import file_digest, sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QLabel, QMessa
 from ..footprints import Footprint, save_footprint
 from ..footprints.catalog import catalog_footprint_for
 from ..footprints.files import FOOTPRINT_DRAFT_SUFFIX, load_footprint_draft, load_footprint_snapshot
-from ..footprints.geometry import installed_kicad_toolchain, load_footprint_source, save_edited_footprint
+from ..footprints.geometry import FootprintSource, installed_kicad_toolchain, load_footprint_source, save_edited_footprint
 from ..footprints.kicad_library import KiCadFootprintLibrary
 from ..footprints.preview_style import FootprintPreviewColors, FootprintPreviewPreferences, colorize_kicad_preview
 from ..pcb.project import FootprintBinding
@@ -32,6 +32,29 @@ def _native_mapping(document):
         if pad.pin_id and pad.number and pad.kind != "mounting_hole":
             mapping.setdefault(pad.pin_id, []).append(pad.number)
     return {pin: tuple(numbers) for pin, numbers in mapping.items()}
+
+
+@dataclass(frozen=True)
+class _MappingPackage:
+    """@brief A candidate package kept separate from the active footprint editor draft."""
+
+    source: str
+    mapping: dict[str, tuple[str, ...]]
+    document: Footprint | None = None
+    descriptor: FootprintSource | None = None
+
+    @property
+    def pads(self) -> tuple[str, ...]:
+        if self.document is not None:
+            return tuple(dict.fromkeys(pad.number for pad in self.document.pads
+                                       if pad.number and pad.kind != "mounting_hole"))
+        return self.descriptor.pad_numbers
+
+
+def _available_mapping(mapping, pad_numbers):
+    available = set(pad_numbers)
+    return {pin: numbers for pin, numbers in (mapping or {}).items()
+            if numbers and available.issuperset(numbers)}
 
 
 def _footprint_digest(path):
@@ -77,6 +100,8 @@ class ModelFootprintEditor(QWidget):
 
     follow_requested = Signal()
     saving_changed = Signal(bool)
+    drawing_close_requested = Signal()
+    drawing_close_ready = Signal()
 
     def __init__(self, components, *, directory, assignments, recovery_directory=None, source_loader=load_footprint_source,
                  toolchain_loader=installed_kicad_toolchain, request_selection=None, parent=None):
@@ -97,9 +122,15 @@ class ModelFootprintEditor(QWidget):
         self._busy = False
         self._saving = False
         self._tasks = set()
+        self._mapping_dialog = None
+        self._mapping_candidate = None
+        self._mapping_load = None
         self._pad_draft = None
         self._pad_recovery_task = None
         self._pad_checkpoint = None
+        self._drawing_mode = False
+        self._embedded_pad_editor = None
+        self._close_after_pad_save = False
         self.preview_preferences = FootprintPreviewPreferences(self.directory / "preview-colors")
         self._colors = FootprintPreviewColors()
 
@@ -205,6 +236,57 @@ class ModelFootprintEditor(QWidget):
         """@brief Return the component targeted by the current footprint."""
         return self._kind
 
+    def set_drawing_mode(self, enabled: bool) -> None:
+        """@brief Present the live editor in its expanded standalone drawing layout.
+        @param enabled Use the large native canvas and display editable KiCad pads directly.
+        """
+        if enabled == self._drawing_mode:
+            return
+        self._drawing_mode = enabled
+        self.native.set_canvas_expanded(enabled, save=self._save_native_drawing if enabled else None)
+        if enabled:
+            self._open_embedded_pads()
+        else:
+            self._remove_embedded_pads()
+        self._controls()
+
+    def focus_drawing(self) -> None:
+        """@brief Give keyboard focus to the editable footprint canvas when it is available."""
+        if self._embedded_pad_editor is not None:
+            self._embedded_pad_editor.canvas.setFocus()
+        elif self.pages.currentWidget() is self.native:
+            self.native.preview.setFocus()
+
+    def save_drawing(self) -> None:
+        """@brief Save the active dedicated drawing with the same validation as its Save button."""
+        if self._embedded_pad_editor is not None:
+            self._embedded_pad_editor.request_save()
+        elif self.pages.currentWidget() is self.native:
+            self._save_native_drawing()
+
+    def _save_native_drawing(self) -> bool:
+        document = self.native.footprint()
+        if self._busy or not self.native.is_footprint_eligible(self._kind):
+            return False
+        package = _MappingPackage(self._source, _native_mapping(document), document=document)
+        if self._native_assignment_is_current(package):
+            self.native.mark_assignment_saved()
+            return True
+        return self._commit_mapping(self._pins(), package.mapping, package=package, keep_history=True)
+
+    def _native_assignment_is_current(self, package: _MappingPackage) -> bool:
+        source = Path(package.source)
+        if self.native.has_unsaved_changes() or not source.is_absolute():
+            return False
+        try:
+            binding = self.assignments.get(self._kind)
+            if binding is None or binding.pins != package.mapping or Path(binding.source).resolve() != source.resolve():
+                return False
+            stored, _revision = load_footprint_snapshot(source)
+            return stored == package.document
+        except (OSError, ValueError):
+            return False
+
     def _pins(self) -> dict[str, str]:
         return {pin["id"]: pin.get("displayLabel") or pin.get("label") or pin["id"]
                 for pin in self.native.physical_pins(self._kind)}
@@ -218,14 +300,16 @@ class ModelFootprintEditor(QWidget):
         return mapping
 
     def has_unsaved_changes(self) -> bool:
-        """@brief Check for edits to the native footprint currently displayed."""
+        """@brief Check the native or embedded KiCad footprint currently displayed."""
+        if self._embedded_pad_editor is not None:
+            return self._embedded_pad_editor.has_unsaved_changes()
         return self.pages.currentWidget() is self.native and self.native.has_unsaved_changes()
 
     def autosave(self) -> str | None:
         """@brief Checkpoint the visible editor without changing the component's PCB assignment.
         @return An error from a synchronous save, or None. KiCad copy errors appear in the status line.
         """
-        if self._pad_draft is not None:
+        if self._pad_draft is not None and not self._saving:
             self._autosave_kicad_pads()
         elif not self._saving and not self._busy and self.pages.currentWidget() is self.native:
             return self.native.autosave()
@@ -271,9 +355,33 @@ class ModelFootprintEditor(QWidget):
     def _pad_recovery_finished(self):
         self._pad_recovery_task = None
 
-    def confirm_leave(self) -> bool:
-        """@brief Confirm replacement or closing of the visible footprint draft."""
-        return not self._saving and (not self.has_unsaved_changes() or self.native.confirm_leave())
+    def confirm_leave(self, *, closing: bool = False) -> bool:
+        """@brief Confirm replacement or closing of the visible footprint draft.
+        @param closing Return the pane to its owner after an asynchronous KiCad save succeeds.
+        @return Whether to close the editor or replace its current draft now.
+        """
+        if self._saving:
+            return False
+        if not self.has_unsaved_changes():
+            return True
+        editor = self._embedded_pad_editor
+        if editor is None:
+            return self.native.confirm_leave(discard=closing)
+        choice = QMessageBox.question(
+            self, "Unsaved footprint", "Save changes to the current footprint?",
+            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if choice == QMessageBox.StandardButton.Discard:
+            self._remove_embedded_pads()
+            if not closing:
+                self._open_embedded_pads()
+            return True
+        if choice == QMessageBox.StandardButton.Save:
+            self._close_after_pad_save = closing
+            if not editor.request_save():
+                self._close_after_pad_save = False
+        return False
 
     def select_kind(self, kind: str) -> None:
         """@brief Show a saved assignment or the matching catalog footprint for the selected model.
@@ -281,6 +389,7 @@ class ModelFootprintEditor(QWidget):
         """
         if self._saving:
             return
+        self._remove_embedded_pads()
         self._kind = kind
         self._request += 1
         self._busy = False
@@ -347,6 +456,7 @@ class ModelFootprintEditor(QWidget):
         self.svg.hide()
         self.pages.setCurrentWidget(self.kicad_page)
         self._controls()
+        self._sync_mapping_dialog(status=message)
 
     def _controls(self):
         physical = self.native.is_footprint_eligible(self._kind)
@@ -356,15 +466,18 @@ class ModelFootprintEditor(QWidget):
         self.library_button.setEnabled(physical and not self._busy)
         self.colors_button.setEnabled(physical)
         self.assigned_button.setEnabled(physical and not self._busy)
-        raw = self.pages.currentWidget() is self.kicad_page
+        embedded = self._embedded_pad_editor
+        if embedded is not None:
+            embedded.setEnabled(not self._busy)
+        raw = self.pages.currentWidget() is not self.native
         map_ready = self._descriptor is not None if raw else bool(self.native.footprint().pads)
-        self.edit_button.setVisible(raw and bool(self._descriptor and
-                                                 (self._descriptor.editable_pads or not self._descriptor.note)))
+        self.edit_button.setVisible(raw and embedded is None and self._supports_pad_editing())
         self.edit_button.setEnabled(not self._busy)
         self.external_edit_button.setVisible(raw and self._descriptor is not None)
         self.external_edit_button.setEnabled(not self._busy)
         self.native.kicad_edit_button.setEnabled(physical and not self._busy and not raw and map_ready)
-        self.map_button.setEnabled(physical and not self._busy and map_ready)
+        self.map_button.setEnabled(physical and not self._busy and map_ready
+                                   and (embedded is None or not embedded.has_unsaved_changes()))
 
     def _queue(self, source, mapping, *, manual=False, operation=None, resolve_reference=False,
                validate_suggestion=False, activity="Saving edited pads…"):
@@ -373,6 +486,8 @@ class ModelFootprintEditor(QWidget):
         loader = self.source_loader
         imported_library, toolchain_loader = self.imported_library, self.toolchain_loader
         self._busy = True
+        if self._mapping_dialog is not None:
+            self._mapping_dialog.set_loading(True, "Loading footprint…")
         if operation is not None:
             self._saving = True
             self.status.setText(activity)
@@ -384,9 +499,7 @@ class ModelFootprintEditor(QWidget):
                 resolved = _resolve_kicad_reference(source, imported_library, toolchain_loader) if resolve_reference else source
                 descriptor, current_mapping = operation() if operation else (loader(resolved, kind, mapping), mapping)
                 if validate_suggestion:
-                    available = set(descriptor.pad_numbers)
-                    current_mapping = {pin: numbers for pin, numbers in (current_mapping or {}).items()
-                                       if numbers and available.issuperset(numbers)}
+                    current_mapping = _available_mapping(current_mapping, descriptor.pad_numbers)
                 return request, resolved, current_mapping, manual, descriptor, ""
             except Exception as error:
                 detail = str(error) or type(error).__name__
@@ -406,6 +519,8 @@ class ModelFootprintEditor(QWidget):
         if request != self._request:
             return
         self._busy = False
+        close_after_save = self._close_after_pad_save
+        self._close_after_pad_save = False
         if self._saving:
             self._saving = False
             self.saving_changed.emit(False)
@@ -419,8 +534,11 @@ class ModelFootprintEditor(QWidget):
                 self._show_message(source, error)
             return
         self._show_descriptor(source, mapping, descriptor)
+        if close_after_save:
+            self.drawing_close_ready.emit()
 
     def _show_descriptor(self, source, mapping, descriptor):
+        self._remove_embedded_pads()
         self._source, self._descriptor = source, descriptor
         if descriptor.footprint is not None:
             self._mapping = _native_mapping(descriptor.footprint)
@@ -437,7 +555,9 @@ class ModelFootprintEditor(QWidget):
             self._render_kicad_preview()
             self.pages.setCurrentWidget(self.kicad_page)
             self._show_mapping_status()
+            self._open_embedded_pads()
         self._controls()
+        self._sync_mapping_dialog()
 
     def _render_kicad_preview(self):
         self.svg.load(QByteArray(colorize_kicad_preview(self._descriptor.svg, self._colors)))
@@ -482,19 +602,26 @@ class ModelFootprintEditor(QWidget):
         """@brief Start an editable footprint for the current component."""
         if not self.native.is_footprint_eligible(self._kind) or not self.confirm_leave():
             return
+        self._remove_embedded_pads()
         self._source, self._descriptor, self._mapping = "", None, {}
         self.native.show_document(Footprint("", self._kind))
         self.pages.setCurrentWidget(self.native)
         self._controls()
 
+    def _selected_library_footprint(self, current_source, owner):
+        dialog = KiCadFootprintBrowser(self.imported_library, self.toolchain_loader,
+                                       current_source=current_source, parent=owner)
+        try:
+            return dialog.selected_path if dialog.exec() == QDialog.DialogCode.Accepted else None
+        finally:
+            dialog.deleteLater()
+
     def _choose_library(self):
         if not self.native.is_footprint_eligible(self._kind):
             return
-        dialog = KiCadFootprintBrowser(self.imported_library, self.toolchain_loader,
-                                       current_source=self._source, parent=self)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.open_kicad_source(dialog.selected_path)
-        dialog.deleteLater()
+        source = self._selected_library_footprint(self._source, self)
+        if source:
+            self.open_kicad_source(source)
 
     def _choose_file(self, *, recovery=False):
         if not self.native.is_footprint_eligible(self._kind):
@@ -526,6 +653,7 @@ class ModelFootprintEditor(QWidget):
                 source = ""
             if recovered:
                 source = ""
+            self._remove_embedded_pads()
             self._source, self._descriptor, self._mapping = source, None, _native_mapping(document)
             self.native.show_document(document, Path(source) if source else None, revision=revision if source else None,
                                       recovered=recovered, notice="Recovered footprint draft." if recovered else "")
@@ -537,71 +665,235 @@ class ModelFootprintEditor(QWidget):
     def _copy_destination(self, filename):
         return self.directory / "model-footprints" / self._kind / uuid4().hex / filename
 
+    def _mapping_package(self):
+        if self.pages.currentWidget() is self.native:
+            document = self.native.footprint()
+            if document.pads:
+                return _MappingPackage(self._source, _native_mapping(document), document=document)
+        elif self._descriptor is not None:
+            return _MappingPackage(self._source, self._mapping, descriptor=self._descriptor)
+        return None
+
+    def _sync_mapping_dialog(self, *, status=""):
+        dialog = self._mapping_dialog
+        if dialog is None:
+            return
+        package = self._mapping_candidate or self._mapping_package()
+        if package is None:
+            dialog.set_mapping((), {}, ready=False, status=status)
+        else:
+            document, descriptor = package.document, package.descriptor
+            name = document.name if document is not None else descriptor.path.stem
+            svg = colorize_kicad_preview(descriptor.svg, self._colors) if descriptor is not None else b""
+            dialog.set_mapping(package.pads, package.mapping, unique_pads=document is not None, name=name,
+                               footprint=document, svg=svg, colors=self._colors, status=status)
+        if self._busy or self._mapping_load is not None:
+            dialog.set_loading(True, "Loading footprint…")
+
+    def _browse_mapping_file(self):
+        dialog = self._mapping_dialog
+        path, _ = QFileDialog.getOpenFileName(dialog, "Open Footprint", str(self.directory),
+                                            "PCB footprints (*.simulab-footprint.json *.kicad_mod)")
+        if not path:
+            return
+        source = str(Path(path).resolve())
+        if not source.casefold().endswith(".simulab-footprint.json"):
+            self._load_mapping_kicad_source(source)
+            return
+        try:
+            document, _ = load_footprint_snapshot(source)
+        except (OSError, ValueError) as error:
+            dialog.set_loading(False, str(error))
+            return
+        if document.component_kind != self._kind:
+            document = replace(document, component_kind=self._kind,
+                               pads=tuple(replace(pad, pin_id="") for pad in document.pads))
+        self._mapping_candidate = _MappingPackage(source, _native_mapping(document), document=document)
+        self._sync_mapping_dialog()
+
+    def _browse_mapping_library(self):
+        package = self._mapping_candidate or self._mapping_package()
+        source = self._selected_library_footprint(package.source if package else "", self._mapping_dialog)
+        if source:
+            self._load_mapping_kicad_source(str(source))
+
+    def _load_mapping_kicad_source(self, source):
+        token, kind = object(), self._kind
+        mapping, loader = self._suggested_mapping(), self.source_loader
+        imported_library, toolchain_loader = self.imported_library, self.toolchain_loader
+        self._mapping_load = token
+        self._mapping_dialog.set_loading(True, "Loading footprint…")
+
+        def read(_progress):
+            try:
+                resolved = _resolve_kicad_reference(source, imported_library, toolchain_loader)
+                descriptor = loader(resolved, kind, mapping)
+                verified = _available_mapping(mapping, descriptor.pad_numbers)
+                return token, _MappingPackage(resolved, verified, descriptor=descriptor), ""
+            except Exception as error:
+                return token, None, str(error) or type(error).__name__
+
+        task = BackgroundTask(read)
+        self._tasks.add(task)
+        task.signals.result.connect(self._loaded_mapping_candidate, Qt.ConnectionType.QueuedConnection)
+        task.signals.finished.connect(lambda: self._tasks.discard(task), Qt.ConnectionType.QueuedConnection)
+        QThreadPool.globalInstance().start(task)
+
+    @Slot(object)
+    def _loaded_mapping_candidate(self, result):
+        token, package, error = result
+        if self._mapping_load is not token:
+            return
+        self._mapping_load = None
+        if error:
+            self._mapping_dialog.set_loading(False, error)
+        else:
+            self._mapping_candidate = package
+            self._sync_mapping_dialog()
+
     def _update_mapping(self):
-        if not self.native.is_footprint_eligible(self._kind):
-            return
+        self.edit_mapping()
+
+    def edit_mapping(self, component=None, definition=None, *, parent=None) -> bool:
+        """@brief Edit a selected component's package and physical pin association.
+        @param component Optional current schematic symbol instance to preview.
+        @param definition Optional definition for the schematic symbol preview.
+        @param parent Optional visible shell window owning the assignment dialog.
+        @return Whether the component's package and mapping were saved.
+        """
+        if (not self.native.is_footprint_eligible(self._kind) or self._saving
+                or self._mapping_dialog is not None):
+            return False
+        if self._embedded_pad_editor is not None and not self.confirm_leave():
+            return False
+        symbol = (component, definition) if component is not None else None
+        owner = self if parent is None else parent
         pins = self._pins()
-        native = self.pages.currentWidget() is self.native
-        document = self.native.footprint() if native else None
-        pads = tuple(dict.fromkeys(pad.number for pad in document.pads if pad.number and pad.kind != "mounting_hole")) if native else self._descriptor.pad_numbers
-        mapping = _native_mapping(document) if native else self._mapping
-        dialog = FootprintMappingDialog(pins, pads, mapping, unique_pads=native, parent=self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
+        dialog = FootprintMappingDialog(
+            pins, (), {}, symbol=symbol, parent=owner,
+            choose_file=self._browse_mapping_file, choose_library=self._browse_mapping_library,
+            save=lambda mapping: self._commit_mapping(pins, mapping),
+        )
+        self._mapping_dialog = dialog
+        status = self.status.text() if self.pages.currentWidget() is self.kicad_page and self._descriptor is None else ""
+        self._sync_mapping_dialog(status=status)
+        try:
+            return dialog.exec() == QDialog.DialogCode.Accepted
+        finally:
+            self._mapping_dialog = None
+            self._mapping_candidate = None
+            self._mapping_load = None
+            dialog.deleteLater()
+
+    def _commit_mapping(self, pins, mapping, *, package=None, keep_history=False) -> bool:
+        replacing = package is None and self._mapping_candidate is not None
+        package = package or self._mapping_candidate or self._mapping_package()
+        if package is None or (replacing and not self.confirm_leave()):
+            return False
+        document, descriptor = package.document, package.descriptor
         target = None
         try:
-            if native:
-                owners = {number: pin for pin, numbers in dialog.mapping.items() for number in numbers}
+            if document is not None:
+                owners = {number: pin for pin, numbers in mapping.items() for number in numbers}
                 document = replace(document, pads=tuple(replace(pad, pin_id=owners.get(pad.number, "")) for pad in document.pads))
                 target = self._copy_destination("footprint.simulab-footprint.json")
                 save_footprint(target, document, pins)
             else:
-                with self._descriptor.path.open("rb") as stream:
+                with descriptor.path.open("rb") as stream:
                     raw = stream.read(8 * 1024 * 1024 + 1)
                 if len(raw) > 8 * 1024 * 1024:
                     raise ValueError("This KiCad footprint exceeds the local assignment size limit.")
-                if sha256(raw).hexdigest() != self._descriptor.source_digest:
+                if sha256(raw).hexdigest() != descriptor.source_digest:
                     raise ValueError("The KiCad footprint changed. Reload it before assigning its pads.")
                 managed = ((self.directory / "model-footprints").resolve(), self.imported_library.directory.resolve())
-                if Path(self._source).is_absolute() and not any(self._descriptor.path.is_relative_to(root) for root in managed):
-                    target = self._copy_destination(self._descriptor.path.name)
+                if Path(package.source).is_absolute() and not any(descriptor.path.is_relative_to(root) for root in managed):
+                    target = self._copy_destination(descriptor.path.name)
                     target.parent.mkdir(parents=True)
                     with target.open("xb") as stream:
                         stream.write(raw)
-            source = str(target) if target else self._source
-            self.assignments.save(self._kind, FootprintBinding(source, dialog.mapping), pin_ids=pins, pad_numbers=pads)
+            source = str(target) if target else package.source
+            self.assignments.save(self._kind, FootprintBinding(source, mapping), pin_ids=pins, pad_numbers=package.pads)
         except (OSError, ValueError) as error:
             if target is not None:
                 target.unlink(missing_ok=True)
-            QMessageBox.warning(self, "Mapping could not be saved", str(error))
-            return
-        self._source, self._mapping = source, dialog.mapping
-        if native:
-            self.native.show_document(document, notice="Saved the assigned footprint and its mapping for PCB Design.")
+            title = "Footprint could not be saved" if keep_history else "Mapping could not be saved"
+            QMessageBox.warning(self._mapping_dialog or self, title, str(error))
+            return False
+        self._source, self._mapping = source, mapping
+        if document is not None:
+            self._remove_embedded_pads()
+            self._descriptor = None
+            if keep_history:
+                self.native.mark_assignment_saved()
+            else:
+                self.native.show_document(document, notice="Saved the assigned footprint and its mapping for PCB Design.")
+            self.pages.setCurrentWidget(self.native)
         else:
             if target is not None:
-                self._descriptor = replace(self._descriptor, path=target)
-            self._show_mapping_status()
+                descriptor = replace(descriptor, path=target)
+            self._show_descriptor(source, mapping, descriptor)
             self.status.setText(self.status.text() + " · Saved for PCB Design.")
         self._controls()
+        return True
 
-    def _edit_geometry(self):
+    def _supports_pad_editing(self) -> bool:
+        source = self._descriptor
+        return bool(source is not None and source.footprint is None and (source.editable_pads or not source.note))
+
+    def _make_pad_draft(self, *, embedded=False):
         source = self._descriptor
         dialog = KiCadPadEditor(source.editable_pads, self, note=source.note, reserved_numbers=source.pad_numbers,
                                preview_svg=colorize_kicad_preview(source.svg, self._colors),
-                               source_name=source.path.stem, outlines=source.outlines, colors=self._colors)
+                               source_name=source.path.stem, outlines=source.outlines, colors=self._colors,
+                               save_requested=self._save_embedded_pads if embedded else None,
+                               close_requested=self.drawing_close_requested.emit if embedded else None,
+                               external_edit_requested=self._edit_in_kicad if embedded else None)
         destination = self._recovery_directory / f"kicad-footprint-{uuid4().hex}.kicad_mod"
         self._pad_draft = (dialog, source, destination)
         self._pad_checkpoint = None
+        return dialog, source
+
+    def _open_embedded_pads(self):
+        if (not self._drawing_mode or self._busy or self._pad_draft is not None
+                or self.pages.currentWidget() is not self.kicad_page or not self._supports_pad_editing()):
+            return
+        editor, _source = self._make_pad_draft(embedded=True)
+        self._embedded_pad_editor = editor
+        self.pages.addWidget(editor)
+        self.pages.setCurrentWidget(editor)
+        editor.draft_changed.connect(self._controls)
+        self._controls()
+        editor.canvas.setFocus()
+
+    def _remove_embedded_pads(self):
+        editor = self._embedded_pad_editor
+        if editor is None:
+            return
+        self._embedded_pad_editor = None
+        self._pad_draft = self._pad_checkpoint = None
+        self.pages.setCurrentWidget(self.kicad_page)
+        self.pages.removeWidget(editor)
+        editor.deleteLater()
+
+    def _edit_geometry(self):
+        dialog, source = self._make_pad_draft()
         try:
             accepted = dialog.exec() == QDialog.DialogCode.Accepted
         finally:
             self._pad_draft = self._pad_checkpoint = None
-        if not accepted:
-            return
+        if accepted:
+            self._save_pad_copy(dialog, source)
+        dialog.deleteLater()
+
+    def _save_embedded_pads(self) -> bool:
+        if self._busy or self._embedded_pad_editor is None:
+            return False
+        return self._save_pad_copy(self._embedded_pad_editor, self._descriptor)
+
+    def _save_pad_copy(self, dialog, source) -> bool:
         edits, additions, removals = tuple(dialog.edits.values()), dialog.added_pads, dialog.removed_pads
         if not (edits or additions or removals):
-            return
+            return False
         target = self._copy_destination(source.path.name)
         kind, pins, mapping = self._kind, self._pins(), dict(self._mapping)
         loader, assignments = self.source_loader, self.assignments
@@ -621,6 +913,7 @@ class ModelFootprintEditor(QWidget):
                 raise
 
         self._queue(str(target), mapping, manual=True, operation=save_copy)
+        return True
 
     def _edit_in_kicad(self):
         from ..services.kicad_roundtrip import stage_footprint_edit
@@ -628,7 +921,9 @@ class ModelFootprintEditor(QWidget):
 
         if self._busy or not self.native.is_footprint_eligible(self._kind):
             return
-        source = self._descriptor if self.pages.currentWidget() is self.kicad_page else None
+        if self._embedded_pad_editor is not None and not self.confirm_leave():
+            return
+        source = self._descriptor if self.pages.currentWidget() is not self.native else None
         directory = self.directory / ".kicad-edits"
         try:
             toolchain = self.toolchain_loader()

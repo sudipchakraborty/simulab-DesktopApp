@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.6",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.6",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.6.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named p03_LoveOMeter. Rename its main sketch to p03_LoveOMeter.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/p03_LoveOMeter.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/p03_LoveOMeter"
+  },
+  "sourceSha256": "6106929c3c086727e5aa5fd90c66f650419da56341f7f5b4f2d270cfc8962b95",
+  "sourceFileSha256": {
+    "sketch.ino": "98c7787f94d5a9ed26d8ece56d37306460d35b4a2f1c4d05e7702c7d12e4afca"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "98c7787f94d5a9ed26d8ece56d37306460d35b4a2f1c4d05e7702c7d12e4afca"
+  },
+  "firmwareSha256": "b25727e66af88b7618278cb5ca70ba63aa499808788e595628dd78b0aa9ca6f4"
+}

@@ -6,9 +6,15 @@ from PySide6.QtWidgets import QApplication, QDialog, QMainWindow, QMenu
 
 from simulab_desktop.core.documents import new_workspace
 from simulab_desktop.core.editing import connect, delete_components
-from simulab_desktop.core.ports import port_net_name
+from simulab_desktop.core.ports import PORT_SCALE_DEFAULT, PORT_SCALE_PROPERTIES, port_net_name
 from simulab_desktop.core.registry import create_registry
 from test_runtime import Bridge
+
+
+def _compact_port(kind):
+    port = create_registry().create(kind)
+    port["properties"].update(dict.fromkeys(PORT_SCALE_PROPERTIES, PORT_SCALE_DEFAULT))
+    return port
 
 
 def test_direction_icons_have_the_reference_stems(qtbot):
@@ -30,7 +36,7 @@ def test_schematic_input_arrowheads_face_left_with_only_a_left_stem(qtbot):
     image.fill(Qt.GlobalColor.transparent)
     painter = QPainter(image)
     try:
-        paint_port(painter, create_registry().create("input-port"), show_caption=False)
+        paint_port(painter, _compact_port("input-port"), show_caption=False)
     finally:
         painter.end()
     assert all(image.pixelColor(x, 17).alpha() for x in range(13))
@@ -47,7 +53,7 @@ def test_schematic_output_stem_ends_at_the_first_arrowhead(qtbot):
     image.fill(Qt.GlobalColor.transparent)
     painter = QPainter(image)
     try:
-        paint_port(painter, create_registry().create("output-port"), show_caption=False)
+        paint_port(painter, _compact_port("output-port"), show_caption=False)
     finally:
         painter.end()
     assert all(image.pixelColor(x, 17).alpha() for x in range(30))
@@ -58,14 +64,13 @@ def test_schematic_output_stem_ends_at_the_first_arrowhead(qtbot):
 def test_supply_symbols_draw_a_short_stem_without_moving_the_pin(qtbot):
     from simulab_desktop.ui.port_symbols import paint_port, port_icon, port_layout
 
-    registry = create_registry()
     for kind in ("power-vcc", "power-3v3", "power-5v", "power-12v"):
         assert port_layout(kind) == (84, 62, 42, 62)
         image = QImage(84, 64, QImage.Format.Format_ARGB32_Premultiplied)
         image.fill(Qt.GlobalColor.transparent)
         painter = QPainter(image)
         try:
-            paint_port(painter, registry.create(kind), show_caption=False)
+            paint_port(painter, _compact_port(kind), show_caption=False)
         finally:
             painter.end()
         assert all(image.pixelColor(x, 44).alpha() for x in range(30, 55)), kind

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-forloopiteration",
+  "title": "ForLoopIteration",
+  "category": "05.Control",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/ForLoopIteration.ino"
+  },
+  "availability": "simulation",
+  "notes": "Six LEDs connect to D2 through D7 with one series resistor per LED. Watch the contiguous pin sequence advance and reverse.",
+  "pcb": "schematics/ForLoopIteration.simulab-pcb.json",
+  "firmware": {
+    "path": "code/ForLoopIteration.hex",
+    "board": "uno",
+    "sourceSha256": "924762b757c692d870c02e217ebaeca88f32d0abe4e308e95c085eca8afcf5db"
+  }
+}

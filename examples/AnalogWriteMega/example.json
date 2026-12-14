@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-analogwritemega",
+  "title": "AnalogWriteMega",
+  "category": "03.Analog",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/AnalogWriteMega.ino"
+  },
+  "availability": "simulation",
+  "notes": "This is the original Mega PWM sweep. Twelve LEDs, each with an individual 220 Ω resistor, follow D2 through D13.",
+  "pcb": "schematics/AnalogWriteMega.simulab-pcb.json",
+  "firmware": {
+    "path": "code/AnalogWriteMega.hex",
+    "board": "mega2560",
+    "sourceSha256": "5f3b6759fdef7547e7288ad803355f8bdb1f07a5d7688a1475690ffaf46a8761"
+  }
+}

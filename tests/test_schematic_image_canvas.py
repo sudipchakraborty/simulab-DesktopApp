@@ -57,7 +57,7 @@ def test_image_tool_places_copies_moves_and_reopens_a_local_image(qtbot, tmp_pat
     target = view.mapFromScene(QPointF(470, 290))
     qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=target)
     original, = window.project["images"]
-    assert original["width"] == 120 and original["height"] == 60
+    assert (original["width"], original["height"]) == (228, 114)
     assert not scene.images[original["id"]].pixmap().isNull()
     assert scene.selected_images() == [original["id"]]
 
@@ -185,7 +185,7 @@ def test_native_image_copy_preserves_dimensions_until_external_clipboard_changes
     assert window.project["images"][-1]["position"] == {"x": 148, "y": 168}
     clipboard.setImage(artwork)
     window._canvas_command("paste")
-    assert window.project["images"][-1]["width"] == 120
+    assert window.project["images"][-1]["width"] == 228
 
 
 def test_cancel_second_image_chooser_exits_placement(image_editor, tmp_path, monkeypatch):

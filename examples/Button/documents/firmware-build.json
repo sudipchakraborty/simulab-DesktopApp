@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named Button. Rename its main sketch to Button.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/Button.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/Button"
+  },
+  "sourceSha256": "4cdc8cab769b35302f5693d198edd765df34be2815a7d8a6b7d321c318f0dad8",
+  "sourceFileSha256": {
+    "sketch.ino": "02b91921253f060cdccc570df1fdd9d4f5ccf96bae4dd3318a2e4b2903c444ee"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "02b91921253f060cdccc570df1fdd9d4f5ccf96bae4dd3318a2e4b2903c444ee"
+  },
+  "firmwareSha256": "f515b2ef91805ac3ebf2f58e5a5367de5d84d525b07d9fc6bd0d4bddf55dbea1"
+}

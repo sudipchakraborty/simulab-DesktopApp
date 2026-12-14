@@ -1,0 +1,39 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.6",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.6",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.6.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named p05_ServoMoodIndicator. Rename its main sketch to p05_ServoMoodIndicator.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/simulab/sketch.ino",
+      "Servo.cpp": "code/Servo.cpp",
+      "Servo.h": "code/Servo.h",
+      "ServoTimers.h": "code/ServoTimers.h"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/p05_ServoMoodIndicator"
+  },
+  "sourceSha256": "85f92700c0a0123094b27aa3e6fb9fe9d4c57f45309045c0c5500d61cec830c0",
+  "sourceFileSha256": {
+    "sketch.ino": "34fe30b2dcad60c34567fd3c91e4224e25b9787f35f2d242a6671d6bb3849953",
+    "Servo.cpp": "6b4477836ed3a00c3d77a5ad1e6a8636a4ee6cc905a9d93dfc60fca654860abb",
+    "Servo.h": "e8a8f775aab3c044f8eda15e421faa2b786f853589a979dbcd5d0b365bc3aed3",
+    "ServoTimers.h": "c18bf7dfd3804d0862572b4e0ea3b4e73431916771ceb531c28e88ed36ec4461"
+  },
+  "compilerInputFileSha256": {
+    "Servo.cpp": "6b4477836ed3a00c3d77a5ad1e6a8636a4ee6cc905a9d93dfc60fca654860abb",
+    "Servo.h": "e8a8f775aab3c044f8eda15e421faa2b786f853589a979dbcd5d0b365bc3aed3",
+    "ServoTimers.h": "c18bf7dfd3804d0862572b4e0ea3b4e73431916771ceb531c28e88ed36ec4461",
+    "sketch.ino": "34fe30b2dcad60c34567fd3c91e4224e25b9787f35f2d242a6671d6bb3849953"
+  },
+  "firmwareSha256": "031397046071e1325c6b0299c42b16b629941b1d768ebf610fec45047461d5f5"
+}

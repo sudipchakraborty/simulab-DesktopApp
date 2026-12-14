@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-calibration",
+  "title": "Calibration",
+  "category": "03.Analog",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/Calibration.ino"
+  },
+  "availability": "simulation",
+  "notes": "Change the A0 light level during the first five seconds while D13 is on. Then compare the calibrated reading against D9 LED brightness.",
+  "pcb": "schematics/Calibration.simulab-pcb.json",
+  "firmware": {
+    "path": "code/Calibration.hex",
+    "board": "uno",
+    "sourceSha256": "d4c104d0103af7536e693fcdd1d86f72d87634d7d2adbdbf344a33ac130bd6d9"
+  }
+}

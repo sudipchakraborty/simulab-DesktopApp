@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named StringLengthTrim. Rename its main sketch to StringLengthTrim.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/StringLengthTrim.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/StringLengthTrim"
+  },
+  "sourceSha256": "98a92c55246ac427dd60b4d10a7af430c63d2ef944697bc3c308557c00c9b1ac",
+  "sourceFileSha256": {
+    "sketch.ino": "c5c5a683260cc7e014e2cdaac246f2a19ceb00b20405ce3ab7dbe2589f817f9f"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "c5c5a683260cc7e014e2cdaac246f2a19ceb00b20405ce3ab7dbe2589f817f9f"
+  },
+  "firmwareSha256": "ec82ae8627832deead773ed3cc32fd931bd9f59109866bd8dc455b7bb075730c"
+}

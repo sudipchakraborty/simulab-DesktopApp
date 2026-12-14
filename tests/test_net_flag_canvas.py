@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QToolButton
 
 from simulab_desktop.core.editing import connect
 from simulab_desktop.core.netlist import build_nets
+from simulab_desktop.core.ports import PORT_SYMBOL_SCALE, PORT_TEXT_SCALE
 from simulab_desktop.core.registry import create_registry
 from simulab_desktop.ui import port_symbols
 from simulab_desktop.ui.main_window import MainWindow
@@ -34,6 +35,11 @@ def wired_flag(qtbot, tmp_path, request):
 def _editor():
     return next((widget for widget in QApplication.allWidgets()
                  if isinstance(widget, QLineEdit) and widget.objectName() == "netFlagNameEdit" and widget.isVisible()), None)
+
+
+def _text_rect(part):
+    return port_symbols.net_flag_text_rect(part.port_kind, part.width,
+                                           scale=port_symbols.port_symbol_scale(part.component))
 
 
 def _drag_flag_handle(window, qtbot, part, dx):
@@ -94,6 +100,34 @@ def test_net_flag_handle_resizes_without_moving_its_terminal(wired_flag, qtbot, 
     assert build_nets(window.project, window.registry) == nets
 
 
+def test_enlarged_net_flag_drag_and_inline_editor_follow_scaled_outline(wired_flag, qtbot):
+    window, flag_id, endpoint = wired_flag
+    scene = window.scene
+    scene.update_net_flag(flag_id, name="S3")
+    part = scene.parts[flag_id]
+    terminal = scene.pin_position(endpoint)
+    scene.select_components([flag_id])
+    window.inspector.fields[PORT_SYMBOL_SCALE].setValue(240)
+    window.inspector.fields[PORT_TEXT_SCALE].setValue(230)
+    window.inspector.apply_button.click()
+    before = part.width
+    tip = part.flag_resize_handle.scenePos()
+    _drag_flag_handle(window, qtbot, part, 100)
+    assert part.width - before == pytest.approx(100 / 2.4, abs=5)
+    assert part.flag_resize_handle.scenePos().x() - tip.x() == pytest.approx(100, abs=12)
+    click = window.view.mapFromScene(part.mapToScene(_text_rect(part).center()))
+    viewport = window.view.viewport()
+    qtbot.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=click)
+    qtbot.mouseDClick(viewport, Qt.MouseButton.LeftButton, pos=click)
+    qtbot.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=click)
+    qtbot.waitUntil(lambda: _editor() is not None)
+    editor = _editor()
+    assert editor is not None and editor.font().pixelSize() == round(9 * 2.3)
+    assert editor.text() == "S3"
+    qtbot.keyClick(editor, Qt.Key.Key_Escape)
+    assert scene.pin_position(endpoint) == terminal
+
+
 def test_net_flag_inline_name_commits_on_enter_and_escape_discards_the_draft(wired_flag, qtbot, tmp_path):
     window, flag_id, flag_pin = wired_flag
     view, scene = window.view, window.scene
@@ -102,7 +136,7 @@ def test_net_flag_inline_name_commits_on_enter_and_escape_discards_the_draft(wir
 
     def edit_name():
         flag = scene.parts[flag_id]
-        text_center = port_symbols.net_flag_text_rect(flag.component["kind"], flag.width).center()
+        text_center = _text_rect(flag).center()
         point = view.mapFromScene(flag.mapToScene(text_center))
         qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=point)
         qtbot.mouseDClick(view.viewport(), Qt.MouseButton.LeftButton, pos=point)
@@ -119,6 +153,7 @@ def test_net_flag_inline_name_commits_on_enter_and_escape_discards_the_draft(wir
         view.centerOn(terminal)
     editor = edit_name()
     assert editor.text() == ""
+    assert editor.font().pixelSize() == 17
     # Enter the text through the canvas to exercise its Space and Delete shortcuts while editing.
     qtbot.keyClicks(view, "Spi CS")
     assert editor.text() == "Spi CS"
@@ -185,7 +220,7 @@ def test_net_flag_name_is_visible_while_typing_on_a_white_page(kind, qtbot, qapp
         part = window.scene.parts[flag_id]
         view.resetTransform()
         view.centerOn(part)
-        point = view.mapFromScene(part.mapToScene(port_symbols.net_flag_text_rect(part.port_kind, part.width).center()))
+        point = view.mapFromScene(part.mapToScene(_text_rect(part).center()))
         qtbot.mouseDClick(view.viewport(), Qt.MouseButton.LeftButton, pos=point)
         qtbot.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=point)
         qtbot.waitUntil(lambda: _editor() is not None)
@@ -205,7 +240,7 @@ def test_net_flag_name_is_visible_while_typing_on_a_white_page(kind, qtbot, qapp
         named = window.scene.parts[flag_id]
         assert named.component["properties"]["netName"] == "SDA_BUS"
         assert named.isSelected()
-        text_rect = port_symbols.net_flag_text_rect(named.port_kind, named.width)
+        text_rect = _text_rect(named)
         viewport_rect = view.mapFromScene(named.mapRectToScene(text_rect)).boundingRect()
 
         def text_pixels(color):

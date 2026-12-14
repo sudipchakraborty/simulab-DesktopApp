@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named AnalogInput. Rename its main sketch to AnalogInput.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/AnalogInput.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/AnalogInput"
+  },
+  "sourceSha256": "bc43bd10e425cec3b99c99132d9b4dba81500063ee5f67f2681978cdd48fc05f",
+  "sourceFileSha256": {
+    "sketch.ino": "54f49433c0c404f8e5cd9a6413c09e7ec698c4aec6f653dea1d2241553a804ac"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "54f49433c0c404f8e5cd9a6413c09e7ec698c4aec6f653dea1d2241553a804ac"
+  },
+  "firmwareSha256": "cef12f7e60ed8cf79b9fdea35094bf1128c10b34d2b37429a2b4d45db6ed826c"
+}

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-bargraph",
+  "title": "barGraph",
+  "category": "07.Display",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/barGraph.ino"
+  },
+  "availability": "simulation",
+  "notes": "Adjust the A0 potentiometer to set the number of lit LEDs across D2–D11. The circuit has a separate series resistor for every LED.",
+  "pcb": "schematics/barGraph.simulab-pcb.json",
+  "firmware": {
+    "path": "code/barGraph.hex",
+    "board": "uno",
+    "sourceSha256": "8f598f72023fde45ec7128523317baa7026ed145f063b5717242918592a25bd5"
+  }
+}

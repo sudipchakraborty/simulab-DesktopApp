@@ -44,7 +44,7 @@ _MODEL_BOUNDS = {
     "ds3231": {"address": (8, 119)},
     "dc-motor": {
         "ratedVoltage": (.1, 48), "ratedRpm": (1, 100000), "resistance": (.01, 100000),
-        "inertia": (1e-9, 100), "load": (0, 100),
+        "inertia": (1e-9, 100), "load": (0, 100), "windingInductanceH": (0, 1),
     },
     "relay": {"delayUs": (0, 1e6)},
     "ws2812": {"count": (1, 256), "brightness": (0, 1)},

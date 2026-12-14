@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-p11-crystalball",
+  "title": "p11_CrystalBall",
+  "category": "10.StarterKit_BasicKit",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/simulab/sketch.ino",
+    "LiquidCrystal.cpp": "code/LiquidCrystal.cpp",
+    "LiquidCrystal.h": "code/LiquidCrystal.h"
+  },
+  "availability": "simulation",
+  "notes": "Toggle D6 to select a reply on the 16×2 LCD. The latching switch reproduces the tilt switch contact. A fixed voltage divider sets LCD contrast in this schematic. The kit uses an adjustable 10 kΩ potentiometer for contrast.",
+  "pcb": "schematics/p11_CrystalBall.simulab-pcb.json",
+  "firmware": {
+    "path": "code/p11_CrystalBall.hex",
+    "board": "uno",
+    "sourceSha256": "e365bb369bd4d1c60378e29d45b5a02e7f4a746b4b3473c6e85e0e1755800c77"
+  }
+}

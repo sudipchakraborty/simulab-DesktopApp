@@ -1,0 +1,39 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named p12_KnockLock. Rename its main sketch to p12_KnockLock.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/simulab/sketch.ino",
+      "Servo.cpp": "code/Servo.cpp",
+      "Servo.h": "code/Servo.h",
+      "ServoTimers.h": "code/ServoTimers.h"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/p12_KnockLock"
+  },
+  "sourceSha256": "d9c0beb6bab790a29085b3912965af1cb267590c7786d90785f6a07a68916b3f",
+  "sourceFileSha256": {
+    "sketch.ino": "ecfeccd80989e78526483af63b0d05e5a8dbcc69cba90d673d43d0b2ab8b88f0",
+    "Servo.cpp": "6b4477836ed3a00c3d77a5ad1e6a8636a4ee6cc905a9d93dfc60fca654860abb",
+    "Servo.h": "e8a8f775aab3c044f8eda15e421faa2b786f853589a979dbcd5d0b365bc3aed3",
+    "ServoTimers.h": "c18bf7dfd3804d0862572b4e0ea3b4e73431916771ceb531c28e88ed36ec4461"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "ecfeccd80989e78526483af63b0d05e5a8dbcc69cba90d673d43d0b2ab8b88f0",
+    "Servo.cpp": "6b4477836ed3a00c3d77a5ad1e6a8636a4ee6cc905a9d93dfc60fca654860abb",
+    "Servo.h": "e8a8f775aab3c044f8eda15e421faa2b786f853589a979dbcd5d0b365bc3aed3",
+    "ServoTimers.h": "c18bf7dfd3804d0862572b4e0ea3b4e73431916771ceb531c28e88ed36ec4461"
+  },
+  "firmwareSha256": "fdddb76b4c70e595997ab337d50b49da736afa80387aeea0447daee91ba98098"
+}

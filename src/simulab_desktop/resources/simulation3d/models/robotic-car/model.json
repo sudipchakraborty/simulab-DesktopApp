@@ -1,0 +1,349 @@
+{
+  "version": 1,
+  "id": "robotic-car",
+  "name": "Four-wheel robot car",
+  "category": "Mobile robots",
+  "description": "Differential-drive robot profile with independent left and right wheel motion. This model depicts ideal no-slip motion.",
+  "driveTrackM": 0.18,
+  "controls": [
+    {
+      "id": "leftMps",
+      "label": "Left drive (m/s)",
+      "minimum": -20,
+      "maximum": 20,
+      "default": 0
+    },
+    {
+      "id": "rightMps",
+      "label": "Right drive (m/s)",
+      "minimum": -20,
+      "maximum": 20,
+      "default": 0
+    }
+  ],
+  "parts": [
+    {
+      "name": "Lower frame",
+      "shape": "box",
+      "offset": [0, 0, 0.062],
+      "size": [0.343, 0.147, 0.025],
+      "color": "#1A2530"
+    },
+    {
+      "name": "Upper chassis",
+      "shape": "box",
+      "offset": [0, 0, 0.084],
+      "size": [0.343, 0.147, 0.022],
+      "color": "#4D74C8"
+    },
+    {
+      "name": "Battery module",
+      "shape": "box",
+      "offset": [-0.031, 0, 0.11],
+      "size": [0.13, 0.09261, 0.038],
+      "color": "#344759"
+    },
+    {
+      "name": "Controller board",
+      "shape": "box",
+      "offset": [0.066, 0, 0.109],
+      "size": [0.058, 0.11319, 0.022],
+      "color": "#AAC9DF"
+    },
+    {
+      "name": "Front sensor",
+      "shape": "box",
+      "offset": [0.14406, 0, 0.113],
+      "size": [0.022, 0.066, 0.033],
+      "color": "#344759"
+    },
+    {
+      "name": "Range transducer",
+      "shape": "cylinder",
+      "offset": [0.159838, -0.019, 0.117],
+      "radius": 0.011,
+      "length": 0.01,
+      "segments": 10,
+      "color": "#C4D1D6",
+      "rotation": [0, 90, 0]
+    },
+    {
+      "name": "Range transducer",
+      "shape": "cylinder",
+      "offset": [0.159838, 0.019, 0.117],
+      "radius": 0.011,
+      "length": 0.01,
+      "segments": 10,
+      "color": "#C4D1D6",
+      "rotation": [0, 90, 0]
+    },
+    {
+      "name": "Left wheel",
+      "shape": "group",
+      "offset": [-0.106, 0.09, 0.057],
+      "motion": {
+        "control": "leftMps",
+        "axis": [0, 1, 0],
+        "mode": "spin",
+        "factor": 1005.189114
+      },
+      "children": [
+        {
+          "name": "Rubber tire",
+          "shape": "cylinder",
+          "offset": [0, 0, 0],
+          "radius": 0.057,
+          "length": 0.035,
+          "segments": 16,
+          "color": "#1A2530",
+          "rotation": [90, 0, 0]
+        },
+        {
+          "name": "Wheel rim",
+          "shape": "cylinder",
+          "offset": [0, 0.018, 0],
+          "radius": 0.043890000000000005,
+          "length": 0.01,
+          "segments": 12,
+          "color": "#AAC9DF",
+          "rotation": [90, 0, 0]
+        },
+        {
+          "name": "Hub",
+          "shape": "cylinder",
+          "offset": [0, 0.024, 0],
+          "radius": 0.014820000000000002,
+          "length": 0.009,
+          "segments": 10,
+          "color": "#C4D1D6",
+          "rotation": [90, 0, 0]
+        },
+        {
+          "name": "Rim spoke",
+          "shape": "box",
+          "offset": [0, 0.024, 0],
+          "size": [0.07752, 0.004, 0.008],
+          "color": "#1A2530",
+          "rotation": [0, 0, 0]
+        },
+        {
+          "name": "Rim spoke",
+          "shape": "box",
+          "offset": [0, 0.024, 0],
+          "size": [0.07752, 0.004, 0.008],
+          "color": "#1A2530",
+          "rotation": [0, 60, 0]
+        },
+        {
+          "name": "Rim spoke",
+          "shape": "box",
+          "offset": [0, 0.024, 0],
+          "size": [0.07752, 0.004, 0.008],
+          "color": "#1A2530",
+          "rotation": [0, 120, 0]
+        }
+      ]
+    },
+    {
+      "name": "Left wheel",
+      "shape": "group",
+      "offset": [0.106, 0.09, 0.057],
+      "motion": {
+        "control": "leftMps",
+        "axis": [0, 1, 0],
+        "mode": "spin",
+        "factor": 1005.189114
+      },
+      "children": [
+        {
+          "name": "Rubber tire",
+          "shape": "cylinder",
+          "offset": [0, 0, 0],
+          "radius": 0.057,
+          "length": 0.035,
+          "segments": 16,
+          "color": "#1A2530",
+          "rotation": [90, 0, 0]
+        },
+        {
+          "name": "Wheel rim",
+          "shape": "cylinder",
+          "offset": [0, 0.018, 0],
+          "radius": 0.043890000000000005,
+          "length": 0.01,
+          "segments": 12,
+          "color": "#AAC9DF",
+          "rotation": [90, 0, 0]
+        },
+        {
+          "name": "Hub",
+          "shape": "cylinder",
+          "offset": [0, 0.024, 0],
+          "radius": 0.014820000000000002,
+          "length": 0.009,
+          "segments": 10,
+          "color": "#C4D1D6",
+          "rotation": [90, 0, 0]
+        },
+        {
+          "name": "Rim spoke",
+          "shape": "box",
+          "offset": [0, 0.024, 0],
+          "size": [0.07752, 0.004, 0.008],
+          "color": "#1A2530",
+          "rotation": [0, 0, 0]
+        },
+        {
+          "name": "Rim spoke",
+          "shape": "box",
+          "offset": [0, 0.024, 0],
+          "size": [0.07752, 0.004, 0.008],
+          "color": "#1A2530",
+          "rotation": [0, 60, 0]
+        },
+        {
+          "name": "Rim spoke",
+          "shape": "box",
+          "offset": [0, 0.024, 0],
+          "size": [0.07752, 0.004, 0.008],
+          "color": "#1A2530",
+          "rotation": [0, 120, 0]
+        }
+      ]
+    },
+    {
+      "name": "Right wheel",
+      "shape": "group",
+      "offset": [-0.106, -0.09, 0.057],
+      "motion": {
+        "control": "rightMps",
+        "axis": [0, 1, 0],
+        "mode": "spin",
+        "factor": 1005.189114
+      },
+      "children": [
+        {
+          "name": "Rubber tire",
+          "shape": "cylinder",
+          "offset": [0, 0, 0],
+          "radius": 0.057,
+          "length": 0.035,
+          "segments": 16,
+          "color": "#1A2530",
+          "rotation": [90, 0, 0]
+        },
+        {
+          "name": "Wheel rim",
+          "shape": "cylinder",
+          "offset": [0, -0.018, 0],
+          "radius": 0.043890000000000005,
+          "length": 0.01,
+          "segments": 12,
+          "color": "#AAC9DF",
+          "rotation": [90, 0, 0]
+        },
+        {
+          "name": "Hub",
+          "shape": "cylinder",
+          "offset": [0, -0.024, 0],
+          "radius": 0.014820000000000002,
+          "length": 0.009,
+          "segments": 10,
+          "color": "#C4D1D6",
+          "rotation": [90, 0, 0]
+        },
+        {
+          "name": "Rim spoke",
+          "shape": "box",
+          "offset": [0, -0.024, 0],
+          "size": [0.07752, 0.004, 0.008],
+          "color": "#1A2530",
+          "rotation": [0, 0, 0]
+        },
+        {
+          "name": "Rim spoke",
+          "shape": "box",
+          "offset": [0, -0.024, 0],
+          "size": [0.07752, 0.004, 0.008],
+          "color": "#1A2530",
+          "rotation": [0, 60, 0]
+        },
+        {
+          "name": "Rim spoke",
+          "shape": "box",
+          "offset": [0, -0.024, 0],
+          "size": [0.07752, 0.004, 0.008],
+          "color": "#1A2530",
+          "rotation": [0, 120, 0]
+        }
+      ]
+    },
+    {
+      "name": "Right wheel",
+      "shape": "group",
+      "offset": [0.106, -0.09, 0.057],
+      "motion": {
+        "control": "rightMps",
+        "axis": [0, 1, 0],
+        "mode": "spin",
+        "factor": 1005.189114
+      },
+      "children": [
+        {
+          "name": "Rubber tire",
+          "shape": "cylinder",
+          "offset": [0, 0, 0],
+          "radius": 0.057,
+          "length": 0.035,
+          "segments": 16,
+          "color": "#1A2530",
+          "rotation": [90, 0, 0]
+        },
+        {
+          "name": "Wheel rim",
+          "shape": "cylinder",
+          "offset": [0, -0.018, 0],
+          "radius": 0.043890000000000005,
+          "length": 0.01,
+          "segments": 12,
+          "color": "#AAC9DF",
+          "rotation": [90, 0, 0]
+        },
+        {
+          "name": "Hub",
+          "shape": "cylinder",
+          "offset": [0, -0.024, 0],
+          "radius": 0.014820000000000002,
+          "length": 0.009,
+          "segments": 10,
+          "color": "#C4D1D6",
+          "rotation": [90, 0, 0]
+        },
+        {
+          "name": "Rim spoke",
+          "shape": "box",
+          "offset": [0, -0.024, 0],
+          "size": [0.07752, 0.004, 0.008],
+          "color": "#1A2530",
+          "rotation": [0, 0, 0]
+        },
+        {
+          "name": "Rim spoke",
+          "shape": "box",
+          "offset": [0, -0.024, 0],
+          "size": [0.07752, 0.004, 0.008],
+          "color": "#1A2530",
+          "rotation": [0, 60, 0]
+        },
+        {
+          "name": "Rim spoke",
+          "shape": "box",
+          "offset": [0, -0.024, 0],
+          "size": [0.07752, 0.004, 0.008],
+          "color": "#1A2530",
+          "rotation": [0, 120, 0]
+        }
+      ]
+    }
+  ]
+}

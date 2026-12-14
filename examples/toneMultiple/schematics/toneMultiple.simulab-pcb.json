@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "name": "toneMultiple",
+    "width": 110,
+    "height": 85,
+    "bindings": {
+      "tone-speaker-D6": {
+        "source": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal",
+        "pins": {
+          "POS": [
+            "1"
+          ],
+          "NEG": [
+            "2"
+          ]
+        },
+        "excluded": false
+      },
+      "tone-speaker-D7": {
+        "source": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal",
+        "pins": {
+          "POS": [
+            "1"
+          ],
+          "NEG": [
+            "2"
+          ]
+        },
+        "excluded": false
+      },
+      "tone-speaker-D8": {
+        "source": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal",
+        "pins": {
+          "POS": [
+            "1"
+          ],
+          "NEG": [
+            "2"
+          ]
+        },
+        "excluded": false
+      }
+    }
+  }
+}

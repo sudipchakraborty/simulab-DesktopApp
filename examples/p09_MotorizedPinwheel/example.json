@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-p09-motorizedpinwheel",
+  "title": "p09_MotorizedPinwheel",
+  "category": "10.StarterKit_BasicKit",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/p09_MotorizedPinwheel.ino"
+  },
+  "availability": "simulation",
+  "notes": "Press the D2 pushbutton to start the motor and release it to stop powering it. D9 drives the IRF520 gate. The motor draws from a separate 9 V source with a common ground. The 1N4007 returns the winding current to the motor supply briefly after switch-off, with its banded cathode toward positive. The simulation estimates current, flyback decay and rotor speed with a nominal 9 V motor and ideal supply. It omits battery sag, diode recovery, MOSFET heating and breakdown. The IRF520 resistance is specified at 10 V gate drive. For a physical prototype, use a motor rated for the supply and verify the stall current and gate drive.",
+  "pcb": "schematics/p09_MotorizedPinwheel.simulab-pcb.json",
+  "firmware": {
+    "path": "code/p09_MotorizedPinwheel.hex",
+    "board": "uno",
+    "sourceSha256": "8863829a5a66381779198303426848f66ee7c9ed971f4a2a7f5e7064dafc767f"
+  }
+}

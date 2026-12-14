@@ -2,12 +2,13 @@
 
 from copy import deepcopy
 
-from .ports import MAX_PORT_NAME_LENGTH, NET_LABEL_KIND, port_net_name
+from .ports import (MAX_PORT_NAME_LENGTH, NET_LABEL_KIND, PORT_SYMBOL_SCALE, PORT_TEXT_SCALE,
+                    port_display_scale, port_net_name)
 from .sheets import project_sheets
 
 
 DIFFERENTIAL_PAIR_COMMAND = "differential-pair"
-_LABEL_SPACING = 52
+_LABEL_SPACING = 80  # Allow room for each symbol and the captions above and below it.
 _SUFFIXES = ("_P", "_N")
 
 
@@ -40,7 +41,8 @@ def place_differential_pair(project: dict, registry, prefix: str, x: float, y: f
     if active not in {sheet["id"] for sheet in sheets}:
         raise ValueError("Choose an existing sheet for the differential pair labels.")
     positive = registry.create(NET_LABEL_KIND, x, y)
-    negative = registry.create(NET_LABEL_KIND, x, y + _LABEL_SPACING)
+    label_scale = max(port_display_scale(positive, PORT_SYMBOL_SCALE), port_display_scale(positive, PORT_TEXT_SCALE))
+    negative = registry.create(NET_LABEL_KIND, x, y + round(_LABEL_SPACING * label_scale))
     for part, name in zip((positive, negative), names):
         part["properties"]["netName"] = name
         if "sheets" in project:

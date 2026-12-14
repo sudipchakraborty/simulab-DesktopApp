@@ -12,6 +12,8 @@ from simulab_desktop.core.netlist import build_nets
 from simulab_desktop.core.ports import NET_LABEL_KIND
 from simulab_desktop.core.registry import create_registry
 from simulab_desktop.pcb.project import PcbProject, build_board_plan
+from simulab_desktop.ui.canvas import CircuitScene
+from simulab_desktop.ui.schematic_export import paper_schematic_sheet
 
 
 def _endpoint(identity, pin="P"):
@@ -68,7 +70,7 @@ def test_shorting_pair_polarities_reports_the_conflicting_labels():
         _plan(project, registry)
 
 
-def test_pair_placement_creates_two_editable_net_labels_on_the_chosen_sheet():
+def test_pair_placement_creates_two_editable_net_labels_on_the_chosen_sheet(qapp):
     from simulab_desktop.core.differential_pairs import place_differential_pair
 
     registry = create_registry()
@@ -86,9 +88,19 @@ def test_pair_placement_creates_two_editable_net_labels_on_the_chosen_sheet():
     assert [part["kind"] for part in added] == [NET_LABEL_KIND, NET_LABEL_KIND]
     assert [part["properties"]["netName"] for part in added] == ["USB_P", "USB_N"]
     assert {part["sheetId"] for part in added} == {"sheet-2"}
-    assert len({part["position"]["y"] for part in added}) == 2
+    assert [part["position"] for part in added] == [{"x": 190, "y": 170}, {"x": 190, "y": 322}]
     assert not placed["wires"] and circuit == before
     assert parse_document(serialize_document({**workspace, "circuit": placed}, registry), registry)["circuit"] == placed
+
+    scene = CircuitScene(registry)
+    scene.set_project(placed)
+    assert scene.set_sheet("sheet-2")
+    with paper_schematic_sheet(scene, show_grid=False) as paper:
+        positive, negative = (paper.parts[identity] for identity in identifiers)
+        upper_value = positive.captions["valueOffset"]
+        lower_legend = negative.captions["legendOffset"]
+        assert upper_value.isVisible() and lower_legend.isVisible()
+        assert upper_value.sceneBoundingRect().bottom() < lower_legend.sceneBoundingRect().top()
 
 
 def test_pair_prompt_uses_selected_net_prefix_and_accepts_enter(qtbot):

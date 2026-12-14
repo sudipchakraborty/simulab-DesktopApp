@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named p07_Keyboard. Rename its main sketch to p07_Keyboard.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/p07_Keyboard.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/p07_Keyboard"
+  },
+  "sourceSha256": "f90fe35a26000023262bea2d699156ce090e3ae03b492314881f96a19cde5fb7",
+  "sourceFileSha256": {
+    "sketch.ino": "34a698b54640dccda27261463daa402995ba9cd2aa594223fcc1654326667c54"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "34a698b54640dccda27261463daa402995ba9cd2aa594223fcc1654326667c54"
+  },
+  "firmwareSha256": "02f153a46ba11b912343242c064a33e66831e80c518c2900a95191598d8b9e67"
+}

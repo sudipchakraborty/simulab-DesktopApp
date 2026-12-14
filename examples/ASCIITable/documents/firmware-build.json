@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named ASCIITable. Rename its main sketch to ASCIITable.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/ASCIITable.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/ASCIITable"
+  },
+  "sourceSha256": "893bee3504ecafd83e0a8b360d699b7f38cc66c3a55e37f9ea2b80d931001433",
+  "sourceFileSha256": {
+    "sketch.ino": "8a45222b36c081191acb9996e6f99bc3c55416c500613b7e5b4d0f6abba17e13"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "8a45222b36c081191acb9996e6f99bc3c55416c500613b7e5b4d0f6abba17e13"
+  },
+  "firmwareSha256": "78b2fa64924c24b6506a41447e8e6d143c04ebf2a435a72cf2cc37725bdae675"
+}

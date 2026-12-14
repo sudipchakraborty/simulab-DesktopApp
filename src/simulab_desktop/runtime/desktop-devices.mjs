@@ -140,6 +140,7 @@ export class DesktopDevices {
   observations(components, circuit) {
     for (const [id, values] of Object.entries(circuit.ledObservations()))
       components[id] = { contacts: [], outputs: {}, warnings: [], values };
+    circuit.powerSwitching.observations(components, (id, pin) => circuit.pinVoltage(id, pin), circuit.dcCurrents);
     for (const part of this.photoresistors)
       components[part.id] = { contacts: [], outputs: {}, warnings: [], values: photoresistorObservation(part, circuit) };
     // An ideal capacitor has no conductive branch in the steady-state solver.

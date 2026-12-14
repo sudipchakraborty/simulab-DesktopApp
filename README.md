@@ -129,6 +129,22 @@ The Windows folder build is **`dist\SimuLabDesktop\SimuLabDesktop.exe`**. Keep i
 - **Editor** opens the internal Arduino Code Editor, Arduino IDE, or VS Code with PlatformIO. An external editor opens a new local copy, with source and a matching board configuration where supported. Select the executable when discovery cannot find it. Edits to the copy stay there. The VS Code path requires the PlatformIO extension.
 - **Service → PCB Design** provides footprint mappings for terminal blocks with 2–10 pins, Relimate-style connectors with 2–20 pins, a test pin, and distinct Ø40 mm and Ø4 mm non-plated mounting holes. Display, panel and breakout reference profiles identify connector footprints or a specific package. Compare the selected profile with the physical module before fabrication.
 
+## 3D simulation
+
+Open **Service → 3D simulation** to work on a dedicated 3D canvas. Choose a model from the foldable **Models** panel and click **Add to scene**, or drag it to the floor grid. Use the **Scene objects** and **Properties** panels to select a model, edit its placement, and adjust its controls. Drag to orbit, right-drag to pan, scroll to zoom, and Shift-drag from a model to move it on the floor. **Run scene**, **Pause**, and **Stop** control the independent animation clock.
+
+The library includes a generic six-axis arm, a Universal-style six-axis arm, uArm Metal, Dobot Magician, a conveyor belt, a humanoid, and two-wheel and four-wheel cars. These educational models visualize joint angles, belt motion, and differential drive. Use **Add from schematic** to place and link supported models already on the 2D schematic. The **Schematic Simulation** and **Schematic Tools** menus operate the same controller sessions and instruments as the schematic window.
+
+**Save scene** writes a project folder with `scene.simulab-3d.json` and each model definition under `models/<model-id>/model.json`. **Export project ZIP** carries these folders with the scene. **Import project ZIP** checks the archive and restores the project into a folder you choose. Open its manifest to continue editing. **Export canvas image** saves the current view as PNG.
+
+Expand **Communication** and select **Wi-Fi / TCP**, **Serial port**, or a wired **Schematic Serial Monitor**. TCP connects to the host and port you specify, and serial uses the system port and baud rate you choose. The scene exchanges UTF-8 JSON messages, one per line, using the object ID shown under **Properties**. For example, this message sets the first joint of a generic arm to 25 degrees.
+
+```json
+{"version":1,"object":"arm-6dof-1","values":{"joint1Deg":25}}
+```
+
+Use **Send selected controls** to transmit the selected object's control settings. A connected peer or controller sketch must read and write the same line format. Vendor robot protocols, collision detection, and rigid-body physics require separate implementations.
+
 ## Compiler
 
 Tools → Compiler settings accepts installed Node/Arduino CLI/YAML paths. Blank paths use environment/PATH discovery and recognize an existing local SimuLab toolchain installation. The compiler implementation is bundled independently here; it never imports sibling source at runtime.

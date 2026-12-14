@@ -3,8 +3,8 @@
 from dataclasses import replace
 
 import pytest
-from PySide6.QtCore import QEvent, QLineF, QLocale, QPoint, QPointF, Qt
-from PySide6.QtGui import QColor, QMouseEvent, QWheelEvent
+from PySide6.QtCore import QEvent, QLineF, QLocale, QPoint, QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QImage, QMouseEvent, QPainter, QWheelEvent
 from PySide6.QtWidgets import QAbstractButton, QApplication, QComboBox, QDoubleSpinBox, QLineEdit, QToolButton
 
 from simulab_desktop.components import SYMBOL_UNITS_PER_MM, SymbolPrimitive, component_definition, make_component_design
@@ -116,6 +116,25 @@ def test_physical_grid_nudge_keeps_the_same_step_in_mm_and_mil(editor, qtbot):
     assert editor.artwork[0] == first
     qtbot.keyClick(editor.view, Qt.Key.Key_Right)
     assert (editor.artwork[0].points[0][0] - first.points[0][0]) * width == pytest.approx(8.128, abs=0.0002)
+
+
+def test_global_grid_resolution_refines_an_open_symbol_drawing(editor, qtbot):
+    preferences = editor.grid_settings.preferences
+    previous_resolution = preferences.grid_resolution
+    artwork = editor.artwork
+    try:
+        preferences.set_grid_resolution(4)
+        assert editor.artwork == artwork
+        _click(editor, "symbolToolLine")
+        _drag(editor, qtbot, (.225, .325), (.675, .725))
+        assert editor.artwork[-1].points == ((.225, .325), (.675, .725))
+
+        position = _point(editor, .675, .725)
+        qtbot.mouseClick(editor.view.viewport(), Qt.MouseButton.RightButton, pos=position)
+        _drag(editor, qtbot, (.675, .725), (.7875, .8125))
+        assert editor.artwork[-1].points == ((.225, .325), (.7875, .8125))
+    finally:
+        preferences.set_grid_resolution(previous_resolution)
 
 
 def test_numeric_vertex_edit_and_duplicate_use_the_selected_object(editor, qtbot):
@@ -602,6 +621,33 @@ def test_escape_cancels_pin_caption_drag_without_moving_the_pin(qtbot):
     assert _pin_caption_parts(view, pin_id)["name"].sceneBoundingRect() == before
     assert view.pin_endpoint(pin_id) == original_endpoint
     assert dialog.pin_appearance == original_style and not dialog.undo.isEnabled()
+
+
+def test_symbol_drawing_omits_idle_virtual_endpoint_markers(qtbot):
+    dialog, _ = _make_grouped_editor(qtbot)
+    scene = dialog.view.scene()
+    pins = dialog.view._symbol.pins
+
+    def render_endpoint(pin):
+        image = QImage(12, 12, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        bounds = QRectF(pin.scenePos() - QPointF(6, 6), image.size())
+        scene.render(painter, source=bounds)
+        painter.end()
+        return image
+
+    for pin_id in ("DEBUG", "CONSOLE"):
+        pin = pins[pin_id]
+        with_pin = render_endpoint(pin)
+        pin.hide()
+        assert with_pin == render_endpoint(pin), f"Unexpected dot at the {pin_id} virtual endpoint"
+        pin.show()
+
+    physical_pin = next(pin for pin_id, pin in pins.items() if pin_id not in ("DEBUG", "CONSOLE"))
+    with_pin = render_endpoint(physical_pin)
+    physical_pin.hide()
+    assert with_pin != render_endpoint(physical_pin), "The physical pin marker should be visible"
 
 
 @pytest.mark.parametrize(("pin_id", "other_id", "name"), [

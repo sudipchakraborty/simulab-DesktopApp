@@ -71,10 +71,11 @@ def symbol_artwork_path(bounds: QRectF, primitive: Mapping) -> QPainterPath:
     return path
 
 
-def symbol_artwork_extent(frame: QRectF, artwork: Iterable[Mapping]) -> QRectF:
+def symbol_artwork_extent(frame: QRectF, artwork: Iterable[Mapping], *, stroke_width: float | None = None) -> QRectF:
     """@brief Bound all rendered strokes, including artwork placed outside the symbol frame.
     @param frame Rectangle that converts fractions to local scene units.
     @param artwork Primitives in rendering order.
+    @param stroke_width Optional stock schematic stroke used instead of the authored maximum.
     @return Combined paint bounds, or an empty rectangle if the artwork has no visible paths.
     """
     extent = QRectF()
@@ -85,7 +86,7 @@ def symbol_artwork_extent(frame: QRectF, artwork: Iterable[Mapping]) -> QRectF:
         if path.isEmpty():
             continue
         bounds = path.controlPointRect()
-        x_margin = y_margin = SYMBOL_STROKE_MAX / 2
+        x_margin = y_margin = (stroke_width if stroke_width is not None else SYMBOL_STROKE_MAX) / 2
         if primitive.get("kind") == "ellipse" and primitive.get("channel") == "LED":
             x_margin += bounds.width() * (LED_HALO_SCALE - 1) / 2
             y_margin += bounds.height() * (LED_HALO_SCALE - 1) / 2
@@ -104,7 +105,8 @@ def _illuminate(color):
 
 def paint_symbol_artwork(painter: QPainter, bounds: QRectF, artwork: Iterable[Mapping], outline: QColor,
                          *, values: Mapping | None = None, led_lit: bool = False,
-                         selection_ink: QColor | None = None, transparent_body: bool = False) -> None:
+                         selection_ink: QColor | None = None, transparent_body: bool = False,
+                         stroke_width: float | None = None) -> None:
     """@brief Paint standalone decorative artwork without changing the caller's pen or brush.
     @param painter Active Qt painter in the symbol's coordinate space.
     @param bounds Destination drawing rectangle.
@@ -114,6 +116,7 @@ def paint_symbol_artwork(painter: QPainter, bounds: QRectF, artwork: Iterable[Ma
     @param led_lit State of a modeled single LED for artwork tagged with its light output.
     @param selection_ink Optional canvas selection color for strokes and text.
     @param transparent_body Draw shape outlines and keep simulation indicator fills on the schematic.
+    @param stroke_width Optional renderer-supplied stroke for stock schematic artwork.
     """
     channels = (values or {}).get("channels", {})
     if not isinstance(channels, Mapping):
@@ -131,6 +134,8 @@ def paint_symbol_artwork(painter: QPainter, bounds: QRectF, artwork: Iterable[Ma
             width = primitive.get("width", 1.8)
             if type(width) not in (int, float) or not SYMBOL_STROKE_MIN <= width <= SYMBOL_STROKE_MAX:
                 width = 1.8
+            if stroke_width is not None:
+                width = stroke_width
             if not stroke.isValid():
                 stroke = outline
             channel_id = primitive.get("channel")

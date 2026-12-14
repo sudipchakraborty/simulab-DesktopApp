@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named StringStartsWithEndsWith. Rename its main sketch to StringStartsWithEndsWith.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/StringStartsWithEndsWith.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/StringStartsWithEndsWith"
+  },
+  "sourceSha256": "2b5516d788ea58aa07f007bb1c0c3d2813cbaf005c35c0678dcb578bd1689774",
+  "sourceFileSha256": {
+    "sketch.ino": "9272e3ea9745a62d747a92aad7e8ad990130826ea461a0a8da562cfa6e7135d5"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "9272e3ea9745a62d747a92aad7e8ad990130826ea461a0a8da562cfa6e7135d5"
+  },
+  "firmwareSha256": "c5f2221f1b60b40dd8b80c4fe99cecf3c671aad6bb0ffc905b2bc2798558c4e0"
+}

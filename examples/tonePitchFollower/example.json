@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-tonepitchfollower",
+  "title": "tonePitchFollower",
+  "category": "02.Digital",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/tonePitchFollower.ino"
+  },
+  "availability": "simulation",
+  "notes": "Change the A0 photoresistor's illuminance to vary the D9 tone. The 10 kΩ divider returns to ground.",
+  "pcb": "schematics/tonePitchFollower.simulab-pcb.json",
+  "firmware": {
+    "path": "code/tonePitchFollower.hex",
+    "board": "uno",
+    "sourceSha256": "20e2c095c6efa3fb1015955d9cf0d9d9202a7c4ebde2f369f4e18b6b17d80711"
+  }
+}

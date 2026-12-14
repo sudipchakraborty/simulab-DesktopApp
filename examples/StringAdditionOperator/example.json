@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-stringadditionoperator",
+  "title": "StringAdditionOperator",
+  "category": "08.Strings",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/StringAdditionOperator.ino"
+  },
+  "availability": "simulation",
+  "notes": "The sketch demonstrates string concatenation with numbers, characters, ADC values, and timestamps. Set A0 before starting to change its one-time sensor result.",
+  "pcb": "schematics/StringAdditionOperator.simulab-pcb.json",
+  "firmware": {
+    "path": "code/StringAdditionOperator.hex",
+    "board": "uno",
+    "sourceSha256": "777ad693bed1d07204d39ff9ce86acfc8db09c860f155331d6508a52a5903713"
+  }
+}

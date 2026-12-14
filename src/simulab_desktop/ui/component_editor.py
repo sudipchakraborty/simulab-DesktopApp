@@ -18,14 +18,17 @@ from PySide6.QtWidgets import (
 from ..components import (PIN_SIDES, SYMBOL_ARTWORK_MAX, SYMBOL_DIMENSION_MAX, SYMBOL_DIMENSION_MIN, SYMBOL_UNITS_PER_MM,
                           ComponentDesign, PinDesign,
                           component_definition, editable_model_properties, make_component_design)
+from ..components.artwork import SYMBOL_STROKE_MAX
 from ..components.design import DEFAULT_SYMBOL_OUTLINE, component_kind_from_name
 from ..components.kicad_import import bind_kicad_model, kicad_symbol_design
+from ..core.capacitors import CERAMIC_104_KIND
 from ..core.designators import designator_prefix
 from ..core.physics_parameters import LED_DEFAULTS, parameter_bounds, parameter_presentation
 from ..core.schematic_geometry import LEAD_LENGTH_MAX, LEAD_LENGTH_MIN, symbol_body_height
+from ..core.schematic_style import SCHEMATIC_STROKE_WIDTH
 from ..core.variants import catalog_category
 from .component_symbol_view import ComponentSymbolView
-from .component_symbols import STOCK_RESISTOR_KINDS, compact_resistor_artwork, schematic_layout
+from .component_symbols import STOCK_RESISTOR_KINDS, compact_resistor_artwork, enlarge_inline_artwork, schematic_layout
 from .editor_grid import EditorGridControls, EditorGridSettings, LengthSpinBox
 from .editor_icons import set_editor_icon
 from .grouped_library import GroupedLibraryComboBox
@@ -500,8 +503,16 @@ class ComponentEditorPanel(QWidget):
             if layout is not None:
                 pins = tuple(replace(pin, edge_position=100 * layout.pins[pin.pin_id][1] / layout.height)
                              for pin in draft.pins)
+                width = min(SYMBOL_STROKE_MAX, SCHEMATIC_STROKE_WIDTH)
+                artwork = tuple(replace(shape, width=width) for shape in compact_resistor_artwork(kind, enlarged=True))
                 draft = replace(draft, shape="none", width=layout.width, height=layout.height, pins=pins,
-                                artwork=compact_resistor_artwork(kind))
+                                artwork=artwork)
+        elif kind == CERAMIC_104_KIND:
+            scaled = enlarge_inline_artwork(kind, definition["symbol"]["artwork"])
+            width = min(SYMBOL_STROKE_MAX, SCHEMATIC_STROKE_WIDTH)
+            artwork = tuple(replace(shape, points=moved["points"], width=width)
+                            for shape, moved in zip(draft.artwork, scaled, strict=True))
+            draft = replace(draft, artwork=artwork)
         return replace(draft, kind=kind, category=definition["category"], description=definition["description"])
 
     def _load(self, design, *, stock_kind="", importing=False, recovering=False):
@@ -911,6 +922,14 @@ class ComponentEditorPanel(QWidget):
         return preview, component_definition(preview, self._model_defs.get(preview.model))
 
     def _edit_drawing(self):
+        self.edit_symbol_drawing()
+
+    def edit_symbol_drawing(self, *, parent=None):
+        """@brief Open the drawing for the selected editable catalog component or draft.
+        @param parent Optional visible window owning the dialog when invoked from a shortcut.
+        """
+        if self._read_only_stock:
+            return
         from .led_symbol_artwork import editable_led_lens
         from .symbol_drawing import SymbolDrawingDialog
 
@@ -944,7 +963,7 @@ class ComponentEditorPanel(QWidget):
                 checkpoint = replace(checkpoint, **changes)
             return error
 
-        dialog = SymbolDrawingDialog(component, definition, artwork, self,
+        dialog = SymbolDrawingDialog(component, definition, artwork, self if parent is None else parent,
                                      grid_settings=self.grid_settings, initial_object=initial_object,
                                      save_drawing=save_drawing)
         self._drawing_dialog = dialog

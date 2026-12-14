@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication, QGraphicsView
 
 from ..pcb.manual_route import route_leg, route_segments
 from ..pcb.native_edits import footprint_request
+from .editor_preferences import editor_preferences
 from .pcb_edit_preview import placement_drag_artwork, placement_transform
 
 
@@ -87,6 +88,8 @@ class BoardCanvasGestures(QGraphicsView):
         self._route_first_layer = self._route_layer
         self._route_next_layer = None
         self._route_cursor = None
+        self._preferences = editor_preferences()
+        self._preferences.grid_resolution_changed.connect(self._refresh_route_sketch)
 
     @staticmethod
     def _identity(placement):
@@ -263,15 +266,32 @@ class BoardCanvasGestures(QGraphicsView):
     def _prompt_route_continue(self):
         self.routing_prompt.emit(f"Routing on {self._route_layer}. Click to place a corner or finish on a matching pad. V places a via.")
 
-    def board_coordinates(self, point: QPoint) -> QPointF | None:
+    def board_coordinates(self, point: QPoint, *, snap_decimals: int | None = None) -> QPointF | None:
         """@brief Convert a viewport position to board coordinates, including mirrored views.
         @param point Position relative to the viewport.
+        @param snap_decimals Optional decimal places for the base editing grid in millimetres.
         @return Absolute board position in millimetres, if the geometry is loaded.
         """
         if self._board_to_scene is None:
             return None
         inverse, invertible = self._board_to_scene.inverted()
-        return inverse.map(self.mapToScene(point)) if invertible else None
+        if not invertible:
+            return None
+        position = inverse.map(self.mapToScene(point))
+        return self.snap_board_point(position, decimals=snap_decimals) if snap_decimals is not None else position
+
+    def snap_board_point(self, position: QPointF, *, decimals: int = 3) -> QPointF:
+        """@brief Subdivide the PCB tool's base editing grid using the global resolution.
+        @param position Free point or displacement in board millimetres.
+        @param decimals Decimal places of the tool's base editing increment.
+        @return Point or displacement on the effective snap grid.
+        """
+        resolution = self._preferences.grid_resolution
+        if resolution == 1:
+            return QPointF(round(position.x(), decimals), round(position.y(), decimals))
+        subdivisions_per_mm = 10 ** decimals * resolution
+        return QPointF(round(position.x() * subdivisions_per_mm) / subdivisions_per_mm,
+                       round(position.y() * subdivisions_per_mm) / subdivisions_per_mm)
 
     def board_path_to_scene(self, path: QPainterPath) -> QPainterPath | None:
         """@brief Transform a path in millimetres for drawing above the board plot.
@@ -348,8 +368,7 @@ class BoardCanvasGestures(QGraphicsView):
         first, last = self.board_coordinates(origin), self.board_coordinates(point)
         if first is None or last is None:
             return None
-        shift = last - first
-        return QPointF(round(shift.x(), 3), round(shift.y(), 3))
+        return self.snap_board_point(last - first)
 
     def _draw_track_drag(self, delta):
         if self._connected_drag:
@@ -435,7 +454,7 @@ class BoardCanvasGestures(QGraphicsView):
             if original is None or target is None:
                 return None
             delta = target - original
-            x, y = round(x + delta.x(), 3), round(y + delta.y(), 3)
+            x, y = self.snap_board_point(QPointF(x, y) + delta).toTuple()
         angle = (placement.get("angle", 0) + drag.rotation) % 360
         return {"x": x, "y": y, "angle": angle, "side": placement.get("side")}
 
@@ -540,12 +559,12 @@ class BoardCanvasGestures(QGraphicsView):
             ghost.setPen(pen)
 
     def _draw_route(self, point):
-        cursor = self.board_coordinates(point)
+        cursor = self.board_coordinates(point, snap_decimals=3)
         if cursor is None:
             return
         self._route_cursor = point
         candidate = self._pad_at(point) if self._route_next_layer is None else None
-        target = self._pad_position(candidate) if candidate else (round(cursor.x(), 3), round(cursor.y(), 3))
+        target = self._pad_position(candidate) if candidate else cursor.toTuple()
         paths = {}
 
         def scene(position):
@@ -603,10 +622,9 @@ class BoardCanvasGestures(QGraphicsView):
             self._route_first_layer = self._route_layer
             self._prompt_route_continue()
         elif pad is None or self._route_next_layer is not None:
-            corner = self.board_coordinates(point)
+            corner = self.board_coordinates(point, snap_decimals=3)
             if corner is not None:
-                position = round(corner.x(), 3), round(corner.y(), 3)
-                leg = self._leg_points(position)
+                leg = self._leg_points(corner.toTuple())
                 if leg:
                     self._route_steps.append((leg, self._route_next_layer))
                     if self._route_next_layer is not None:

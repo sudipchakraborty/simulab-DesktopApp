@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-ifstatementconditional",
+  "title": "IfStatementConditional",
+  "category": "05.Control",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/IfStatementConditional.ino"
+  },
+  "availability": "simulation",
+  "notes": "Adjust A0 and watch the reported ADC value. The D13 LED lights above the sketch's threshold of 400.",
+  "pcb": "schematics/IfStatementConditional.simulab-pcb.json",
+  "firmware": {
+    "path": "code/IfStatementConditional.hex",
+    "board": "uno",
+    "sourceSha256": "e1cb2beca080227dd3fb692d54cc5f6e5c269c8ac76ad25fc8852ee617d84b0d"
+  }
+}

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MatrixKeypad, Rs485, ShiftRegister, temperatureSensor, transistor } from "../src/simulab_desktop/runtime/part-electrical.mjs";
-import { MatrixPanel, sevenSegment } from "../src/simulab_desktop/runtime/part-displays.mjs";
+import { MatrixPanel, PassiveLedMatrix, sevenSegment } from "../src/simulab_desktop/runtime/part-displays.mjs";
 import { I2sMicrophone, I2sSink, Speaker, activeBuzzer } from "../src/simulab_desktop/runtime/part-audio.mjs";
 import { SpiCard } from "../src/simulab_desktop/runtime/part-storage.mjs";
 
@@ -12,6 +12,19 @@ test("opposite display polarities and keypad closures", () => {
   assert.equal(sevenSegment(false).update(0, pins).values.segments, "");
   assert.equal(sevenSegment(false).update(0, { COM: 0, C: 5 }).values.segments, "C");
   assert.deepEqual(new MatrixKeypad("1#D").update().contacts, [["R1", "C1"], ["R4", "C3"], ["R4", "C4"]]);
+});
+
+test("passive matrix retains momentary forward-biased pixels through a scan", () => {
+  const matrix = new PassiveLedMatrix(8);
+  assert.equal(matrix.update(0, { R2: 0, C3: 5 }).values.pixels.includes("1"), false);
+  assert.equal(matrix.update(10, { R2: 5, C3: 0 }).values.pixels.split("/")[1], "00100000");
+  const frame = matrix.update(100, { R8: 3.3, C7: 0, C8: null }).values.pixels.split("/");
+  assert.equal(frame[1], "00100000");
+  assert.equal(frame[7], "00000010");
+  assert.equal(matrix.update(30_099, {}).values.pixels.split("/")[7], "00000010");
+  assert.equal(matrix.update(30_100, {}).values.pixels.includes("1"), false);
+  matrix.update(30_101, { R2: 5, C3: 0 });
+  assert.equal(matrix.update(0, {}).values.pixels.includes("1"), false);
 });
 
 test("CD4094 samples CLK, latches, provides both cascade phases, and releases disabled outputs", () => {

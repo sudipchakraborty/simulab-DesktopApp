@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-dimmer",
+  "title": "Dimmer",
+  "category": "04.Communication",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/Dimmer.ino"
+  },
+  "availability": "simulation",
+  "notes": "D9 drives an LED through a 220 Ω series resistor. The sketch uses the numeric value of each incoming byte, so sending A gives PWM value 65. The Arduino sketch also includes optional Processing and Max/MSP companion code.",
+  "pcb": "schematics/Dimmer.simulab-pcb.json",
+  "firmware": {
+    "path": "code/Dimmer.hex",
+    "board": "uno",
+    "sourceSha256": "ada9c93db0c541e8268b6b81c34108bb80c0a08a06d82ec1930103d15a9233b2"
+  }
+}

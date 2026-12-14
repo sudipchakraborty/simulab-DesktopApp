@@ -8,8 +8,10 @@ from PySide6.QtGui import QColor, QImage, QMouseEvent, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QComboBox, QDialog
 import pytest
 
+from simulab_desktop.core import editing
 from simulab_desktop.core.registry import create_registry
 from simulab_desktop.ui.canvas import CircuitScene, CircuitView
+from simulab_desktop.ui.editor_preferences import editor_preferences
 from simulab_desktop.ui.main_window import MainWindow
 from simulab_desktop.ui.model_footprints import ModelFootprintEditor
 from simulab_desktop.ui.schematic_grid import SchematicGridSettings, paint_schematic_grid
@@ -174,6 +176,44 @@ def test_component_drawing_grid_tracks_and_updates_the_schematic_profile(qtbot, 
     window.close()
 
 
+def test_global_grid_resolution_refines_the_live_grid_and_restores_from_profile(qtbot, tmp_path, monkeypatch):
+    registry = create_registry()
+    preferences = editor_preferences()
+    original_resolution = preferences.grid_resolution
+    window = MainWindow(registry, data_dir=tmp_path, restore=False)
+    qtbot.addWidget(window)
+    project = deepcopy(window.project)
+
+    def accept_resolution(dialog):
+        control = dialog.findChild(QComboBox, "globalGridResolution")
+        assert control.currentData() == 1
+        control.setCurrentIndex(control.findData(5))
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(QDialog, "exec", accept_resolution)
+    try:
+        window._edit_global_parameters()
+        assert preferences.grid_resolution == 5
+        assert window.scene.schematic_grid.spacing == 4
+        next(action for action in window.grid_spacing_group.actions() if action.data() == 40).trigger()
+        assert preferences.schematic_grid.spacing == 40
+        assert window.scene.schematic_grid.spacing == 8
+        assert window.project == project and not window.dirty
+        assert json.loads((tmp_path / "settings.json").read_text())["gridResolution"] == 5
+        window.close()
+
+        restored = MainWindow(registry, data_dir=tmp_path, restore=True)
+        qtbot.addWidget(restored)
+        try:
+            assert restored.scene.schematic_grid.spacing == 8
+            assert restored.grid_spacing_group.checkedAction().data() == 40
+        finally:
+            restored.close()
+    finally:
+        window.close()
+        preferences.set_grid_resolution(original_resolution)
+
+
 def _move_pointer(view, position, buttons=Qt.MouseButton.NoButton):
     viewport = view.viewport()
     event = QMouseEvent(QEvent.Type.MouseMove, QPointF(position), QPointF(viewport.mapToGlobal(position)),
@@ -195,6 +235,64 @@ def _wire_grid_view(qtbot, scene):
 
 def _wire_path_points(path):
     return [(point.x, point.y) for point in map(path.elementAt, range(path.elementCount()))]
+
+
+def test_fine_grid_straightens_a_wire_to_an_off_grid_pin_when_moving_the_port(qtbot):
+    registry = create_registry()
+    scene = CircuitScene(registry)
+    view = _wire_grid_view(qtbot, scene)
+    view.cancel_pending_interaction()
+    scene.set_schematic_grid(SchematicGridSettings(spacing=20).with_resolution(10))
+    port = registry.create("input-port", 220, 170)
+    port["properties"]["flipHorizontal"] = True
+    resistor = registry.create("resistor", 450, 113.3)
+    start_pin = {"componentId": port["id"], "pinId": "P"}
+    end_pin = {"componentId": resistor["id"], "pinId": "1"}
+    project = editing.connect({**scene.project, "components": [port, resistor]}, start_pin, end_pin, registry)
+    scene.set_project(project)
+    part = scene.parts[port["id"]]
+    wire, = scene.wires.values()
+    assert len(wire._route) > 2
+
+    tip = scene.pin_position(start_pin)
+    fixed = scene.pin_position(end_pin)
+    body = part.sceneBoundingRect().center()
+    press = view.mapFromScene(body)
+    drop = view.mapFromScene(body + QPointF(24, fixed.y() - tip.y()))
+    qtbot.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=press)
+    _move_pointer(view, drop, Qt.MouseButton.LeftButton)
+    aligned = scene.pin_position(start_pin)
+    assert aligned.y() == pytest.approx(fixed.y())
+    assert _wire_path_points(wire.path()) == [aligned.toTuple(), fixed.toTuple()]
+    assert scene.project == project
+    qtbot.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=drop)
+
+    committed, = scene.wires.values()
+    assert _wire_path_points(committed.path()) == [aligned.toTuple(), fixed.toTuple()]
+    assert scene.project["wires"][0]["to"] == end_pin
+
+
+def test_fine_grid_applies_to_open_connections_and_existing_wire_stretches(qtbot):
+    scene = CircuitScene(create_registry())
+    view = _wire_grid_view(qtbot, scene)
+    scene.set_schematic_grid(SchematicGridSettings(spacing=40).with_resolution(10))
+    viewport = view.viewport()
+    start, end = (view.mapFromScene(point) for point in (QPointF(111, 107), QPointF(301, 109)))
+    qtbot.mousePress(viewport, Qt.MouseButton.LeftButton, pos=start)
+    _move_pointer(view, end, Qt.MouseButton.LeftButton)
+    assert _wire_path_points(scene._draft.path()) == [(112, 108), (300, 108)]
+    qtbot.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=end)
+    view.cancel_pending_interaction()
+
+    start = view.mapFromScene(QPointF(204, 108))
+    end = view.mapFromScene(QPointF(204, 119))
+    qtbot.mousePress(viewport, Qt.MouseButton.LeftButton, pos=start)
+    _move_pointer(view, end, Qt.MouseButton.LeftButton)
+    stretched = _wire_path_points(scene._draft.path())
+    assert stretched == [(112, 108), (112, 120), (300, 120), (300, 108)]
+    qtbot.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=end)
+    wire, = scene.wires.values()
+    assert _wire_path_points(wire.path()) == stretched
 
 
 def test_wire_tool_snaps_open_start_bend_preview_and_end_to_the_grid(qtbot):

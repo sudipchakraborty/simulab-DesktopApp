@@ -85,7 +85,9 @@ def test_service_menu_footprint_editor_uses_selected_component_and_saves_pads(qt
         original_circuit = deepcopy(window.project)
         menu = window.findChild(QMenu, "service-menu")
         assert menu is not None and menu.title().replace("&", "") == "Service"
-        action, pcb_design = menu.actions()
+        actions = {entry.text(): entry for entry in menu.actions()}
+        action, pcb_design = actions["Model Development"], actions["PCB Design"]
+        assert actions["3D simulation"].objectName() == "simulation3dAction"
         assert action.text() == "Model Development" and action.menu() is None
         assert pcb_design.text() == "PCB Design" and pcb_design.menu() is None
         tools = window.findChild(QMenu, "tools-menu")

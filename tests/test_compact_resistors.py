@@ -16,7 +16,7 @@ from simulab_desktop.ui.component_editor import ComponentEditorPanel
     [("resistor", 220), ("resistor-zigzag", 220), ("resistor-rectangle", 220),
      ("resistor-220", 220), ("resistor-470", 470), ("resistor-1000", 1000)],
 )
-def test_stock_resistor_has_a_compact_body_and_wireable_leads(qtbot, kind, value):
+def test_stock_resistor_keeps_its_body_shape_and_wireable_leads(qtbot, kind, value):
     registry = create_registry()
     resistor = registry.create(kind, 200, 160)
     other = registry.create("resistor", 350, 160)
@@ -42,9 +42,8 @@ def test_stock_resistor_has_a_compact_body_and_wireable_leads(qtbot, kind, value
         painter.end()
     assert image.pixelColor(8, 20) != background
     assert image.pixelColor(76, 20) != background
-    assert (image.pixelColor(42, 13) != background) == (kind == "resistor-rectangle")
     assert (image.pixelColor(42, 20) != background) == (kind != "resistor-rectangle")
-    assert all(image.pixelColor(x, 2) == background for x in range(6, 78))
+    assert all(image.pixelColor(x, 0) == background for x in range(6, 78))
 
     view = CircuitView(scene)
     qtbot.addWidget(view)

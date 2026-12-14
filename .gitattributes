@@ -10,5 +10,12 @@
 # Preserve imported byte hashes, firmware provenance, and upstream notices.
 src/simulab_desktop/resources/** -text whitespace=cr-at-eol
 src/simulab_desktop/compiler_runtime/** -text whitespace=cr-at-eol
+examples/**/code/** -text whitespace=cr-at-eol
+examples/**/documents/gerber/** -text whitespace=cr-at-eol
+examples/**/schematics/*.sml binary
+# Keep trailing blanks in the exact upstream library sources used for firmware provenance.
+examples/p11_CrystalBall/code/LiquidCrystal.cpp whitespace=cr-at-eol,-blank-at-eol
+examples/p11_CrystalBall/code/LiquidCrystal.h whitespace=cr-at-eol,-blank-at-eol
+examples/p13_TouchSensorLamp/code/CapacitiveSensor.h whitespace=cr-at-eol,-blank-at-eol
 *.wasm binary
 *.bin binary

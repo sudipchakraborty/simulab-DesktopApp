@@ -19,6 +19,30 @@ def keypad_key_at(point, center_x, center_y):
                  if _key_rect(center_x, center_y, index).contains(point)), None)
 
 
+def paint_passive_led_matrix(painter, bounds, values, *, transparent_body=False):
+    """@brief Paint the scanned dot field over the authored 8×8 package artwork.
+    @param bounds Full symbol drawing rectangle.
+    @param values Native engine frame in row-major order, with rows separated by slashes.
+    """
+    pixel_value = values.get("pixels")
+    pixels = pixel_value.split("/") if isinstance(pixel_value, str) else ()
+    active = QColor("#ff574e")
+    inactive = canvas_stroke("#9f9696") if transparent_body else QColor("#9f9696")
+    radius = min(bounds.width(), bounds.height()) * 0.024
+    painter.save()
+    try:
+        painter.setPen(Qt.PenStyle.NoPen)
+        for row in range(8):
+            line = pixels[row] if row < len(pixels) else ""
+            y = bounds.y() + bounds.height() * (0.22 + row * 0.08)
+            for column in range(8):
+                x = bounds.x() + bounds.width() * (0.255 + column * 0.07)
+                painter.setBrush(active if column < len(line) and line[column] == "1" else inactive)
+                painter.drawEllipse(QPointF(x, y), radius, radius)
+    finally:
+        painter.restore()
+
+
 def paint_native_symbol(painter, kind, x, y, values, properties, *, transparent_body: bool = False):
     """@brief Draw supported parts from resolved values in canvas coordinates.
     @param transparent_body Draw display and keypad surfaces as outlines over the schematic page.

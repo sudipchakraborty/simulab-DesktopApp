@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-p07-keyboard",
+  "title": "p07_Keyboard",
+  "category": "10.StarterKit_BasicKit",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/p07_Keyboard.ino"
+  },
+  "availability": "simulation",
+  "notes": "Press one key at a time. The resistor network sets four distinct ADC values on A0, which the sketch maps to four notes on D8. The lowest key is sensitive to analog offsets and resistor tolerances because the sketch accepts only readings 5 through 10.",
+  "pcb": "schematics/p07_Keyboard.simulab-pcb.json",
+  "firmware": {
+    "path": "code/p07_Keyboard.hex",
+    "board": "uno",
+    "sourceSha256": "f90fe35a26000023262bea2d699156ce090e3ae03b492314881f96a19cde5fb7"
+  }
+}

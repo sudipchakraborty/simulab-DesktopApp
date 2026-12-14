@@ -137,6 +137,7 @@ class SymbolDrawingView(ComponentSymbolView):
         self._display_unit = "mm"
         self._origin = QPointF()
         self._editor_preferences.center_guides_changed.connect(self._refresh_viewport)
+        self._editor_preferences.grid_resolution_changed.connect(self._refresh_viewport)
 
     def set_artwork(self, artwork, selected, *, body_bounds=None, body_style=None, pin_lengths=None,
                     pin_positions=None, pin_appearance=None, pin_labels=None, frame_size=None, pin_definitions=None):
@@ -434,7 +435,7 @@ class SymbolDrawingView(ComponentSymbolView):
 
     def set_grid_spacing_mm(self, spacing_mm):
         """@brief Apply a physical grid pitch to drawing, dragging, and keyboard placement.
-        @param spacing_mm Grid pitch in millimeters, or None for the relative grid.
+        @param spacing_mm Base grid pitch in millimeters, or None for the relative grid.
         """
         self._schematic_grid = None
         self._spacing_mm = spacing_mm
@@ -557,13 +558,15 @@ class SymbolDrawingView(ComponentSymbolView):
                      for ratio in (point.x() / size.width(), point.y() / size.height()))
 
     def _grid_step(self):
+        resolution = self._editor_preferences.grid_resolution
         if self._schematic_grid is not None:
-            spacing = self._schematic_grid.spacing
+            spacing = self._schematic_grid.spacing / resolution
             return spacing, spacing
         if self._spacing_mm is None:
             size = self.symbol_size()
-            return size.width() / _GRID_DIVISIONS, size.height() / _GRID_DIVISIONS
-        step = self._spacing_mm * SYMBOL_UNITS_PER_MM
+            divisions = _GRID_DIVISIONS * resolution
+            return size.width() / divisions, size.height() / divisions
+        step = self._spacing_mm * SYMBOL_UNITS_PER_MM / resolution
         return step, step
 
     def _snapped(self, point):
@@ -1528,7 +1531,8 @@ class SymbolDrawingView(ComponentSymbolView):
         if self._schematic_grid is None:
             self.paint_symbol_grid(painter, rect, self._grid_step())
         else:
-            paint_themed_schematic_grid(painter, rect, self._schematic_grid)
+            resolved = self._schematic_grid.with_resolution(self._editor_preferences.grid_resolution)
+            paint_themed_schematic_grid(painter, rect, resolved)
 
     def _draw_pin_group(self, painter, colors):
         delta = self._pending_pins_delta or QPointF()

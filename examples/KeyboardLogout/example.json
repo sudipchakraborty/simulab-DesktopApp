@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-keyboardlogout",
+  "title": "KeyboardLogout",
+  "category": "09.USB",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/KeyboardLogout.ino"
+  },
+  "availability": "hardware-required",
+  "notes": "The lesson requires simulated or physical native USB HID keyboard support on a Leonardo or Micro. SimuLab does not emulate that interface."
+}

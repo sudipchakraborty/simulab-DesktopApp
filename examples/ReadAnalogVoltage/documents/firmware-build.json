@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named ReadAnalogVoltage. Rename its main sketch to ReadAnalogVoltage.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/ReadAnalogVoltage.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/ReadAnalogVoltage"
+  },
+  "sourceSha256": "9a617b61e7bf0c559192325a303d6869f93e0d75778b1d1ec822ddc082187836",
+  "sourceFileSha256": {
+    "sketch.ino": "b8a2554b9d00cc47041e678be09185b5f6f84b520876b3d7a5d36d235ddc76d2"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "b8a2554b9d00cc47041e678be09185b5f6f84b520876b3d7a5d36d235ddc76d2"
+  },
+  "firmwareSha256": "d87aaa7ef2df76d694aeabafee4ebd5f0daa43f988f5502675cf0749b185b9c6"
+}

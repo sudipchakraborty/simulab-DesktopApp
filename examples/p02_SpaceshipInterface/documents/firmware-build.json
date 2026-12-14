@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named p02_SpaceshipInterface. Rename its main sketch to p02_SpaceshipInterface.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/p02_SpaceshipInterface.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/p02_SpaceshipInterface"
+  },
+  "sourceSha256": "09c40c21cad1fc5377cfd8a87589ae0321e42e4ee81be89078c215b045b2c7d6",
+  "sourceFileSha256": {
+    "sketch.ino": "44853d795a9a06fa48f8d3b185adfade69e82cb110901c1f32a6de13ca058a43"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "44853d795a9a06fa48f8d3b185adfade69e82cb110901c1f32a6de13ca058a43"
+  },
+  "firmwareSha256": "07426b8e7248d384c003e05dff64264aeef450bc075fff9ac9c706cfae611b83"
+}

@@ -120,6 +120,7 @@ class FootprintEditorPanel(QWidget):
         self._kind = ""
         self._pin_labels = {}
         self._pad_scroll = None
+        self._drawing_save = None
         self.directory = Path(directory)
         self._recovery_directory = Path(recovery_directory) if recovery_directory is not None else self.directory / "drafts"
         self.grid_settings = EditorGridSettings(self, spacing_mm=0.5)
@@ -132,9 +133,15 @@ class FootprintEditorPanel(QWidget):
         pads = self._build_pad_panel(compact)
         self.grid_settings.unit_changed.connect(self._set_display_unit)
         self.grid_settings.spacing_changed.connect(self._apply_grid_spacing)
+        self.grid_settings.bind_default_snap(self.snap)
+        self.grid_settings.preferences.grid_resolution_changed.connect(self._apply_grid_spacing)
         self._set_display_unit(self.grid_settings.unit)
         self._apply_grid_spacing()
         split = QSplitter(Qt.Orientation.Vertical if compact else Qt.Orientation.Horizontal)
+        self._canvas_splitter = split
+        self._compact = compact
+        self._expanded = not compact
+        self._pane_sizes = {}
         split.setChildrenCollapsible(False)
         split.addWidget(preview)
         split.addWidget(pads)
@@ -181,6 +188,33 @@ class FootprintEditorPanel(QWidget):
         index = self.component.findData(initial_kind)
         kind = self.component.itemData(max(0, index)) or ""
         self._show_document(Footprint("", kind))
+
+    def set_canvas_expanded(self, expanded: bool, *, save=None) -> None:
+        """@brief Reflow the same footprint draft and inspector for a wider editor window.
+        @param expanded Show the canvas next to its pad controls.
+        @param save Optional command for saving the edited geometry to a component assignment.
+        """
+        self._drawing_save = save
+        self._write_buttons[0].setToolTip("Save this footprint and its mapping to the selected component" if save else "")
+        if not self._compact or expanded == self._expanded:
+            return
+        splitter = self._canvas_splitter
+        sizes = splitter.sizes()
+        if all(sizes):
+            self._pane_sizes[self._expanded] = sizes
+        self._expanded = expanded
+        splitter.setOrientation(Qt.Orientation.Horizontal if expanded else Qt.Orientation.Vertical)
+        splitter.setStretchFactor(0, 1 if expanded else 0)
+        splitter.setStretchFactor(1, 0 if expanded else 1)
+        splitter.setSizes(self._pane_sizes.get(expanded, [680, 350] if expanded else [190, 370]))
+
+    def mark_assignment_saved(self) -> None:
+        """@brief Mark the current geometry as saved in the managed library and keep its undo history."""
+        self._path = self._revision = None
+        self._clean = self.footprint()
+        self._autosaved_draft = None
+        self._notify("Saved the footprint and its mapping for PCB Design.")
+        self.draft_changed.emit()
 
     def set_components(self, components) -> None:
         """@brief Refresh available component and pin choices while preserving the open draft.
@@ -357,7 +391,7 @@ class FootprintEditorPanel(QWidget):
         grid.addWidget(self.grid_controls)
         self.snap = QCheckBox("Snap")
         self.snap.setObjectName("footprintSnap")
-        self.snap.setToolTip("Snap dragged pads to the selected grid. Inspector coordinates stay precise.")
+        self.snap.setToolTip("Snap pad moves and resize handles to the current grid.")
         self.snap.toggled.connect(self._apply_grid_spacing)
         grid.addWidget(self.snap)
         grid.addStretch(1)
@@ -368,9 +402,9 @@ class FootprintEditorPanel(QWidget):
         return pane
 
     def _apply_grid_spacing(self):
-        spacing = self.grid_settings.spacing_mm
+        spacing = self.grid_settings.snap_spacing_mm
         self.preview.set_grid_spacing(spacing)
-        self.preview.set_snap_spacing(spacing if self.snap.isChecked() and spacing is not None else 0.0)
+        self.preview.set_snap_spacing(spacing if self.snap.isChecked() else 0.0)
 
     def _set_display_unit(self, unit):
         for control in (*self._geometry.values(), self.body_width, self.body_height, self.body_line_width):
@@ -886,8 +920,9 @@ class FootprintEditorPanel(QWidget):
         self.message.setText(message)
         self.message.setVisible(bool(message))
 
-    def confirm_leave(self) -> bool:
+    def confirm_leave(self, *, discard: bool = False) -> bool:
         """@brief Prompt to save or discard any edits before replacing or closing the draft.
+        @param discard Restore the last clean geometry when the host keeps this editor alive.
         @return Whether the host can continue closing or replacing the draft.
         """
         if not self.has_unsaved_changes():
@@ -897,9 +932,12 @@ class FootprintEditorPanel(QWidget):
             QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )
-        return choice == QMessageBox.StandardButton.Discard or (
-            choice == QMessageBox.StandardButton.Save and self._save()
-        )
+        if choice == QMessageBox.StandardButton.Discard:
+            if discard:
+                clean = self._clean if self._clean is not None else Footprint("", self._kind)
+                self._show_document(clean, self._path, revision=self._revision)
+            return True
+        return choice == QMessageBox.StandardButton.Save and self._save()
 
     def _new(self):
         if self.confirm_leave():
@@ -977,6 +1015,8 @@ class FootprintEditorPanel(QWidget):
         return True
 
     def _save(self, save_as=False):
+        if not save_as and self._drawing_save is not None:
+            return self._drawing_save()
         return self._write(export=False, save_as=save_as)
 
     def _export(self):

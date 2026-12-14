@@ -40,7 +40,8 @@ def test_symbol_previews_render_filled_terminal_nodes(qtbot, kind):
     pin = next(iter(part.pins.values()))
     image = _paint_terminal(part, pin, include_body=kind == "junction")
     assert image.pixelColor(12, 12).alpha() == 255
-    assert image.pixelColor(17, 12).alpha() == 0
+    assert image.pixelColor(17, 12).alpha() == (255 if kind == "junction" else 0)
+    assert image.pixelColor(21, 12).alpha() == 0
     assert pin.contains(QPointF(4, 0))
 
 
@@ -60,10 +61,13 @@ def test_no_connect_replaces_the_node_with_an_x(qtbot):
     registry = create_registry()
     part = ComponentItem(registry.create("max485"), registry.get("max485"), None)
     pin = next(iter(part.pins.values()))
+    hit_shape = pin.shape()
     pin.set_no_connect(True)
     image = _paint_terminal(part, pin)
-    assert image.pixelColor(8, 8).alpha() > 0
-    assert image.pixelColor(8, 12).alpha() == 0
+    assert image.pixelColor(5, 5).alpha() > 0
+    assert image.pixelColor(4, 12).alpha() == 0
+    assert pin.boundingRect().contains(QPointF(-10, -8))
+    assert pin.shape() == hit_shape
     assert pin.contains(QPointF(4, 0))
 
 
@@ -148,7 +152,7 @@ def test_canvas_keeps_junctions_and_no_connect_marks_visible_at_rest(qtbot):
                 resistor_item.setSelected(selected)
                 cross = _paint_terminal(resistor_item, terminal)
                 assert cross.pixelColor(12, 12) == ink
-                assert cross.pixelColor(8, 8).alpha() > 0 and cross.pixelColor(8, 12).alpha() == 0
+                assert cross.pixelColor(5, 5).alpha() > 0 and cross.pixelColor(4, 12).alpha() == 0
 
 
 def test_canvas_updates_configurable_junction_dot_after_wiring_undo_and_delete(qtbot):
@@ -181,8 +185,10 @@ def test_canvas_updates_configurable_junction_dot_after_wiring_undo_and_delete(q
     try:
         with canvas_theme(DARK_WHITE_PAGE):
             preferences.set_schematic_colors({})
-            red = _paint_terminal(junction, pin).pixelColor(12, 12)
+            dot = _paint_terminal(junction, pin)
+            red = dot.pixelColor(12, 12)
             assert red.alpha() == 255 and red.red() > max(red.green(), red.blue())
+            assert dot.pixelColor(17, 12) == red
 
             preferences.set_schematic_colors({"junctions": "#2148b5"})
             custom_ink = preferences.schematic_colors.color("junctions", canvas_colors()["page"])

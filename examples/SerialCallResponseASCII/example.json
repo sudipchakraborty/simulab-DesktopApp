@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-serialcallresponseascii",
+  "title": "SerialCallResponseASCII",
+  "category": "04.Communication",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/SerialCallResponseASCII.ino"
+  },
+  "availability": "simulation",
+  "notes": "Send a request byte through the Serial Monitor. Adjust A0 and A1 or press D2 to change the comma-separated ASCII response. The initial contact message is 0,0,0.",
+  "pcb": "schematics/SerialCallResponseASCII.simulab-pcb.json",
+  "firmware": {
+    "path": "code/SerialCallResponseASCII.hex",
+    "board": "uno",
+    "sourceSha256": "6b2a0a1b76f4e4705039aaa7ec5920c5766d30e93e2e59a5adc14571ad107ae1"
+  }
+}

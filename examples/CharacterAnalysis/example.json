@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-characteranalysis",
+  "title": "CharacterAnalysis",
+  "category": "08.Strings",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/CharacterAnalysis.ino"
+  },
+  "availability": "simulation",
+  "notes": "Send a character. The sketch reports which ASCII and C character classes apply, such as a digit, alphabetic character, or punctuation. No external circuit is needed.",
+  "firmware": {
+    "path": "code/CharacterAnalysis.hex",
+    "board": "uno",
+    "sourceSha256": "5c7aceb4823665e130f65b3b45a95d21099cc93140edabd31a27297c163115f0"
+  }
+}

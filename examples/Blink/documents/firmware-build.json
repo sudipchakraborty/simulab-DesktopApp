@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named Blink. Rename its main sketch to Blink.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/Blink.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/Blink"
+  },
+  "sourceSha256": "c66373e48569bda61ab736bef316c88a6b9d1c47bdff323ad12ef73570d10ab2",
+  "sourceFileSha256": {
+    "sketch.ino": "b403bd9ac681817799c21407d15a0bc8b238e473f0e294a2c8c5cebd24e54b00"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "b403bd9ac681817799c21407d15a0bc8b238e473f0e294a2c8c5cebd24e54b00"
+  },
+  "firmwareSha256": "b0486f73bf131e0d2b2cc49db0591a8cf96aa885c3ea7405a7d58d61fe86c7d0"
+}

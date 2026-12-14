@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named Knock. Rename its main sketch to Knock.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/Knock.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/Knock"
+  },
+  "sourceSha256": "3638703835df63128c234116d42592ea35066dea3da400ca7a830edab36eead2",
+  "sourceFileSha256": {
+    "sketch.ino": "599e16d84517e88185234dd0ae0ec7af2b0bdf1a12ab9281df2ac09b16f0d7b2"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "599e16d84517e88185234dd0ae0ec7af2b0bdf1a12ab9281df2ac09b16f0d7b2"
+  },
+  "firmwareSha256": "e9e7df4a906e9bbb838b9c0039a36e112dbec50961fa1fca03cded9a6c048d79"
+}

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-asciitable",
+  "title": "ASCIITable",
+  "category": "04.Communication",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/ASCIITable.ino"
+  },
+  "availability": "simulation",
+  "notes": "Open the Serial Monitor before running. The Uno prints a character map with decimal, hexadecimal, octal, and binary values. No external circuit is needed.",
+  "firmware": {
+    "path": "code/ASCIITable.hex",
+    "board": "uno",
+    "sourceSha256": "893bee3504ecafd83e0a8b360d699b7f38cc66c3a55e37f9ea2b80d931001433"
+  }
+}

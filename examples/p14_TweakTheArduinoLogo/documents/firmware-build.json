@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named p14_TweakTheArduinoLogo. Rename its main sketch to p14_TweakTheArduinoLogo.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/p14_TweakTheArduinoLogo.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/p14_TweakTheArduinoLogo"
+  },
+  "sourceSha256": "0fd8367c53d0a3f90a9fdf770033741553860b436372cd10bd92486a37a3cba7",
+  "sourceFileSha256": {
+    "sketch.ino": "1f041745a0ce314f65eae693dc4d3cb4d435ea5e59b291411dda58d595ff58d3"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "1f041745a0ce314f65eae693dc4d3cb4d435ea5e59b291411dda58d595ff58d3"
+  },
+  "firmwareSha256": "de3df3e96a474ca8c25294f3a91a1674cbcd531915ee1f8209abe3a7587b889e"
+}

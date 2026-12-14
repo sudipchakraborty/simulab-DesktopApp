@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named DigitalInputPullup. Rename its main sketch to DigitalInputPullup.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/DigitalInputPullup.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/DigitalInputPullup"
+  },
+  "sourceSha256": "1be5306f3e7ebf943550eb5bce41b74bf18db016c556a1c91e9d6a3787b81860",
+  "sourceFileSha256": {
+    "sketch.ino": "834181ba867b4210c2e64295dafcb8e984b2819394a2b7d551e61fda70459fd0"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "834181ba867b4210c2e64295dafcb8e984b2819394a2b7d551e61fda70459fd0"
+  },
+  "firmwareSha256": "cd8e812365b8d5c0394c1e803e5252b52e43065baae7c7f77e5d96c4e83028b5"
+}

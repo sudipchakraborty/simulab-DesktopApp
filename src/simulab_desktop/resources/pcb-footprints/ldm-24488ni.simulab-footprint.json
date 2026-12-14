@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "name": "LDM-24488NI",
+  "component_kind": "led-matrix-8x8",
+  "description": "Lumex LDM-24488NI Rev C face-up. Pin 1 is the left end of the lower row. Leads are 0.60 mm nominal with 2.54 mm pitch and 45.72 mm row spacing.",
+  "body_width": 60.20,
+  "body_height": 60.20,
+  "pads": [
+    {"number":"1","pin_id":"R5","kind":"through_hole","shape":"rect","x":-8.89,"y":22.86,"width":1.9,"height":1.9,"drill":1.05,"rotation":0},
+    {"number":"2","pin_id":"R7","kind":"through_hole","shape":"circle","x":-6.35,"y":22.86,"width":1.9,"height":1.9,"drill":1.05,"rotation":0},
+    {"number":"3","pin_id":"C2","kind":"through_hole","shape":"circle","x":-3.81,"y":22.86,"width":1.9,"height":1.9,"drill":1.05,"rotation":0},
+    {"number":"4","pin_id":"C3","kind":"through_hole","shape":"circle","x":-1.27,"y":22.86,"width":1.9,"height":1.9,"drill":1.05,"rotation":0},
+    {"number":"5","pin_id":"R8","kind":"through_hole","shape":"circle","x":1.27,"y":22.86,"width":1.9,"height":1.9,"drill":1.05,"rotation":0},
+    {"number":"6","pin_id":"C5","kind":"through_hole","shape":"circle","x":3.81,"y":22.86,"width":1.9,"height":1.9,"drill":1.05,"rotation":0},
+    {"number":"7","pin_id":"R6","kind":"through_hole","shape":"circle","x":6.35,"y":22.86,"width":1.9,"height":1.9,"drill":1.05,"rotation":0},
+    {"number":"8","pin_id":"R3","kind":"through_hole","shape":"circle","x":8.89,"y":22.86,"width":1.9,"height":1.9,"drill":1.05,"rotation":0},
+    {"number":"9","pin_id":"R1","kind":"through_hole","shape":"circle","x":8.89,"y":-22.86,"width":1.9,"height":1.9,"drill":1.05,"rotation":0},
+    {"number":"10","pin_id":"C4","kind":"through_hole","shape":"circle","x":6.35,"y":-22.86,"width":1.9,"height":1.9,"drill":1.05,"rotation":0},
+    {"number":"11","pin_id":"C6","kind":"through_hole","shape":"circle","x":3.81,"y":-22.86,"width":1.9,"height":1.9,"drill":1.05,"rotation":0},
+    {"number":"12","pin_id":"R4","kind":"through_hole","shape":"circle","x":1.27,"y":-22.86,"width":1.9,"height":1.9,"drill":1.05,"rotation":0},
+    {"number":"13","pin_id":"C1","kind":"through_hole","shape":"circle","x":-1.27,"y":-22.86,"width":1.9,"height":1.9,"drill":1.05,"rotation":0},
+    {"number":"14","pin_id":"R2","kind":"through_hole","shape":"circle","x":-3.81,"y":-22.86,"width":1.9,"height":1.9,"drill":1.05,"rotation":0},
+    {"number":"15","pin_id":"C7","kind":"through_hole","shape":"circle","x":-6.35,"y":-22.86,"width":1.9,"height":1.9,"drill":1.05,"rotation":0},
+    {"number":"16","pin_id":"C8","kind":"through_hole","shape":"circle","x":-8.89,"y":-22.86,"width":1.9,"height":1.9,"drill":1.05,"rotation":0}
+  ]
+}

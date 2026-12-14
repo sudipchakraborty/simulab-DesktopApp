@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-stringreplace",
+  "title": "StringReplace",
+  "category": "08.Strings",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/StringReplace.ino"
+  },
+  "availability": "simulation",
+  "notes": "The sketch prints original and modified strings showing both single-character and substring replacement. No external circuit is needed.",
+  "firmware": {
+    "path": "code/StringReplace.hex",
+    "board": "uno",
+    "sourceSha256": "01ffec4dba5dc55e6a3fa888f29718549a89647984b92ef77820853121e75e50"
+  }
+}

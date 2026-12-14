@@ -214,6 +214,12 @@ export class RuntimeSession {
     const part = this.project.components.find(component => component.id === componentId);
     if (!part || ["uno", "nano", "mega2560", "yd-esp32-s3", "serial-monitor", "debugger"].includes(part.kind))
       throw new SessionError("INVALID_DEVICE", "Choose a circuit device; controller changes require a new load session.");
+    if (Object.hasOwn(properties, "knock")) {
+      if (Object.keys(properties).length !== 1 || properties.knock !== true ||
+          !this.desktopDevices.native.knock(componentId, this.devices.timeMicros))
+        throw new SessionError("INVALID_DEVICE", "A knock event needs a piezo pickup and an explicit tap.");
+      return;
+    }
     if (part.kind === "keypad-4x4" && Object.keys(properties).length === 1 && Object.hasOwn(properties, "keys")) {
       try {
         this.desktopDevices.native.setKeys(componentId, properties.keys);
@@ -238,6 +244,13 @@ export class RuntimeSession {
       const load = this.project.components.find(component => component.kind === "resistor" &&
         component.properties.nativeLoadOwner === part.id);
       if (load) load.properties.resistanceOhms = parameters.impedanceOhms;
+    }
+    if (part.kind === "potentiometer") {
+      const fraction = parameters.wiperPercent / 100;
+      for (const load of this.project.components.filter(item => item.properties.nativeWiperOwner === part.id)) {
+        const section = load.properties.nativeWiperEnd === 1 ? fraction : 1 - fraction;
+        load.properties.resistanceOhms = Math.max(1e-6, parameters.resistanceOhms * section);
+      }
     }
     if (["switch", "tactile-switch"].includes(part.kind) && Object.keys(properties).every(key => key === "pressed"))
       this.devices.setButton(componentId, part.properties.pressed === true);

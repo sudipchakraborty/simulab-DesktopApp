@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-stringindexof",
+  "title": "StringIndexOf",
+  "category": "08.Strings",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/StringIndexOf.ino"
+  },
+  "availability": "simulation",
+  "notes": "The example prints the offsets of characters and tags in sample strings using indexOf() and lastIndexOf(). No external circuit is needed.",
+  "firmware": {
+    "path": "code/StringIndexOf.hex",
+    "board": "uno",
+    "sourceSha256": "b54ff4fd0dbad0a7ccf03170a3a05092f9685b93a957358c55d37f68c2e6dea7"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named ADXL3xx. Rename its main sketch to ADXL3xx.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/ADXL3xx.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/ADXL3xx"
+  },
+  "sourceSha256": "2db9e52b9087069d048a12cb72d9372fb17fba217507cc3761f6a8335249f342",
+  "sourceFileSha256": {
+    "sketch.ino": "79c50441eab655417f8053a549a5809deb9a4fe6c68931cbb05334eb873f9355"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "79c50441eab655417f8053a549a5809deb9a4fe6c68931cbb05334eb873f9355"
+  },
+  "firmwareSha256": "202ac05289641590cf42bb8faf19a9ad64f516dc437bb677f7425968f1872f7c"
+}

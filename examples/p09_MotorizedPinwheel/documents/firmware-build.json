@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named p09_MotorizedPinwheel. Rename its main sketch to p09_MotorizedPinwheel.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/p09_MotorizedPinwheel.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/p09_MotorizedPinwheel"
+  },
+  "sourceSha256": "8863829a5a66381779198303426848f66ee7c9ed971f4a2a7f5e7064dafc767f",
+  "sourceFileSha256": {
+    "sketch.ino": "fdb4e10c23aa978091e513cb2850a8671b01b512846ccca8afc59d3a52be517c"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "fdb4e10c23aa978091e513cb2850a8671b01b512846ccca8afc59d3a52be517c"
+  },
+  "firmwareSha256": "538181b4d38d5a89a33536e1d94a6953842c7130e14324b2083ff960ff493b95"
+}

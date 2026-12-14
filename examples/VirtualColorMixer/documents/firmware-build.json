@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named VirtualColorMixer. Rename its main sketch to VirtualColorMixer.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/VirtualColorMixer.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/VirtualColorMixer"
+  },
+  "sourceSha256": "39edff6801fb5e4075072be013a4ec880033d2ea4e01098a0cf0b83ebf12682d",
+  "sourceFileSha256": {
+    "sketch.ino": "d0a0131755e2f5f293a04c4a20ffd78576e21136b3f9cccf137b0a218c58e49c"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "d0a0131755e2f5f293a04c4a20ffd78576e21136b3f9cccf137b0a218c58e49c"
+  },
+  "firmwareSha256": "0938ed451abbd33c4d1bbf026bdb4437ba7dd8f8560ff843c8f6c6843e43acdf"
+}

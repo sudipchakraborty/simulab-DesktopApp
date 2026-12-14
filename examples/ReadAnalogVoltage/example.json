@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-readanalogvoltage",
+  "title": "ReadAnalogVoltage",
+  "category": "01.Basics",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/ReadAnalogVoltage.ino"
+  },
+  "availability": "simulation",
+  "notes": "Change the A0 wiper to vary the input between 0 and 5 V. Read the converted voltage in Serial Monitor.",
+  "pcb": "schematics/ReadAnalogVoltage.simulab-pcb.json",
+  "firmware": {
+    "path": "code/ReadAnalogVoltage.hex",
+    "board": "uno",
+    "sourceSha256": "9a617b61e7bf0c559192325a303d6869f93e0d75778b1d1ec822ddc082187836"
+  }
+}

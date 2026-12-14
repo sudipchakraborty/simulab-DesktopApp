@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-whilestatementconditional",
+  "title": "WhileStatementConditional",
+  "category": "05.Control",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/WhileStatementConditional.ino"
+  },
+  "availability": "simulation",
+  "notes": "Hold D2 high while changing the light on A0 to establish distinct minimum and maximum readings. D13 indicates calibration. Release D2 and vary the light to see the calibrated D9 PWM brightness.",
+  "pcb": "schematics/WhileStatementConditional.simulab-pcb.json",
+  "firmware": {
+    "path": "code/WhileStatementConditional.hex",
+    "board": "uno",
+    "sourceSha256": "465d74630bfab7066f954a72494825fc69cd5eaa5e5894c6c4506c0e54ba3b55"
+  }
+}

@@ -44,6 +44,7 @@ class ComponentSymbolView(QGraphicsView):
         self._crosshair = CanvasCrosshair(self.viewport(), self._editor_preferences)
         if preview_grid:
             self._editor_preferences.schematic_grid_changed.connect(self._refresh_viewport)
+            self._editor_preferences.grid_resolution_changed.connect(self._refresh_viewport)
         self.refresh_theme()
 
     def set_component(self, component, definition):
@@ -118,7 +119,9 @@ class ComponentSymbolView(QGraphicsView):
         """@brief Draw the configured schematic grid behind the component preview."""
         super().drawBackground(painter, rect)
         if self._preview_grid and self._symbol is not None:
-            paint_themed_schematic_grid(painter, rect, self._editor_preferences.schematic_grid)
+            preferences = self._editor_preferences
+            grid = preferences.schematic_grid.with_resolution(preferences.grid_resolution)
+            paint_themed_schematic_grid(painter, rect, grid)
 
     def fit_symbol(self):
         """@brief Show the whole symbol and resume fitting on resize."""

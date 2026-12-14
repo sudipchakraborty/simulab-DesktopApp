@@ -8,12 +8,13 @@ from PySide6.QtGui import QColor, QImage, QImageReader, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QGraphicsItem
 
 from ..core.schematic_images import MAX_SCHEMATIC_IMAGE_BYTES, MAX_SCHEMATIC_IMAGE_PIXELS, SchematicImageStore
+from ..core.schematic_style import ENLARGED_SYMBOL_SCALE
 from ..core.sml_format import MAX_SML_DECODED_BYTES
 from .theme import canvas_colors, schematic_selection_color
 
 
 SCHEMATIC_IMAGE_TOOL = "schematic-image"
-_THUMBNAIL_EDGE = 120
+_THUMBNAIL_EDGE = 120 * ENLARGED_SYMBOL_SCALE
 _RASTER_EDGE_LIMIT = 1024
 
 
@@ -48,7 +49,7 @@ def read_schematic_image_file(path: str | Path) -> QImage:
 def schematic_image_size(image: QImage) -> tuple[float, float]:
     """@brief Size a new schematic illustration in canvas units.
     @param image A nonempty image used to determine the aspect ratio.
-    @return Width and height with a 120-unit longest edge.
+    @return Width and height fitted to the default placement edge length.
     """
     scale = _THUMBNAIL_EDGE / max(image.width(), image.height())
     return image.width() * scale, image.height() * scale

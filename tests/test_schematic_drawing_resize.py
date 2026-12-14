@@ -80,6 +80,17 @@ def test_all_eight_rectangle_handles_snap_and_commit_one_edit(qtbot, start, fini
     assert edits[0]["drawings"] == [resized]
 
 
+def test_rectangle_handle_uses_the_subdivided_canvas_grid(qtbot):
+    drawing = _drawing("rectangle", RECTANGLE)
+    scene, view = _canvas(qtbot, drawing)
+    scene.set_schematic_grid(SchematicGridSettings(spacing=20).with_resolution(10))
+    end = _begin_resize(qtbot, view, (200, 160), (243, 197))
+    resized = {**drawing, "points": [[80, 80], [244, 196]]}
+    assert scene.drawings[drawing["id"]].drawing == resized
+    qtbot.mouseRelease(view.viewport(), LEFT, pos=end)
+    assert scene.project["drawings"] == [resized]
+
+
 @pytest.mark.parametrize(("kind", "points", "start", "finish", "expected"), [
     pytest.param("circle", CIRCLE, (200, 140), (243, 161), [[80, 60], [240, 220]], id="round-side"),
     pytest.param("circle", CIRCLE, (200, 200), (243, 237), [[80, 80], [240, 240]], id="round-corner"),

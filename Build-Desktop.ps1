@@ -13,7 +13,13 @@ try {
     $pcbWorker = Join-Path $PSScriptRoot 'src\simulab_desktop\pcb\kicad_worker.py'
     $routeWorker = Join-Path $PSScriptRoot 'src\simulab_desktop\pcb\autorouting_worker.py'
     $editWorker = Join-Path $PSScriptRoot 'src\simulab_desktop\pcb\design_edit_worker.py'
-    & $pythonExecutable -m PyInstaller --noconfirm --windowed --onedir --name SimuLabDesktop --collect-data simulab_desktop --collect-all shapely --add-data "${pcbWorker}:simulab_desktop/pcb" --add-data "${routeWorker}:simulab_desktop/pcb" --add-data "${editWorker}:simulab_desktop/pcb" --specpath build 'scripts\desktop_entry.py'
+    # Reuse the validated example data copied by the wheel build.
+    $exampleDirectory = Join-Path $PSScriptRoot 'build\lib\simulab_desktop\resources\examples'
+    $exampleAssets = @()
+    if (Test-Path -LiteralPath $exampleDirectory -PathType Container) {
+        $exampleAssets = @('--add-data', "${exampleDirectory}:simulab_desktop/resources/examples")
+    }
+    & $pythonExecutable -m PyInstaller --noconfirm --windowed --onedir --name SimuLabDesktop --collect-data simulab_desktop --collect-all shapely --add-data "${pcbWorker}:simulab_desktop/pcb" --add-data "${routeWorker}:simulab_desktop/pcb" --add-data "${editWorker}:simulab_desktop/pcb" @exampleAssets --specpath build 'scripts\desktop_entry.py'
     if ($LASTEXITCODE -ne 0) { throw 'Native executable build failed.' }
     Copy-Item -LiteralPath 'README.md' -Destination 'dist\SimuLabDesktop\README.md' -Force
     Write-Host 'Built dist\SimuLabDesktop\SimuLabDesktop.exe (keep the whole folder together).'

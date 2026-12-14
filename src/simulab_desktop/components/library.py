@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import tempfile
 
+from ..core.capacitors import CAPACITOR_VARIANT_KINDS
 from ..core.documents import parse_project
 from ..core.designators import normalize_designator_prefix
 from ..core.registry import ComponentRegistry
@@ -35,6 +36,9 @@ _KICAD_PIN_FIELDS = {field.name for field in fields(KiCadPinPresentation)}
 # These layouts share the real modeled terminal identities, while carrying their own
 # drawing dimensions, pad numbering, and carrier footprint.
 _CARRIER_TEMPLATES = (N16R8_KIND, GROUPED_N16R8_KIND)
+_EDITABLE_SYMBOL_ALIASES = CAPACITOR_VARIANT_KINDS | {
+    "resistor-rectangle", "resistor-zigzag", "switch-spst", "switch-toggle", "relay-spdt",
+}
 
 
 def _read_bytes(path: Path) -> bytes:
@@ -153,7 +157,7 @@ class ComponentLibrary:
                                    if (definition := catalog.get(kind)) is not None
                                    and definition.get("engineKind") in self._models}
         presets = {f"led-{color}" for color in LED_COLORS} | {MAGNETIC_SWITCH}
-        eligible = self._models.keys() | self._carrier_templates.keys() | presets
+        eligible = self._models.keys() | self._carrier_templates.keys() | presets | _EDITABLE_SYMBOL_ALIASES
         self._stock_templates = {kind: definition for kind, definition in catalog.items()
                                  if kind in eligible and definition.get("engineKind", kind) in self._models}
         self._designs: dict[str, ComponentDesign] = {}
@@ -178,6 +182,50 @@ class ComponentLibrary:
         @return Detached definitions with the same IDs used for schematic placement.
         """
         return self._registry.definitions
+
+    @property
+    def bundled_catalog(self) -> dict[str, dict]:
+        """@brief Return the bundled data-only definitions before applying local overrides."""
+        return self._registry.stock_definitions
+
+    def portable_design_files(self) -> dict[str, bytes]:
+        """@brief Return a detached snapshot of the saved files currently installed in the catalog."""
+        return {f"{kind}{_FILE_SUFFIX}": contents for kind, contents in self._saved_contents.items()}
+
+    @contextmanager
+    def portable_import(self, files: dict[str, bytes]):
+        """@brief Validate incoming designs while holding the component library's write lock.
+        @param files Canonical component filenames and complete document bytes.
+        @return Context yielding normalized definitions for validation of linked assets.
+        The caller publishes the files while the context is open. Definitions enter the
+        live catalog only when publication succeeds.
+        """
+        if not files:
+            yield {}
+            return
+        self.directory.mkdir(parents=True, exist_ok=True)
+        with _library_write_lock(self.directory):
+            pending = []
+            definitions = {}
+            for name, raw in files.items():
+                if len(raw) > _MAX_BYTES:
+                    raise ValueError(f"Component design file '{name}' is too large.")
+                design, stock_override = _decode_design(raw)
+                if name != f"{design.kind}{_FILE_SUFFIX}":
+                    raise ValueError("The component ID must match its library filename.")
+                previous = self._saved_contents.get(design.kind)
+                if previous is not None and previous != raw:
+                    raise ValueError(f"Component '{design.kind}' conflicts with a saved library design.")
+                definition = self._definition(design, stock_override=stock_override)
+                definition = self._registry.prepare_component_design(
+                    design.kind, definition, replace=previous is not None, stock_override=stock_override,
+                )
+                definitions[design.kind] = definition
+                if previous is None:
+                    pending.append((design, definition, raw, stock_override))
+            yield definitions
+            for design, definition, raw, stock_override in pending:
+                self._install(design, definition, raw, stock_override=stock_override)
 
     @property
     def led_presets(self) -> dict[str, dict]:

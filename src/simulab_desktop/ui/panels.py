@@ -8,7 +8,7 @@ import re
 
 from PySide6.QtCore import QMimeData, QPoint, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QDrag, QFont
-from PySide6.QtWidgets import QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QTabWidget, QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QTabWidget, QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
 
 from ..components import SYMBOL_UNITS_PER_MM
 from ..core.bench import GENERATOR_KIND, GENERATOR_KINDS, GENERATOR_PARAMETERS, PATTERN_KIND, SHAPES
@@ -16,7 +16,9 @@ from ..core.component_captions import caption_defaults
 from .editor_grid import LengthSpinBox, format_length_mm
 from .editor_preferences import editor_preferences
 
-from ..core.ports import MAX_PORT_NAME_LENGTH, NET_FLAG_WIDTH, PORT_KINDS
+from ..core.ports import (MAX_PORT_NAME_LENGTH, NET_FLAG_WIDTH, PORT_KINDS, PORT_SCALE_MAX, PORT_SCALE_MIN,
+                          PORT_SCALE_PROPERTIES, PORT_STROKE_SCALE, PORT_SYMBOL_SCALE, PORT_TEXT_SCALE,
+                          port_default_percent, port_display_percent)
 from ..core.physics_parameters import ILLUMINANCE_PROPERTY, LED_DEFAULTS, PHOTORESISTOR_KIND, parameter_bounds, parameter_presentation
 from ..core.schematic_geometry import CAPTION_PROPERTIES, FLIP_PROPERTIES, LEAD_LENGTH_MAX, LEAD_LENGTH_MIN, lead_length
 from ..core.simulation_exclusion import EXCLUDE_FROM_SIMULATION
@@ -28,6 +30,8 @@ from .value_entry import bind_enter_commit
 
 _BICOLOR_SPELLINGS = re.compile(r"\bbi[- ]?colou?r\b")
 _CAPTION_CHECKBOXES = {"showReference": "Show designator", "showValue": "Show value"}
+_PORT_SCALE_LABELS = {PORT_SYMBOL_SCALE: "Port symbol scale", PORT_TEXT_SCALE: "Port text scale",
+                      PORT_STROKE_SCALE: "Port stroke scale"}
 
 
 def _search_text(value):
@@ -67,15 +71,19 @@ class ComponentTree(QTreeWidget):
 
 
 class LibraryPanel(QWidget):
-    """@brief Search a host-injected registry; double-click or drag to instantiate."""
+    """@brief Search a host-injected registry and edit or place its components.
+    @param edit_actions Optional callback returning the enabled authoring commands for a component kind.
+    """
 
     place_requested = Signal(str)
     preview_requested = Signal(str, QPoint)
     preview_cleared = Signal()
+    edit_requested = Signal(str, str)
 
-    def __init__(self, registry, parent=None):
+    def __init__(self, registry, parent=None, *, edit_actions=None):
         super().__init__(parent)
         self.registry = registry
+        self._edit_actions = edit_actions
         layout = QVBoxLayout(self)
         layout.setContentsMargins(9, 9, 9, 9)
         self.search = QLineEdit()
@@ -97,10 +105,29 @@ class LibraryPanel(QWidget):
         self.tree.itemDoubleClicked.connect(self._place)
         self.tree.component_clicked.connect(self.preview_requested.emit)
         self.tree.currentItemChanged.connect(lambda *_: self.preview_cleared.emit())
+        if edit_actions is not None:
+            self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            self.tree.customContextMenuRequested.connect(self._show_edit_menu)
         layout.addWidget(self.tree)
         self.tree.setToolTip("Double-click or drag a component onto the schematic.")
         self._rows: dict[str, QTreeWidgetItem] = {}
         self.refresh()
+
+    def _show_edit_menu(self, position):
+        row = self.tree.itemAt(position)
+        kind = row.data(0, Qt.ItemDataRole.UserRole) if row is not None else None
+        if not kind:
+            return
+        self.preview_cleared.emit()
+        commands = self._edit_actions(kind)
+        menu = QMenu(self.tree)
+        menu.setObjectName("componentLibraryEditMenu")
+        menu.aboutToHide.connect(menu.deleteLater)
+        for command, label in (("symbol", "Edit Symbol"), ("footprint", "Edit Footprint"), ("mapping", "Edit Mapping")):
+            action = menu.addAction(label)
+            action.setEnabled(command in commands)
+            action.triggered.connect(lambda _checked=False, choice=command: self.edit_requested.emit(kind, choice))
+        menu.popup(self.tree.viewport().mapToGlobal(position))
 
     def refresh(self):
         had_current_item = self.tree.currentItem() is not None
@@ -212,7 +239,10 @@ class InspectorPanel(QWidget):
         visibility = caption_defaults(component["kind"])
         values = {"label": component["label"], "rotation": component["rotation"], EXCLUDE_FROM_SIMULATION: False, **visibility,
                   **component.get("properties", {})}
-        values = {key: value for key, value in values.items() if key not in CAPTION_PROPERTIES | FLIP_PROPERTIES | {NET_FLAG_WIDTH}}
+        excluded = CAPTION_PROPERTIES | FLIP_PROPERTIES | PORT_SCALE_PROPERTIES | {NET_FLAG_WIDTH}
+        values = {key: value for key, value in values.items() if key not in excluded}
+        if component["kind"] in PORT_KINDS:
+            values.update({name: port_display_percent(component, name) for name in _PORT_SCALE_LABELS})
         visibility_labels = {**_CAPTION_CHECKBOXES, "showPinLabels": "Show pin labels"}
         if definition.get("designatorPrefix"):
             values.setdefault("designator", "")
@@ -245,6 +275,14 @@ class InspectorPanel(QWidget):
                 field.setRange(0, 359)
                 field.setSuffix("°")
                 field.setValue(value)
+            elif key in _PORT_SCALE_LABELS:
+                label = _PORT_SCALE_LABELS[key]
+                field = QSpinBox()
+                field.setObjectName(key)
+                field.setRange(PORT_SCALE_MIN, PORT_SCALE_MAX)
+                field.setSuffix("%")
+                field.setValue(value)
+                field.setKeyboardTracking(False)
             elif key == "waveform" and component["kind"] == GENERATOR_KIND:
                 field = QComboBox()
                 field.addItems(SHAPES)
@@ -351,6 +389,8 @@ class InspectorPanel(QWidget):
             elif key == "leadLength":
                 if value != lead_length(component, self.registry.get(component["kind"])) or key in component["properties"]:
                     component["properties"][key] = value
+            elif key in PORT_SCALE_PROPERTIES and value == port_default_percent(component["kind"], key):
+                component["properties"].pop(key, None)
             else:
                 original = component["properties"].get(key)
                 if key in visibility and original is None and value == visibility[key]:
@@ -441,10 +481,18 @@ class InstrumentPanel(QWidget):
         self.input.setPlaceholderText("Firmware UART / S3 guest console input")
         self.input.setMaxLength(4000)
         self.input.returnPressed.connect(self._send)
+        self.line_ending = QComboBox()
+        self.line_ending.setObjectName("serialLineEnding")
+        self.line_ending.setAccessibleName("Serial line ending")
+        self.line_ending.setToolTip("Append a newline (LF), carriage return (CR), or both when sending.")
+        for label, ending in (("No line ending", ""), ("Newline (LF)", "\n"),
+                              ("Carriage return (CR)", "\r"), ("Both (CRLF)", "\r\n")):
+            self.line_ending.addItem(label, ending)
         send = QPushButton("Send")
         send.clicked.connect(self._send)
         row = QHBoxLayout()
         row.addWidget(self.input, 1)
+        row.addWidget(self.line_ending)
         row.addWidget(send)
         controls = QHBoxLayout()
         self.buttons = {}
@@ -499,12 +547,14 @@ class InstrumentPanel(QWidget):
         if self.console.toPlainText() != text:
             self.console.setPlainText(text)
             self.console.verticalScrollBar().setValue(self.console.verticalScrollBar().maximum())
-        self.input.setEnabled(bool(connection.get("transmit")))
+        can_send = bool(connection.get("transmit"))
+        self.input.setEnabled(can_send)
+        self.line_ending.setEnabled(can_send)
         for action, button in self.buttons.items():
             button.setEnabled(bool(identifier) and (action == "clear" or bool(connection.get("debug"))) and not (action == "step" and connection.get("target") == "esp32s3"))
 
     def _send(self):
-        self._action("send", self.input.text())
+        self._action("send", self.input.text() + self.line_ending.currentData())
         self.input.clear()
 
     def _kind(self, component):

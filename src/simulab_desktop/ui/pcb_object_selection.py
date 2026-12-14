@@ -264,9 +264,11 @@ class PcbObjectSelection(QObject):
             item = self._objects[self._ids[0]]
             edge_handle = item.kind == "image" and gesture.handle >= IMAGE_EDGE_HANDLE_START
             target = item.handles[gesture.handle] + delta if edge_handle else board
+            target = self.preview.snap_board_point(target, decimals=4)
             fields, path = item.resize(gesture.handle, target)
             self._draw(path)
             return self._request("resize", **fields)
+        delta = self.preview.snap_board_point(delta, decimals=4)
         transform = QTransform()
         transform.translate(delta.x(), delta.y())
         if gesture.angle:
@@ -275,7 +277,7 @@ class PcbObjectSelection(QObject):
             transform.rotate(-gesture.angle)
             transform.translate(-center.x(), -center.y())
         self._draw(transform.map(self._selected_path))
-        fields = {"dx": round(delta.x(), 4), "dy": round(delta.y(), 4)}
+        fields = {"dx": delta.x(), "dy": delta.y()}
         if gesture.angle:
             return self._request("rotate", **fields, angle=gesture.angle, pivot=center.toTuple())
         return self._request("move", **fields)

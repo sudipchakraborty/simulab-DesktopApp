@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named Arrays. Rename its main sketch to Arrays.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/Arrays.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/Arrays"
+  },
+  "sourceSha256": "9746fe43e792e065e9bac2925bca9eeb26c3217de294ac06f2f07fea88567732",
+  "sourceFileSha256": {
+    "sketch.ino": "4e69a9039171feff735e0638069e33a7d73c271394fd7480bcf3445d882f947c"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "4e69a9039171feff735e0638069e33a7d73c271394fd7480bcf3445d882f947c"
+  },
+  "firmwareSha256": "57420ea0b1e0e64d3f10591d8031c1a753874cecc849e4754f327807fb4a4987"
+}

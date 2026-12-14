@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named StringConstructors. Rename its main sketch to StringConstructors.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/StringConstructors.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/StringConstructors"
+  },
+  "sourceSha256": "7f2e749f4777e8fcf98932e73f103e677966a044a14087e52b435048082acdfa",
+  "sourceFileSha256": {
+    "sketch.ino": "ee2a13444b295a4865adbd290ef48c5180da09a1d44bbcb999f4b314ac6f3ef9"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "ee2a13444b295a4865adbd290ef48c5180da09a1d44bbcb999f4b314ac6f3ef9"
+  },
+  "firmwareSha256": "39a73282a4c2d35b6001e9d664fc384d5221fdfa0cc2033fac745e663f7f7d25"
+}

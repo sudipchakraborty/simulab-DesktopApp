@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named StringCaseChanges. Rename its main sketch to StringCaseChanges.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/StringCaseChanges.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/StringCaseChanges"
+  },
+  "sourceSha256": "acb963037d5b4ac191b993d979703f2a1b0ebac7bbc311eca42d072ff3e862fc",
+  "sourceFileSha256": {
+    "sketch.ino": "9c662cab7f4314891a7c5fd8a002ba887d1287174bdbc15fe3edffe4bd7b299c"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "9c662cab7f4314891a7c5fd8a002ba887d1287174bdbc15fe3edffe4bd7b299c"
+  },
+  "firmwareSha256": "b5c8230ff0575525b6a27d130b6d4b863fca9943c1a4252e746fc8543a32ff95"
+}

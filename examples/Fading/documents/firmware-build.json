@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named Fading. Rename its main sketch to Fading.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/Fading.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/Fading"
+  },
+  "sourceSha256": "39dbe0d6d8e89005f605045cb6c759563def95aefde1efb2d1fc130226d7b932",
+  "sourceFileSha256": {
+    "sketch.ino": "64e65a7492105d2017cd8875a6453013f42d84a5d1bd06f929d1a1ae32d2a272"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "64e65a7492105d2017cd8875a6453013f42d84a5d1bd06f929d1a1ae32d2a272"
+  },
+  "firmwareSha256": "b9cf02577d1426c8e39b1bdd33a4f420524f65660565ee94f1070348a77955f1"
+}

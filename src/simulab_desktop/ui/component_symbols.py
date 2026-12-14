@@ -8,7 +8,10 @@ from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
 
 from ..components.artwork import SymbolPrimitive, encode_symbol_artwork
+from ..core.capacitors import CERAMIC_104_KIND
+from ..core.inline_tools import SHORT_LINK_KIND, VOLTAGE_PROBE_KIND
 from ..core.native_parts import RESISTOR_PRESETS
+from ..core.schematic_style import ENLARGED_SYMBOL_SCALE, SCHEMATIC_STROKE_WIDTH
 from ..core.variants import MAGNETIC_SWITCH, MOMENTARY_SWITCH, SWITCH_VARIANTS
 from .led_symbol_artwork import (COMPACT_LED_HEIGHT, COMPACT_LED_WIDTH, COMPACT_LED_WIRE_Y, SINGLE_LED_KINDS,
                                  compact_led_artwork, paint_addressable_pixels)
@@ -28,9 +31,13 @@ class SchematicLayout:
 
 LATCHING_SWITCHES = SWITCH_VARIANTS - {MOMENTARY_SWITCH}
 STOCK_RESISTOR_KINDS = RESISTOR_PRESETS | {"resistor", "resistor-rectangle", "resistor-zigzag"}
+ENLARGED_TOOL_KINDS = frozenset({SHORT_LINK_KIND, VOLTAGE_PROBE_KIND, "test-pin", CERAMIC_104_KIND,
+                                 "resistor-rectangle", "resistor-zigzag"})
 
 _TWO_PIN_SWITCHES = {"switch-spst", "switch-toggle", MOMENTARY_SWITCH, MAGNETIC_SWITCH}
 _RESISTOR_LAYOUT = SchematicLayout(84, 40, {"1": (0, 20), "2": (84, 20)})
+# Retain the old single-pin fallback frame and terminal for existing projects.
+_TEST_POINT_LAYOUT = SchematicLayout(174, 128, {"1": (0, 58)})
 _LED_LAYOUT = SchematicLayout(COMPACT_LED_WIDTH, COMPACT_LED_HEIGHT, {
     "A": (0, COMPACT_LED_WIRE_Y), "K": (COMPACT_LED_WIDTH, COMPACT_LED_WIRE_Y),
 })
@@ -57,6 +64,7 @@ def _transfer(poles: int, *, relay=False, normally_open_only=False) -> Schematic
 _LAYOUTS = {
     **dict.fromkeys(SINGLE_LED_KINDS, _LED_LAYOUT),
     **dict.fromkeys(STOCK_RESISTOR_KINDS, _RESISTOR_LAYOUT),
+    "test-pin": _TEST_POINT_LAYOUT,
     "switch-spst": _pair("1", "2"),
     "switch-toggle": _pair("1", "2"),
     MAGNETIC_SWITCH: SchematicLayout(118, 58, {"1": (0, 35), "2": (118, 35)}),
@@ -97,35 +105,78 @@ def _trace(painter: QPainter, *points):
     painter.drawPolyline(QPolygonF([QPointF(*point) for point in points]))
 
 
-def _legend(painter, x, y, width, text, *, align=Qt.AlignmentFlag.AlignCenter):
+def _legend(painter, x, y, width, text, *, align=Qt.AlignmentFlag.AlignCenter, scale=1.0):
     painter.save()
     painter.setPen(QColor(canvas_colors()["muted"]))
-    painter.setFont(QFont("Consolas", 8))
-    painter.drawText(QRectF(x, y, width, 18), align | Qt.AlignmentFlag.AlignVCenter, text)
+    font = QFont("Consolas")
+    font.setPointSizeF(8 * scale)
+    painter.setFont(font)
+    painter.drawText(QRectF(x, y, width, 18 * scale), align | Qt.AlignmentFlag.AlignVCenter, text)
     painter.restore()
 
 
-def compact_resistor_artwork(kind: str) -> tuple[SymbolPrimitive, ...]:
+def compact_resistor_artwork(kind: str, *, enlarged: bool = False) -> tuple[SymbolPrimitive, ...]:
     """@brief Build the stock resistor and its leads as editable vector shapes.
     @param kind Stock resistor kind selecting the zigzag or IEC rectangle.
+    @param enlarged Fit a larger stock body between the existing lead endpoints.
     @return Normalized artwork ending at the layout's two electrical terminals.
     """
     layout = _RESISTOR_LAYOUT
     x1, y = layout.pins["1"]
     x2, _ = layout.pins["2"]
-    left, right = x1 + 14, x2 - 14
+    half_height = 7 * ENLARGED_SYMBOL_SCALE if enlarged else 7
+    lead = SCHEMATIC_STROKE_WIDTH if enlarged else 14
+    left, right = x1 + lead, x2 - lead
 
     def shape(shape_kind, coordinates):
         points = tuple((x / layout.width, py / layout.height) for x, py in coordinates)
         return SymbolPrimitive(shape_kind, points)
 
     if kind == "resistor-rectangle":
-        body = shape("rectangle", ((left, y - 7), (right, y + 7)))
+        body = shape("rectangle", ((left, y - half_height), (right, y + half_height)))
     else:
-        offsets = (0, 7, -7, 7, -7, 7, -7, 0)
-        body = shape("polyline", ((left + (right - left) * index / 7, y + offset)
+        offsets = (0, 1, -1, 1, -1, 1, -1, 0)
+        body = shape("polyline", ((left + (right - left) * index / 7, y + offset * half_height)
                                   for index, offset in enumerate(offsets)))
     return shape("line", ((x1, y), (left, y))), body, shape("line", ((right, y), (x2, y)))
+
+
+def enlarge_inline_artwork(kind: str, artwork: tuple) -> tuple:
+    """@brief Enlarge a stock toolbox symbol inside its unchanged terminal frame.
+    @param kind Stock part kind.
+    @param artwork Normalized symbols from the installed catalog.
+    @return Detached artwork with stationary wiring endpoints.
+    """
+    def scale_point(x, y):
+        scale = ENLARGED_SYMBOL_SCALE
+        if kind == VOLTAGE_PROBE_KIND:
+            return .5 + (x - .5) * scale, 1 + (y - 1) * scale
+        if kind == SHORT_LINK_KIND:
+            return .5 + (x - .5) * min(scale, 1.4) if y != .5 else x, .5 + (y - .5) * scale
+        return .5 + (x - .5) * scale, y if y in (0, 1) else .5 + (y - .5) * scale
+
+    return tuple({**shape, "points": tuple(scale_point(*point) for point in shape["points"])} for shape in artwork)
+
+
+def test_point_bounds(layout: SchematicLayout, *, scale: float, show_pin_labels: bool = False) -> QRectF:
+    """@brief Bound the test-point glyph independently of its original rotation frame.
+    @param layout The matched terminal layout.
+    @param scale Drawing multiplier about the fixed connection point.
+    @param show_pin_labels Include the optional terminal label below the glyph.
+    @return Rectangle around the un-stroked glyph and optional label.
+    """
+    x, y = layout.pins["1"]
+    radius = 6 * scale
+    bounds = QRectF(x, y - radius, 25 * scale, 2 * radius)
+    return bounds.united(QRectF(x + 4, y + 4, 20 * scale, 18 * scale)) if show_pin_labels else bounds
+
+
+def _test_point(painter, layout, scale):
+    bounds = test_point_bounds(layout, scale=scale)
+    radius = bounds.height() / 2
+    center = QPointF(bounds.right() - radius, bounds.center().y())
+    painter.drawLine(QLineF(bounds.left(), center.y(), center.x() - radius, center.y()))
+    painter.drawEllipse(center, radius, radius)
 
 
 def _blade(painter, pivot, end, closed):
@@ -258,7 +309,7 @@ def _addressable_led(painter, layout, values, *, show_pin_labels):
 
 def paint_schematic(painter: QPainter, layout: SchematicLayout, component: dict, state: dict,
                     *, lit=False, selected=False, show_captions=True, show_pin_labels=True, symbol_ink=None,
-                    transparent_body: bool = False):
+                    transparent_body: bool = False, enlarged_tool: bool = False):
     """@brief Paint schematic artwork using runtime state without modifying document data.
     @param painter Painter with the component's local coordinate transform.
     @param layout Matched schematic layout with all electrical terminals.
@@ -270,15 +321,18 @@ def paint_schematic(painter: QPainter, layout: SchematicLayout, component: dict,
     @param show_pin_labels Include terminal identifiers without affecting the terminals.
     @param symbol_ink Optional profile color for the compact symbol's strokes.
     @param transparent_body Keep body backgrounds transparent over the schematic page.
+    @param enlarged_tool Use the larger stock toolbox symbol without moving its terminals.
     """
     painter.save()
     colors = canvas_colors()
     kind = component["kind"]
     resistor = kind in STOCK_RESISTOR_KINDS
     selection_ink = schematic_selection_color() if selected else None
+    scale = ENLARGED_SYMBOL_SCALE if enlarged_tool else 1.0
+    stroke_width = SCHEMATIC_STROKE_WIDTH if enlarged_tool else None
     painter.setBrush(Qt.BrushStyle.NoBrush)
     ink = selection_ink or symbol_ink or QColor(colors["ink"])
-    painter.setPen(QPen(ink, 1.8))
+    painter.setPen(QPen(ink, stroke_width or 1.8))
     painter.setFont(QFont("Segoe UI", 9, QFont.Weight.DemiBold))
     if show_captions and not resistor:
         label = painter.fontMetrics().elidedText(component["label"], Qt.TextElideMode.ElideRight, layout.width - 8)
@@ -299,9 +353,11 @@ def paint_schematic(painter: QPainter, layout: SchematicLayout, component: dict,
     elif kind == "ws2812":
         _addressable_led(painter, layout, values, show_pin_labels=show_pin_labels)
     elif resistor:
-        artwork = encode_symbol_artwork(compact_resistor_artwork(kind))
+        artwork = encode_symbol_artwork(compact_resistor_artwork(kind, enlarged=enlarged_tool))
         paint_symbol_artwork(painter, QRectF(0, 0, layout.width, layout.height), artwork, painter.pen().color(),
-                             transparent_body=transparent_body)
+                             transparent_body=transparent_body, stroke_width=stroke_width)
+    elif kind == "test-pin":
+        _test_point(painter, layout, scale)
     elif kind in _TWO_PIN_SWITCHES:
         _two_pin_switch(painter, layout, kind, switch_closed(component, state), transparent_body=transparent_body)
     elif kind in LATCHING_SWITCHES:
@@ -322,7 +378,8 @@ def paint_schematic(painter: QPainter, layout: SchematicLayout, component: dict,
         painter.drawText(QRectF(center - 17, y - 10, 34, 20), Qt.AlignmentFlag.AlignCenter, "+  −")
         if show_captions:
             _legend(painter, 0, 80, layout.width, f"{props.get('voltage', 12):g} V DC")
-    if show_pin_labels and (resistor or kind in _TWO_PIN_SWITCHES or kind == "dc-supply"):
+    if show_pin_labels and (resistor or kind in _TWO_PIN_SWITCHES or kind in ("dc-supply", "test-pin")):
         for pin, (x, y) in layout.pins.items():
-            _legend(painter, 4 if x == 0 else layout.width - 24, y + 4, 20, pin)
+            width = 20 * scale
+            _legend(painter, 4 if x == 0 else layout.width - 4 - width, y + 4, width, pin, scale=scale)
     painter.restore()

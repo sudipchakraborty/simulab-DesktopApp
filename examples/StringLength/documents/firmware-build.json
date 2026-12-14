@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named StringLength. Rename its main sketch to StringLength.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/StringLength.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/StringLength"
+  },
+  "sourceSha256": "615f594146d4d28ea77dca92c4da3304df61a54528a8c6b1800d6c43289674d1",
+  "sourceFileSha256": {
+    "sketch.ino": "c0d2ed335e108ab33c082382ef778cee0379508f637638476cd24051e85450ee"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "c0d2ed335e108ab33c082382ef778cee0379508f637638476cd24051e85450ee"
+  },
+  "firmwareSha256": "abcec919476e9b569c2a84f7d3fce7f4260cf46c86507ebfe96e0b350279463b"
+}

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-p12-knocklock",
+  "title": "p12_KnockLock",
+  "category": "10.StarterKit_BasicKit",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/simulab/sketch.ino",
+    "Servo.cpp": "code/Servo.cpp",
+    "Servo.h": "code/Servo.h",
+    "ServoTimers.h": "code/ServoTimers.h"
+  },
+  "availability": "simulation",
+  "notes": "Run and press D2 to lock the box, then wait for the servo. Double-click the piezo disc three times with a brief pause between taps. Each 0.25 V pulse falls within the original ADC window (greater than 10 and less than 100). Watch the valid knock count in Serial Monitor and the D9 servo unlock. The PCB starter uses the Panasonic EEU-FR1E101 bypass capacitor with its positive lead on 5 V.",
+  "pcb": "schematics/p12_KnockLock.simulab-pcb.json",
+  "firmware": {
+    "path": "code/p12_KnockLock.hex",
+    "board": "uno",
+    "sourceSha256": "d9c0beb6bab790a29085b3912965af1cb267590c7786d90785f6a07a68916b3f"
+  }
+}

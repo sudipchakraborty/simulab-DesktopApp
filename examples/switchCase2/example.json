@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-switchcase2",
+  "title": "switchCase2",
+  "category": "05.Control",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/switchCase2.ino"
+  },
+  "availability": "simulation",
+  "notes": "Send a, b, c, d, or e to set the corresponding D2–D6 LED high. Send another character to switch all five off. Use no line ending so a trailing newline does not immediately clear the LEDs.",
+  "pcb": "schematics/switchCase2.simulab-pcb.json",
+  "firmware": {
+    "path": "code/switchCase2.hex",
+    "board": "uno",
+    "sourceSha256": "80909b4b982517ad2b846463e2291d54e17971d7fa1a9db07aba4181dff7b14f"
+  }
+}

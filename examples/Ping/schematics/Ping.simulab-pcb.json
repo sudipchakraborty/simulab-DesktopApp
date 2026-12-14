@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "name": "Ping",
+    "width": 110,
+    "height": 85,
+    "bindings": {
+      "rangefinder": {
+        "source": "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical",
+        "pins": {
+          "GND": [
+            "1"
+          ],
+          "VCC": [
+            "2"
+          ],
+          "SIG": [
+            "3"
+          ]
+        },
+        "excluded": false
+      }
+    }
+  }
+}

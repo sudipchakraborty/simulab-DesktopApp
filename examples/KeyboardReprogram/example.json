@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-keyboardreprogram",
+  "title": "KeyboardReprogram",
+  "category": "09.USB",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/KeyboardReprogram.ino"
+  },
+  "availability": "hardware-required",
+  "notes": "This example requires a board with native USB keyboard support and a host editor. SimuLab does not emulate the target's USB HID hardware or automate a host editor."
+}

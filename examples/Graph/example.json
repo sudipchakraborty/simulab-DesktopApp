@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-graph",
+  "title": "Graph",
+  "category": "04.Communication",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/Graph.ino"
+  },
+  "availability": "simulation",
+  "notes": "Adjust the potentiometer on A0 to change the ADC values printed to the Serial Monitor. The optional Processing sketch in the source renders those values as a graph.",
+  "pcb": "schematics/Graph.simulab-pcb.json",
+  "firmware": {
+    "path": "code/Graph.hex",
+    "board": "uno",
+    "sourceSha256": "ea503c391eeebf18f36edbaf7d01724688f4be978d59d1f9afc3de64b4c91a90"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-analogreadserial",
+  "title": "AnalogReadSerial",
+  "category": "01.Basics",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/AnalogReadSerial.ino"
+  },
+  "availability": "simulation",
+  "notes": "Change the A0 potentiometer wiper in Properties and read the ADC counts in Serial Monitor at 9600 baud.",
+  "pcb": "schematics/AnalogReadSerial.simulab-pcb.json",
+  "firmware": {
+    "path": "code/AnalogReadSerial.hex",
+    "board": "uno",
+    "sourceSha256": "1dcbd4d7aa46cb5ae7771f0b8af5db5a261746b44024d88aa42eddde9687453a"
+  }
+}

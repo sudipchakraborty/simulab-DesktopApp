@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-stringtoint",
+  "title": "StringToInt",
+  "category": "08.Strings",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/StringToInt.ino"
+  },
+  "availability": "simulation",
+  "notes": "Send digits followed by a newline, for example 123. The sketch accumulates the digits and prints their numeric value at the end of the line.",
+  "firmware": {
+    "path": "code/StringToInt.hex",
+    "board": "uno",
+    "sourceSha256": "961dc8fef1b4181b7635ca9dcb6dcab7e5747409b79c8e351aa00246d545653e"
+  }
+}

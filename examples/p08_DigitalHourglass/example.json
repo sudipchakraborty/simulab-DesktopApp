@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-p08-digitalhourglass",
+  "title": "p08_DigitalHourglass",
+  "category": "10.StarterKit_BasicKit",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/p08_DigitalHourglass.ino"
+  },
+  "availability": "simulation",
+  "notes": "Use the Latched Toggle as the electrical equivalent of the physical D8 tilt switch. The source turns on one LED per ten minutes and clears the group when the switch changes. The official sketch intentionally leaves the end-of-hour behavior unfinished.",
+  "pcb": "schematics/p08_DigitalHourglass.simulab-pcb.json",
+  "firmware": {
+    "path": "code/p08_DigitalHourglass.hex",
+    "board": "uno",
+    "sourceSha256": "1ced1e60d97f111778dc81345ceb7c3e0470c07d73574a0cc732942a6dea25db"
+  }
+}

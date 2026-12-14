@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-tonemultiple",
+  "title": "toneMultiple",
+  "category": "02.Digital",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/toneMultiple.ino"
+  },
+  "availability": "simulation",
+  "notes": "Three individually current-limited speakers reproduce the sketch's sequential D6, D7, and D8 tones.",
+  "pcb": "schematics/toneMultiple.simulab-pcb.json",
+  "firmware": {
+    "path": "code/toneMultiple.hex",
+    "board": "uno",
+    "sourceSha256": "aee50c190aae37d52988759ee1d4d66d70a1e7a9e4405653388fcaee6f4048cd"
+  }
+}

@@ -15,3 +15,6 @@ dist/
 .secrets/
 artifacts/
 *.log
+*.kicad_prl
+*.lck
+examples/**/.simulab-workspace-*.lock

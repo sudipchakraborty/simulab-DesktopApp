@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-stringappendoperator",
+  "title": "StringAppendOperator",
+  "category": "08.Strings",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/StringAppendOperator.ino"
+  },
+  "availability": "simulation",
+  "notes": "The sketch prints String += and concat() examples, including an A0 reading and elapsed milliseconds. Set the potentiometer before starting to change the setup output.",
+  "pcb": "schematics/StringAppendOperator.simulab-pcb.json",
+  "firmware": {
+    "path": "code/StringAppendOperator.hex",
+    "board": "uno",
+    "sourceSha256": "4f4b5f748349aa979404a692f7a7151494ab9d8055d4e2c86fa6b4be855486d2"
+  }
+}

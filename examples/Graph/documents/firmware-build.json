@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named Graph. Rename its main sketch to Graph.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/Graph.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/Graph"
+  },
+  "sourceSha256": "ea503c391eeebf18f36edbaf7d01724688f4be978d59d1f9afc3de64b4c91a90",
+  "sourceFileSha256": {
+    "sketch.ino": "a4ca12b2c9c6a85f7f2e99a83c89f7ad3aab68a57489532c1eed2cd6a0e99c11"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "a4ca12b2c9c6a85f7f2e99a83c89f7ad3aab68a57489532c1eed2cd6a0e99c11"
+  },
+  "firmwareSha256": "160a12e786aad1445894d27bff1e31b7164addc9063079b907830ddf7ebe2c8b"
+}

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-multiserial",
+  "title": "MultiSerial",
+  "category": "04.Communication",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/MultiSerial.ino"
+  },
+  "availability": "hardware-required",
+  "notes": "The source relays bytes between UART0 and UART1. A physical Mega uses D18 (TX1), D19 (RX1), and a shared ground for the second serial device. SimuLab's AVR runtime instantiates UART0 only."
+}

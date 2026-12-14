@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-readasciistring",
+  "title": "ReadASCIIString",
+  "category": "04.Communication",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/ReadASCIIString.ino"
+  },
+  "availability": "simulation",
+  "notes": "Send three comma-separated values followed by a newline, for example 255,64,0. PWM outputs D3, D5, and D6 drive the RGB channels through individual 220 Ω resistors. The sketch also prints hexadecimal channel values.",
+  "pcb": "schematics/ReadASCIIString.simulab-pcb.json",
+  "firmware": {
+    "path": "code/ReadASCIIString.hex",
+    "board": "uno",
+    "sourceSha256": "f924e90b1969df1e202502ea3de3e0577128eea381879b993a00dbae37627c01"
+  }
+}

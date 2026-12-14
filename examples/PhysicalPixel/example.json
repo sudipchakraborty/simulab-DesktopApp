@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-physicalpixel",
+  "title": "PhysicalPixel",
+  "category": "04.Communication",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/PhysicalPixel.ino"
+  },
+  "availability": "simulation",
+  "notes": "Send H through the Serial Monitor to turn on the D13 LED, or send L to turn it off. The LED uses a 220 Ω series resistor.",
+  "pcb": "schematics/PhysicalPixel.simulab-pcb.json",
+  "firmware": {
+    "path": "code/PhysicalPixel.hex",
+    "board": "uno",
+    "sourceSha256": "0c0d9c2379d02a6437b1606c967070cbf01cff6735c0c163bd0d8a5c67a804f3"
+  }
+}

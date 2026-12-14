@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .inline_tools import SHORT_LINK_KIND
+from .schematic_style import ENLARGED_SYMBOL_PERCENT, SCHEMATIC_STROKE_WIDTH
 from .sheets import component_sheet_id
 
 NET_LABEL_KIND = "net-label"
@@ -23,6 +24,15 @@ NET_FLAG_KINDS = NET_MARKER_KINDS - {NET_LABEL_KIND}
 NET_FLAG_WIDTH = "netFlagWidth"
 NET_FLAG_MIN_WIDTH = 44
 NET_FLAG_MAX_WIDTH = 1600
+PORT_SYMBOL_SCALE = "portSymbolScale"
+PORT_TEXT_SCALE = "portTextScale"
+PORT_STROKE_SCALE = "portStrokeScale"
+PORT_SCALE_PROPERTIES = frozenset({PORT_SYMBOL_SCALE, PORT_TEXT_SCALE, PORT_STROKE_SCALE})
+PORT_SCALE_DEFAULT = 100
+PORT_SCALE_MIN = 25
+PORT_SCALE_MAX = 600
+LABELED_PORT_STROKE_WIDTH = 2.4
+POWER_PORT_STROKE_WIDTH = 1.6
 LABELED_PORT_KINDS = SIGNAL_PORT_KINDS | NET_MARKER_KINDS
 GROUND_PORT_KINDS = frozenset(("power-ground", *_PASSIVE_GROUND_NAMES))
 SUPPLY_PORT_KINDS = frozenset(PORT_DEFAULT_NETS) - GROUND_PORT_KINDS
@@ -65,6 +75,50 @@ def port_net_name(component: dict) -> str:
     if component["kind"] not in PORT_KINDS:
         return ""
     return component.get("properties", {}).get("netName", PORT_DEFAULT_NETS.get(component["kind"], "")).strip()
+
+
+def _base_port_stroke_width(kind: str) -> float:
+    return LABELED_PORT_STROKE_WIDTH if kind in LABELED_PORT_KINDS else POWER_PORT_STROKE_WIDTH
+
+
+def port_default_percent(kind: str, property_name: str) -> int:
+    """@brief Return the default appearance percentage for a port property.
+    @param kind Registered component kind.
+    @param property_name Stable symbol, text, or stroke scale property.
+    @return The default percentage used by the renderer and inspector.
+    """
+    if kind in PORT_KINDS:
+        if property_name in (PORT_SYMBOL_SCALE, PORT_TEXT_SCALE):
+            return ENLARGED_SYMBOL_PERCENT
+        if property_name == PORT_STROKE_SCALE:
+            return round(SCHEMATIC_STROKE_WIDTH / _base_port_stroke_width(kind) * PORT_SCALE_DEFAULT)
+    return PORT_SCALE_DEFAULT
+
+
+def port_display_percent(component: dict, property_name: str) -> int:
+    """@brief Resolve a port appearance percentage, including saved overrides.
+    @param component Schematic instance with optional validated appearance properties.
+    @param property_name Stable symbol, text, or stroke scale property.
+    @return The saved percentage or the current default for this port kind.
+    """
+    return component.get("properties", {}).get(property_name, port_default_percent(component["kind"], property_name))
+
+
+def port_display_scale(component: dict, property_name: str) -> float:
+    """@brief Convert a port's effective appearance percentage to a drawing multiplier.
+    @param component Schematic instance with optional validated appearance properties.
+    @param property_name Stable symbol, text, or stroke scale property.
+    @return The effective value as a multiplier of the base artwork.
+    """
+    return port_display_percent(component, property_name) / PORT_SCALE_DEFAULT
+
+
+def port_stroke_width(component: dict) -> float:
+    """@brief Resolve a port's visible line weight in schematic units.
+    @param component Placed port with optional appearance overrides.
+    @return Stroke width independent of symbol size or orientation.
+    """
+    return _base_port_stroke_width(component["kind"]) * port_display_scale(component, PORT_STROKE_SCALE)
 
 
 def named_port_groups(components: list[dict]) -> dict[str, list[str]]:

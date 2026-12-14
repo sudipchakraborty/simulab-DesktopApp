@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-adxl3xx",
+  "title": "ADXL3xx",
+  "category": "06.Sensors",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/ADXL3xx.ino"
+  },
+  "availability": "simulation",
+  "notes": "Adjust X, Y, and Z acceleration in the breakout's Properties and compare the three ADC readings in Serial Monitor. This lab powers a regulated breakout from the 5 V rail. The original A4/A5 software power pins stay unconnected.",
+  "pcb": "schematics/ADXL3xx.simulab-pcb.json",
+  "firmware": {
+    "path": "code/ADXL3xx.hex",
+    "board": "uno",
+    "sourceSha256": "2db9e52b9087069d048a12cb72d9372fb17fba217507cc3761f6a8335249f342"
+  }
+}

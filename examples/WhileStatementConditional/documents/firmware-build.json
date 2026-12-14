@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named WhileStatementConditional. Rename its main sketch to WhileStatementConditional.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/WhileStatementConditional.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/WhileStatementConditional"
+  },
+  "sourceSha256": "465d74630bfab7066f954a72494825fc69cd5eaa5e5894c6c4506c0e54ba3b55",
+  "sourceFileSha256": {
+    "sketch.ino": "70c20ec1afa2f7abf51698133f456ecb39786190bdbfc78a1b23490ddf53202b"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "70c20ec1afa2f7abf51698133f456ecb39786190bdbfc78a1b23490ddf53202b"
+  },
+  "firmwareSha256": "0c3a29c93d007b498fd457cb7a67d2de9ebffc23275fb9318a8d73b739239c51"
+}

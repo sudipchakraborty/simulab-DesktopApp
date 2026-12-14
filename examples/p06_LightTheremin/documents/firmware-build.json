@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named p06_LightTheremin. Rename its main sketch to p06_LightTheremin.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/p06_LightTheremin.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/p06_LightTheremin"
+  },
+  "sourceSha256": "4226938cc729da943f14c6bfc515efae8644da3fac0b1c77b9c3596c4193b7ca",
+  "sourceFileSha256": {
+    "sketch.ino": "50a533f975adbdc8183251886912c4cabad2f265e2096d75a393782d955bd0f7"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "50a533f975adbdc8183251886912c4cabad2f265e2096d75a393782d955bd0f7"
+  },
+  "firmwareSha256": "b4a9909e4222519e996c1ee7a59419d965caac051647f1cd47dcdfd8ec2c0dbd"
+}

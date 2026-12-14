@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.6",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.6",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.6.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named Ping. Rename its main sketch to Ping.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/Ping.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/Ping"
+  },
+  "sourceSha256": "0fd4ecfac20871c7e2703c84cf1c222bb7c572fb964e2762cab8fd7cbe078301",
+  "sourceFileSha256": {
+    "sketch.ino": "81af1ff5840b5c658b5f4429c91e25cdf1512c0b43dc830a5848ac5caf2fa57c"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "81af1ff5840b5c658b5f4429c91e25cdf1512c0b43dc830a5848ac5caf2fa57c"
+  },
+  "firmwareSha256": "ff64c20e973b8318ddd4993fdcf6814f3ae279197061d4f2fe9db277fb2220ee"
+}

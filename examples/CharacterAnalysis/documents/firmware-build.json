@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named CharacterAnalysis. Rename its main sketch to CharacterAnalysis.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/CharacterAnalysis.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/CharacterAnalysis"
+  },
+  "sourceSha256": "5c7aceb4823665e130f65b3b45a95d21099cc93140edabd31a27297c163115f0",
+  "sourceFileSha256": {
+    "sketch.ino": "305b5aa4b8389541feb61b8daab2221cab436c6c46867c590010b861ac03ffa4"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "305b5aa4b8389541feb61b8daab2221cab436c6c46867c590010b861ac03ffa4"
+  },
+  "firmwareSha256": "752001b555b844164291f5625de1a6d69a6992088d393dad6ddf4dfafd7b3385"
+}

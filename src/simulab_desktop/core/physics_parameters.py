@@ -28,8 +28,15 @@ _LABELS = {
     "variant": "Logic-family variant",
     "ratedVoltage": "Rated voltage (V)",
     "ratedRpm": "Rated speed (rpm)",
+    "windingInductanceH": "Winding inductance (H)",
     "resistance": "Winding resistance (Ω)",
     "resistanceOhms": "Resistance (Ω)",
+    "wiperPercent": "Wiper position (%)",
+    "accelerationXG": "X acceleration (g)",
+    "accelerationYG": "Y acceleration (g)",
+    "accelerationZG": "Z acceleration (g)",
+    "distanceCm": "Target distance (cm)",
+    "knockVoltage": "Knock peak (V)",
     CAPACITANCE_PROPERTY: "Capacitance (nF)",
     "inertia": "Rotor inertia (kg·m²)",
     "load": "Load damping",
@@ -88,6 +95,7 @@ _HELP = {
     "minimumVisibleCurrentMa": "The symbol lights at this forward current. Changing this threshold does not change the electrical current.",
     "color": "Color of the light when the LED is on. The Appearance tab controls the symbol itself.",
     "voltage": "Fixed DC potential between the POS and NEG terminals.",
+    "wiperPercent": "Position along the resistance from terminal 1 to terminal 3.",
     ILLUMINANCE_PROPERTY: "Incident light on the photoresistor. Higher values lower its resistance. Set 0 lux for darkness.",
     "activeLow": "Energize the relay driver when its control input is low.",
     "logic3v3": "Use the relay model's lower logic-high threshold for 3.3 V controls.",
@@ -95,6 +103,7 @@ _HELP = {
     "variant": "Choose HC or B for the modeled multiplexer logic family.",
     "address": "7-bit bus address entered as a decimal integer.",
     "stalled": "Hold shaft speed at zero while the motor remains electrically connected.",
+    "windingInductanceH": "Approximate winding inductance for a motor with a parallel 1N4007 flyback diode. Zero uses the standard motor model.",
     "load": "Viscous load coefficient used by the motor model. A higher value increases resisting torque at a given speed.",
     "rangeV": "Readings outside the configured voltage range are reported as over range.",
     "rangeA": "Readings outside the configured current range are reported as over range.",
@@ -145,6 +154,12 @@ def parameter_bounds(key: str) -> tuple[float, float] | None:
         return ILLUMINANCE_BOUNDS
     if key == CAPACITANCE_PROPERTY:
         return CAPACITANCE_BOUNDS_NF
+    if key == "wiperPercent":
+        return (0, 100)
+    if key == "distanceCm":
+        return (3, 300)
+    if key == "knockVoltage":
+        return (0.05, 4.9)
     return led_parameter_bounds(key)
 
 

@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named tonePitchFollower. Rename its main sketch to tonePitchFollower.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/tonePitchFollower.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/tonePitchFollower"
+  },
+  "sourceSha256": "20e2c095c6efa3fb1015955d9cf0d9d9202a7c4ebde2f369f4e18b6b17d80711",
+  "sourceFileSha256": {
+    "sketch.ino": "2527028df6dc43bf9a40883a20537133ecae417b0818d1051a9312a2c238ae53"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "2527028df6dc43bf9a40883a20537133ecae417b0818d1051a9312a2c238ae53"
+  },
+  "firmwareSha256": "8430ca91c06c7245c33b27a89855111572aabcbd22aa3b5425be2b3de02a47c6"
+}

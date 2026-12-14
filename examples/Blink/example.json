@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-blink",
+  "title": "Blink",
+  "category": "01.Basics",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/Blink.ino"
+  },
+  "availability": "simulation",
+  "notes": "The external LED is in series with 220 Ω on D13. The bundled carrier also has an unused auxiliary switch on D2. The original sketch alternates D13 every second.",
+  "pcb": "schematics/Blink.simulab-pcb.json",
+  "firmware": {
+    "path": "code/Blink.hex",
+    "board": "uno",
+    "sourceSha256": "c66373e48569bda61ab736bef316c88a6b9d1c47bdff323ad12ef73570d10ab2"
+  }
+}

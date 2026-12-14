@@ -55,6 +55,7 @@ _ALIASES = {
     "capacitor-electrolytic-chamfered": ("Electrolytic Capacitor (Chamfered Plate)", True, _CHAMFERED),
     "capacitor-electrolytic-nested": ("Electrolytic Capacitor (Nested Plates)", True, _RECTANGLE),
 }
+CAPACITOR_VARIANT_KINDS = frozenset(_ALIASES)
 CAPACITOR_FOOTPRINT_ALIASES = {
     CAPACITOR_MODEL: CERAMIC_104_KIND,
     **{kind: ELECTROLYTIC_KIND if polarized else CERAMIC_104_KIND
@@ -72,7 +73,9 @@ def capacitor_aliases(base: dict) -> dict[str, dict]:
         definition = deepcopy(base)
         definition.update(name=name, engineKind=CAPACITOR_MODEL)
         if artwork:
-            definition["symbol"]["artwork"] = deepcopy(artwork)
+            definition["symbol"]["artwork"] = [
+                {**shape, "points": [list(point) for point in shape["points"]]} for shape in artwork
+            ]
         if polarized:
             definition["pins"][0]["label"], definition["pins"][1]["label"] = "+", "−"
             definition["defaultProperties"][CAPACITANCE_PROPERTY] = 10_000.0

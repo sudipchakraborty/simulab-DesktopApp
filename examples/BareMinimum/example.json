@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-bareminimum",
+  "title": "BareMinimum",
+  "category": "01.Basics",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/BareMinimum.ino"
+  },
+  "availability": "simulation",
+  "notes": "This empty starter intentionally produces no serial output or visible change.",
+  "firmware": {
+    "path": "code/BareMinimum.hex",
+    "board": "uno",
+    "sourceSha256": "a8fdd5a76d384ed43e256d6c78553045e90f92877f8b9050990e46e619736440"
+  }
+}

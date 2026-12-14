@@ -276,7 +276,7 @@ class PcbDrawingTools(QWidget):
             path.addRect(QRectF(cursor.x() - .25, cursor.y() - .25, .5, .5))
         elif points:
             if kind in _CONSTRAINED:
-                points[-1], cursor = _drawing_endpoints(kind, points[-1], cursor, modifiers, dragging=dragging)
+                points[-1], cursor = self._constrained_points(points[-1], cursor, modifiers, dragging=dragging)
             first = points[0]
             if kind == "rectangle":
                 path.addRect(QRectF(first, cursor).normalized())
@@ -313,13 +313,17 @@ class PcbDrawingTools(QWidget):
         else:
             self._ghost.setPath(mapped)
 
-    @staticmethod
-    def _xy(point):
-        return round(point.x(), 4), round(point.y(), 4)
+    def _constrained_points(self, anchor, cursor, modifiers, *, dragging):
+        first, last = _drawing_endpoints(self._kind, anchor, cursor, modifiers, dragging=dragging)
+        if first != anchor:
+            first = self._preview.snap_board_point(first, decimals=4)
+        if last != cursor:
+            last = self._preview.snap_board_point(last, decimals=4)
+        return first, last
 
     def _finish(self):
         kind = self._kind
-        points = tuple(map(self._xy, self._points))
+        points = tuple(point.toTuple() for point in self._points)
         if kind in _VERTICES and len(points) < _VERTICES[kind]:
             self._set_hint(f"Place at least {_VERTICES[kind]} vertices.")
             return
@@ -341,8 +345,8 @@ class PcbDrawingTools(QWidget):
         if self._points:
             anchor = self._points[-1]
             if self._kind in _CONSTRAINED:
-                anchor, cursor = _drawing_endpoints(self._kind, anchor, cursor, modifiers, dragging=dragging)
-            if self._xy(cursor) == self._xy(anchor):
+                anchor, cursor = self._constrained_points(anchor, cursor, modifiers, dragging=dragging)
+            if cursor == anchor:
                 return
             self._points[-1] = anchor
         self._points.append(cursor)
@@ -386,7 +390,7 @@ class PcbDrawingTools(QWidget):
         if not self._kind or not self._ready:
             return super().eventFilter(watched, event)
         if event_type == QEvent.Type.MouseMove and not event.buttons() & Qt.MouseButton.RightButton:
-            self._cursor = self._preview.board_coordinates(event.position().toPoint())
+            self._cursor = self._preview.board_coordinates(event.position().toPoint(), snap_decimals=4)
             self._show_preview(self._cursor, event.modifiers(), dragging=bool(event.buttons() & Qt.MouseButton.LeftButton))
             return True
         if event_type not in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease, QEvent.Type.MouseButtonDblClick):
@@ -394,7 +398,7 @@ class PcbDrawingTools(QWidget):
         if event.button() != Qt.MouseButton.LeftButton:
             return super().eventFilter(watched, event)
         position = event.position().toPoint()
-        cursor = self._preview.board_coordinates(position)
+        cursor = self._preview.board_coordinates(position, snap_decimals=4)
         if event_type == QEvent.Type.MouseButtonPress:
             self._preview.setFocus(Qt.FocusReason.MouseFocusReason)
             self._press = (position, cursor) if cursor is not None else None

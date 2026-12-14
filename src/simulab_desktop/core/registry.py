@@ -354,6 +354,7 @@ def create_registry(plugin_paths: Iterable[str | Path] = ()) -> ComponentRegistr
     registry = ComponentRegistry(RESOURCES / "catalog.json", additional_definitions=DEFINITIONS)
     registry.register(DS3231_MODULE_KIND, ds3231_module_definition(registry.get("ds3231")))
     registry._definitions["led"]["defaultProperties"].update(LED_DEFAULTS)
+    registry._definitions["dc-motor"]["defaultProperties"]["windingInductanceH"] = 0
     nano = registry._definitions["nano"]
     nano["description"] = "ATmega328P at 16 MHz with eight ADC inputs. A6 and A7 are analog inputs only."
     for pin in nano["pins"]:

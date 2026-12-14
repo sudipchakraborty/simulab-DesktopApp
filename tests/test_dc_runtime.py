@@ -71,6 +71,42 @@ def test_boardless_led_tracks_press_release_and_polarity(bridge):
     assert reply["projection"]["ledStates"]["led"] is False
 
 
+def test_power_switch_flyback_carries_stored_winding_current_after_turn_off(bridge):
+    project = _circuit(
+        {"battery": "dc-supply", "gate-supply": "dc-supply", "button": "switch-push-to-on",
+         "bias": "resistor", "driver": "irf520", "motor": "dc-motor", "flyback": "diode-1n4007"},
+        [
+            ("battery", "NEG", "gate-supply", "NEG"), ("battery", "NEG", "driver", "S"),
+            ("battery", "NEG", "bias", "2"), ("gate-supply", "POS", "button", "1"),
+            ("button", "2", "driver", "G"), ("driver", "G", "bias", "1"),
+            ("battery", "POS", "motor", "POS"), ("motor", "POS", "flyback", "K"),
+            ("motor", "NEG", "driver", "D"), ("driver", "D", "flyback", "A"),
+        ],
+        {"battery": {"voltage": 9}, "gate-supply": {"voltage": 5}, "bias": {"resistanceOhms": 10000},
+         "motor": {"ratedVoltage": 9, "ratedRpm": 9000, "resistance": 18, "windingInductanceH": .002}},
+    )
+    bridge.session = 1
+    opened = bridge.command("load-bench", project=project)
+    assert opened["type"] == "snapshot", opened
+    assert opened["projection"]["components"]["motor"]["values"]["currentA"] == 0
+    bridge.command("device", componentId="button", properties={"pressed": True})
+    energized = bridge.command("run", cycles=48)["projection"]["components"]
+    current = energized["motor"]["values"]["currentA"]
+    assert .4 < current < .5
+    assert energized["driver"]["values"]["channelCurrentA"] == pytest.approx(current)
+    assert energized["flyback"]["values"]["forwardCurrentA"] == 0
+
+    edge = bridge.command("device", componentId="button", properties={"pressed": False})["projection"]
+    assert not edge["issues"]
+    released = edge["components"]
+    assert released["driver"]["values"]["conducting"] is False
+    assert released["flyback"]["values"]["forwardCurrentA"] == pytest.approx(current, rel=.001)
+    assert released["driver"]["values"]["drainSourceV"] == pytest.approx(9.65 + .45 * current, rel=.001)
+    decayed = bridge.command("run", cycles=12)["projection"]["components"]
+    assert decayed["motor"]["values"]["currentA"] == pytest.approx(0, abs=.001)
+    assert decayed["flyback"]["values"]["forwardCurrentA"] == 0
+
+
 def test_led_defaults_control_real_current_and_visible_threshold(bridge):
     project = _led_branch()
     next(part for part in project["components"] if part["id"] == "button")["properties"]["pressed"] = True

@@ -3,10 +3,11 @@
 from dataclasses import replace
 
 from PySide6.QtCore import QObject, QSignalBlocker, Qt, Signal
-from PySide6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QLineEdit, QWidget
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QLineEdit,
+                               QWidget)
 
 from ..core.units import SYMBOL_UNITS_PER_MM
-from .editor_preferences import editor_preferences
+from .editor_preferences import DEFAULT_GRID_RESOLUTION, editor_preferences
 from .schematic_grid import GRID_SPACINGS, GRID_STYLES, SchematicGridSettings
 
 
@@ -61,11 +62,24 @@ class EditorGridSettings(QObject):
 
     @property
     def spacing_mm(self) -> float | None:
-        """@brief Return the physical resolution, or None for automatic spacing."""
+        """@brief Return the selected base spacing, or None for automatic spacing."""
         grid = self.schematic_grid
         if grid is not None:
             return grid.spacing / SYMBOL_UNITS_PER_MM
         return self._spacing_mm
+
+    @property
+    def snap_spacing_mm(self) -> float | None:
+        """@brief Return the effective snap spacing, or None for the canvas's automatic grid."""
+        spacing = self.spacing_mm
+        return self.refine_spacing_mm(spacing) if spacing is not None else None
+
+    def refine_spacing_mm(self, spacing_mm: float) -> float:
+        """@brief Apply the global grid subdivisions to a physical base spacing.
+        @param spacing_mm Unsubdivided grid pitch in millimetres.
+        @return Effective snap interval in millimetres.
+        """
+        return spacing_mm / self.preferences.grid_resolution
 
     @property
     def schematic_grid(self) -> SchematicGridSettings | None:
@@ -101,6 +115,23 @@ class EditorGridSettings(QObject):
         grid = self.schematic_grid
         if grid is not None and style in GRID_STYLES:
             self.preferences.set_schematic_grid(replace(grid, style=style))
+
+    def bind_default_snap(self, toggle: QAbstractButton) -> None:
+        """@brief Default to snapping on a refined grid until the user chooses locally.
+        @param toggle Checkable Snap control owned by the same editor as these settings.
+        """
+        self._snap_toggle = toggle
+        self._snap_manually_set = False
+        toggle.clicked.connect(self._remember_snap_choice)
+        self.preferences.grid_resolution_changed.connect(self._apply_snap_default)
+        self._apply_snap_default(self.preferences.grid_resolution)
+
+    def _remember_snap_choice(self) -> None:
+        self._snap_manually_set = True
+
+    def _apply_snap_default(self, resolution: int) -> None:
+        if not self._snap_manually_set:
+            self._snap_toggle.setChecked(resolution > DEFAULT_GRID_RESOLUTION)
 
     def _refresh_schematic_grid(self, grid):
         self.spacing_changed.emit(grid.spacing / SYMBOL_UNITS_PER_MM)
@@ -149,6 +180,7 @@ class EditorGridControls(QWidget):
         self.resolution.currentIndexChanged.connect(self._select_spacing)
         settings.unit_changed.connect(self._display_unit)
         settings.spacing_changed.connect(self._display_spacing)
+        settings.preferences.grid_resolution_changed.connect(self._refresh_resolutions)
 
     def _select_spacing(self, index: int) -> None:
         if index >= 0:
@@ -162,13 +194,19 @@ class EditorGridControls(QWidget):
         with QSignalBlocker(self._style):
             self._style.setCurrentIndex(self._style.findData(settings.style))
 
+    def _refresh_resolutions(self) -> None:
+        self._display_unit(self.settings.unit)
+
     def _display_unit(self, unit: str) -> None:
         with QSignalBlocker(self.units), QSignalBlocker(self.resolution):
             self.units.setCurrentText(unit)
             self.resolution.clear()
             decimals = 4 if self.settings.schematic_grid is not None and unit == "mm" else 3
+            if self.settings.preferences.grid_resolution > 1:
+                decimals = 6 if unit == "mm" else 4
             for spacing in self.settings.presets_mm:
-                label = "Auto" if spacing is None else format_length_mm(spacing, unit, decimals=decimals)
+                label = ("Auto" if spacing is None else
+                         format_length_mm(self.settings.refine_spacing_mm(spacing), unit, decimals=decimals))
                 self.resolution.addItem(label, spacing)
             self._display_spacing(self.settings.spacing_mm)
 

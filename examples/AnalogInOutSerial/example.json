@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-analoginoutserial",
+  "title": "AnalogInOutSerial",
+  "category": "03.Analog",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/AnalogInOutSerial.ino"
+  },
+  "availability": "simulation",
+  "notes": "The A0 wiper controls D9 PWM. Serial Monitor shows the original ADC count and mapped duty value.",
+  "pcb": "schematics/AnalogInOutSerial.simulab-pcb.json",
+  "firmware": {
+    "path": "code/AnalogInOutSerial.hex",
+    "board": "uno",
+    "sourceSha256": "3be712030dfe89fd5aedca40f302e636aac6bd4e1de8d0a85ca59dd90e6e2e17"
+  }
+}

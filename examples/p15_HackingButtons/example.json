@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-p15-hackingbuttons",
+  "title": "p15_HackingButtons",
+  "category": "10.StarterKit_BasicKit",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/p15_HackingButtons.ino"
+  },
+  "availability": "simulation",
+  "notes": "The original sketch pulses D2 through 220 Ω. The 4N35 closes its isolated output for 15 milliseconds, then waits 21 seconds. A separate 4.5 V supply and LED demonstrate the external button circuit. The green dot in the 4N35 symbol holds each pulse briefly so it remains visible. A physical version can use the switch contacts on a suitable battery-powered device.",
+  "pcb": "schematics/p15_HackingButtons.simulab-pcb.json",
+  "firmware": {
+    "path": "code/p15_HackingButtons.hex",
+    "board": "uno",
+    "sourceSha256": "7623ef492480a1a7bcef83cb54741153a6f26efa9bc6427c93036e011ba2d444"
+  }
+}

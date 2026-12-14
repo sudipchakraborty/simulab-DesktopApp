@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-knock",
+  "title": "Knock",
+  "category": "06.Sensors",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/Knock.ino"
+  },
+  "availability": "simulation",
+  "notes": "Run the sketch and double-click the piezo disc (or right-click and choose Tap piezo pickup). Each 1.25 V damped pulse crosses the original ADC threshold of 100, prints Knock! and toggles D13. The 1 MΩ shunt brings A0 to ground between taps.",
+  "pcb": "schematics/Knock.simulab-pcb.json",
+  "firmware": {
+    "path": "code/Knock.hex",
+    "board": "uno",
+    "sourceSha256": "3638703835df63128c234116d42592ea35066dea3da400ca7a830edab36eead2"
+  }
+}

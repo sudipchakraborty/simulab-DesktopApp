@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "name": "p11_CrystalBall",
+    "width": 110,
+    "height": 85,
+    "bindings": {
+      "lcd": {
+        "source": "Connector_PinHeader_2.54mm:PinHeader_1x16_P2.54mm_Vertical",
+        "pins": {
+          "VSS": [
+            "1"
+          ],
+          "VDD": [
+            "2"
+          ],
+          "VO": [
+            "3"
+          ],
+          "RS": [
+            "4"
+          ],
+          "RW": [
+            "5"
+          ],
+          "E": [
+            "6"
+          ],
+          "D0": [
+            "7"
+          ],
+          "D1": [
+            "8"
+          ],
+          "D2": [
+            "9"
+          ],
+          "D3": [
+            "10"
+          ],
+          "D4": [
+            "11"
+          ],
+          "D5": [
+            "12"
+          ],
+          "D6": [
+            "13"
+          ],
+          "D7": [
+            "14"
+          ],
+          "A": [
+            "15"
+          ],
+          "K": [
+            "16"
+          ]
+        },
+        "excluded": false
+      }
+    }
+  }
+}

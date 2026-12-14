@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named StringAdditionOperator. Rename its main sketch to StringAdditionOperator.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/StringAdditionOperator.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/StringAdditionOperator"
+  },
+  "sourceSha256": "777ad693bed1d07204d39ff9ce86acfc8db09c860f155331d6508a52a5903713",
+  "sourceFileSha256": {
+    "sketch.ino": "470bf83862c5bd9062059989052aaee28c9c021e8be794487655433104e80ffb"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "470bf83862c5bd9062059989052aaee28c9c021e8be794487655433104e80ffb"
+  },
+  "firmwareSha256": "1b6740860289cc474a1d1b9c8699027b39863dc182b1bc0c40b6224ed95b863f"
+}

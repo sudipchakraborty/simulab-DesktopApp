@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-fading",
+  "title": "Fading",
+  "category": "03.Analog",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/Fading.ino"
+  },
+  "availability": "simulation",
+  "notes": "D9 fades a current-limited LED using the two original PWM sweep loops.",
+  "pcb": "schematics/Fading.simulab-pcb.json",
+  "firmware": {
+    "path": "code/Fading.hex",
+    "board": "uno",
+    "sourceSha256": "39dbe0d6d8e89005f605045cb6c759563def95aefde1efb2d1fc130226d7b932"
+  }
+}

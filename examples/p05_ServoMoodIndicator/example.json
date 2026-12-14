@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-p05-servomoodindicator",
+  "title": "p05_ServoMoodIndicator",
+  "category": "10.StarterKit_BasicKit",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/simulab/sketch.ino",
+    "Servo.cpp": "code/Servo.cpp",
+    "Servo.h": "code/Servo.h",
+    "ServoTimers.h": "code/ServoTimers.h"
+  },
+  "availability": "simulation",
+  "notes": "The A0 potentiometer controls a servo on D9. The Serial Monitor shows the raw ADC value and requested 0–179 degree angle. The two 100 µF bypass capacitors are across the supply rails. Use a suitable regulated servo supply with a common ground in a physical prototype.",
+  "pcb": "schematics/p05_ServoMoodIndicator.simulab-pcb.json",
+  "firmware": {
+    "path": "code/p05_ServoMoodIndicator.hex",
+    "board": "uno",
+    "sourceSha256": "85f92700c0a0123094b27aa3e6fb9fe9d4c57f45309045c0c5500d61cec830c0"
+  }
+}

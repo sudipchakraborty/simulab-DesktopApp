@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named toneMultiple. Rename its main sketch to toneMultiple.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/toneMultiple.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/toneMultiple"
+  },
+  "sourceSha256": "aee50c190aae37d52988759ee1d4d66d70a1e7a9e4405653388fcaee6f4048cd",
+  "sourceFileSha256": {
+    "sketch.ino": "18eb81fef7d202ceb7210478abfac1dc8fde3e2c0044ff47ed40e01eeb689c63"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "18eb81fef7d202ceb7210478abfac1dc8fde3e2c0044ff47ed40e01eeb689c63"
+  },
+  "firmwareSha256": "0bcd5a168ff193acd15ba088e19f8e7c1b925426219824c01c98464538cc21af"
+}

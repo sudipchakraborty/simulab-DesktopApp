@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-midi",
+  "title": "Midi",
+  "category": "04.Communication",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/Midi.ino"
+  },
+  "availability": "hardware-required",
+  "notes": "The sketch writes MIDI note messages at 31,250 baud on the Uno's D1 TX pin. Hearing the notes requires a MIDI output interface and a MIDI synthesizer. The Serial Monitor does not decode MIDI or synthesize sound for this circuit."
+}

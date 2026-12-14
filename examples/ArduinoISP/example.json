@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-arduinoisp",
+  "title": "ArduinoISP",
+  "category": "11.ArduinoISP",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/ArduinoISP.ino"
+  },
+  "availability": "hardware-required",
+  "notes": "The Uno can emit the programmer status signals, but the lesson requires a second AVR as the ISP target and a host programmer client. The programmer uses D10 for target reset and the Uno hardware SPI signals on D11, D12 and D13. SimuLab does not provide an emulated second AVR target with ISP support."
+}

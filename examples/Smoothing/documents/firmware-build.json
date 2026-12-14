@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named Smoothing. Rename its main sketch to Smoothing.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/Smoothing.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/Smoothing"
+  },
+  "sourceSha256": "ee145abbab8266c43a8a2383c22ac1675e29edad349d5a6e5d12b513ea8d30d4",
+  "sourceFileSha256": {
+    "sketch.ino": "64e09db1f527ce7e87f257b64e0753a1463fcff7cd074e8d5c89fabefdf92392"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "64e09db1f527ce7e87f257b64e0753a1463fcff7cd074e8d5c89fabefdf92392"
+  },
+  "firmwareSha256": "2ed59400de7521dcf4e84a6056a2e93490a4a37a23a531a4a1c42c63cbcfae4c"
+}

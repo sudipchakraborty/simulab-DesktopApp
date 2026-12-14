@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named AnalogInOutSerial. Rename its main sketch to AnalogInOutSerial.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/AnalogInOutSerial.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/AnalogInOutSerial"
+  },
+  "sourceSha256": "3be712030dfe89fd5aedca40f302e636aac6bd4e1de8d0a85ca59dd90e6e2e17",
+  "sourceFileSha256": {
+    "sketch.ino": "12e34cd6c6e9de83859a4dda483fe81ae6e3d246e08de27f69bf53b9ebdbe66d"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "12e34cd6c6e9de83859a4dda483fe81ae6e3d246e08de27f69bf53b9ebdbe66d"
+  },
+  "firmwareSha256": "60714d879811dbaabae60ecace50a9deced14be8e8bd5ca64e897b75c8a1ed4f"
+}

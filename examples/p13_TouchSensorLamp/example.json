@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-p13-touchsensorlamp",
+  "title": "p13_TouchSensorLamp",
+  "category": "10.StarterKit_BasicKit",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/simulab/sketch.ino",
+    "CapacitiveSensor.cpp": "code/CapacitiveSensor.cpp",
+    "CapacitiveSensor.h": "code/CapacitiveSensor.h"
+  },
+  "availability": "hardware-required",
+  "notes": "The source requires the CapacitiveSensor library and a touch electrode connected to the D2 sense node. D4 energizes it through 1 MΩ, and D12 drives the lamp LED. The current simulator does not model finger capacitance at the electrode."
+}

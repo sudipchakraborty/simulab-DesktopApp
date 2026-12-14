@@ -3,8 +3,9 @@ import { readFileSync } from "node:fs";
 import { catalog } from "../resources/engine.mjs";
 import { ledParameters, validateLedParameters } from "./led-behavior.mjs";
 import { I2sMicrophone, I2sSink, Speaker, activeBuzzer } from "./part-audio.mjs";
-import { CharacterLcd, MatrixPanel, sevenSegment } from "./part-displays.mjs";
-import { MatrixKeypad, Rs485, ShiftRegister, temperatureSensor, transistor } from "./part-electrical.mjs";
+import { CharacterLcd, MatrixPanel, PassiveLedMatrix, sevenSegment } from "./part-displays.mjs";
+import { MatrixKeypad, PiezoPickup, Rs485, ShiftRegister, analogAccelerometer, dutyCycleAccelerometer,
+  optocoupler4n35, temperatureSensor, transistor, ultrasonicPing } from "./part-electrical.mjs";
 import { Ds1307, Pcf8574 } from "./part-i2c.mjs";
 import { SpiCard } from "./part-storage.mjs";
 
@@ -32,6 +33,12 @@ const creators = {
   buzzer: p => activeBuzzer(p.toneHz),
   "microsd-module": (_properties, blocks) => new SpiCard(blocks),
   lm35: p => temperatureSensor(p.temperatureC),
+  tmp36: p => temperatureSensor(p.temperatureC, 0.5, 2.7, 5.5),
+  "piezo-pickup": p => new PiezoPickup(p.knockVoltage),
+  "adxl335-breakout": p => analogAccelerometer(p.accelerationXG, p.accelerationYG, p.accelerationZG),
+  "memsic-2125": p => dutyCycleAccelerometer(p.accelerationXG, p.accelerationYG),
+  "ping-ultrasonic": p => ultrasonicPing(p.distanceCm),
+  "led-matrix-8x8": () => new PassiveLedMatrix(8),
   "p15-panel": () => new MatrixPanel(true),
   "p10-panel": () => new MatrixPanel(false),
   cd4094: () => new ShiftRegister(),
@@ -39,10 +46,12 @@ const creators = {
   max485: () => new Rs485(),
   bc548: () => transistor(false),
   bc557: () => transistor(true),
+  "opto-4n35": optocoupler4n35,
 };
 const timedKinds = new Set([
   "lcd1602", "lcd1604", "max98357a", "i2s-speaker", "i2s-microphone",
-  "microsd-module", "p15-panel", "p10-panel", "cd4094",
+  "microsd-module", "p15-panel", "p10-panel", "cd4094", "ping-ultrasonic", "memsic-2125",
+  "led-matrix-8x8",
 ]);
 
 /** @brief Normalize matrix keys to one stable character per physical switch. */
@@ -68,10 +77,25 @@ export function checkedNativeProperties(part) {
   if ("keys" in p) p.keys = normalizeKeys(p.keys);
   if ("epoch" in p && !(typeof p.epoch === "string" && /^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(p.epoch) && Number.isFinite(Date.parse(p.epoch))))
     throw new Error("RTC epoch must use UTC YYYY-MM-DDTHH:MM:SSZ in 2000–2099.");
-  if ("temperatureC" in p) number(p.temperatureC, 0, 150);
+  if ("temperatureC" in p) {
+    const [min, max] = part.kind === "tmp36" ? [-40, 125] : [0, 150];
+    number(p.temperatureC, min, max);
+  }
   if ("impedanceOhms" in p) number(p.impedanceOhms, 1, 1000);
   if ("amplitude" in p) number(p.amplitude, 0, 1);
   if ("toneHz" in p) number(p.toneHz, 20, 20000);
+  if ("distanceCm" in p) number(p.distanceCm, 3, 300);
+  if ("knockVoltage" in p) number(p.knockVoltage, 0.05, 4.9);
+  if ("wiperPercent" in p) {
+    number(p.wiperPercent, 0, 100);
+    number(p.resistanceOhms, 1e-6, 1e12);
+  }
+  if ("accelerationXG" in p) {
+    const limit = part.kind === "memsic-2125" ? 2 : 3;
+    number(p.accelerationXG, -limit, limit);
+    number(p.accelerationYG, -limit, limit);
+    if ("accelerationZG" in p) number(p.accelerationZG, -limit, limit);
+  }
   return p;
 }
 
@@ -140,6 +164,14 @@ export class NativeParts {
     const model = this.live.get(id);
     if (!(model instanceof MatrixKeypad)) return false;
     model.keys = normalizeKeys(keys);
+    return true;
+  }
+
+  /** @brief Trigger a pickup's transient response without changing its saved settings. */
+  knock(id, timeUs) {
+    const model = this.live.get(id);
+    if (!(model instanceof PiezoPickup)) return false;
+    model.knock(timeUs);
     return true;
   }
 

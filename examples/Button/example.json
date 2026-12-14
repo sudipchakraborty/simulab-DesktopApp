@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-button",
+  "title": "Button",
+  "category": "02.Digital",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/Button.ino"
+  },
+  "availability": "simulation",
+  "notes": "Press the D2 button to light the D13 LED. A 10 kΩ pulldown sets the released state.",
+  "pcb": "schematics/Button.simulab-pcb.json",
+  "firmware": {
+    "path": "code/Button.hex",
+    "board": "uno",
+    "sourceSha256": "4cdc8cab769b35302f5693d198edd765df34be2815a7d8a6b7d321c318f0dad8"
+  }
+}

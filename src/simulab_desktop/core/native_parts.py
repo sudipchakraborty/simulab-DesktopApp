@@ -14,6 +14,7 @@ DEFINITIONS = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
 RESISTOR_PRESETS = frozenset({"resistor-220", "resistor-470", "resistor-1000"})
 NATIVE_KINDS = frozenset(DEFINITIONS) - RESISTOR_PRESETS
 KEYPAD_KEYS = "123A456B789C*0#D"
+PIEZO_PICKUP_KIND = "piezo-pickup"
 
 _BOUNDS = {
     "temperatureC": (0, 150),
@@ -21,6 +22,12 @@ _BOUNDS = {
     "amplitude": (0, 1),
     "toneHz": (20, 20000),
     "resistanceOhms": (1e-6, 1e12),
+    "wiperPercent": (0, 100),
+    "knockVoltage": (0.05, 4.9),
+    "accelerationXG": (-3, 3),
+    "accelerationYG": (-3, 3),
+    "accelerationZG": (-3, 3),
+    "distanceCm": (3, 300),
     ILLUMINANCE_PROPERTY: ILLUMINANCE_BOUNDS,
 }
 
@@ -41,7 +48,9 @@ def validate_native_properties(kind: str, properties: dict) -> None:
     for field, default in definition["defaultProperties"].items():
         value = properties.setdefault(field, default)
         if field in _BOUNDS:
-            minimum, maximum = _BOUNDS[field]
+            minimum, maximum = (-40, 125) if kind == "tmp36" and field == "temperatureC" else _BOUNDS[field]
+            if kind == "memsic-2125" and field.startswith("acceleration"):
+                minimum, maximum = -2, 2
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not minimum <= value <= maximum:
                 raise ValueError(f"{field} must be between {minimum:g} and {maximum:g}.")
         elif field == "keys":
@@ -56,27 +65,38 @@ def validate_native_properties(kind: str, properties: dict) -> None:
 def add_native_electrical_branches(project: dict) -> None:
     """@brief Project pull-ups and loads onto the existing circuit solver using resistors."""
     parts, wires = project["components"], project["wires"]
-    additions = [part for part in parts if part["kind"] in {"pcf8574t", "speaker"}]
+    additions = [part for part in parts if part["kind"] in {"pcf8574t", "speaker", "potentiometer", "opto-4n35"}]
     if not additions:
         return
     part_id = _alloc_id("native-branch", {part["id"] for part in parts})
     wire_id = _alloc_id("native-link", {wire["id"] for wire in wires})
     bound_pins = {(wire[end]["componentId"], wire[end]["pinId"]) for wire in wires for end in ("from", "to")}
 
-    def resistor(part, first, second, ohms, *, load=False):
+    def resistor(part, first, second, ohms, *, load=False, wiper_end=None):
         identity = part_id()
         properties = {"resistanceOhms": ohms}
         if load:
             properties["nativeLoadOwner"] = part["id"]
+        if wiper_end is not None:
+            properties.update(nativeWiperOwner=part["id"], nativeWiperEnd=wiper_end)
         parts.append({**part, "id": identity, "kind": "resistor", "properties": properties})
         for number, pin in enumerate((first, second), 1):
             wires.append({"id": wire_id(), "from": {"componentId": identity, "pinId": str(number)},
                           "to": {"componentId": part["id"], "pinId": pin}, "color": "#606060", "label": ""})
 
     for part in additions:
-        if part["kind"] == "speaker":
+        if part["kind"] == "potentiometer":
+            total = part["properties"]["resistanceOhms"]
+            fraction = part["properties"]["wiperPercent"] / 100
+            resistor(part, "1", "2", max(1e-6, total * fraction), wiper_end=1)
+            resistor(part, "2", "3", max(1e-6, total * (1 - fraction)), wiper_end=3)
+        elif part["kind"] == "speaker":
             if all((part["id"], pin) in bound_pins for pin in ("POS", "NEG")):
                 resistor(part, "POS", "NEG", part["properties"]["impedanceOhms"], load=True)
+        elif part["kind"] == "opto-4n35":
+            if all((part["id"], pin) in bound_pins for pin in ("A", "K")):
+                # The optocoupler uses this equivalent LED load for its switching threshold.
+                resistor(part, "A", "K", 100)
         else:
             for pin in (f"P{index}" for index in range(8)):
                 if (part["id"], pin) in bound_pins:

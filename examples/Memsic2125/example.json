@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-memsic2125",
+  "title": "Memsic2125",
+  "category": "06.Sensors",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/Memsic2125.ino"
+  },
+  "availability": "simulation",
+  "notes": "Adjust the two acceleration settings in Properties. The sketch measures the modeled 100 Hz high pulse widths on D2 and D3 and reports both axes in milli-g. The module's temperature output is unused.",
+  "firmware": {
+    "path": "code/Memsic2125.hex",
+    "board": "uno",
+    "sourceSha256": "265da8d975ce048a0e54582ba0ce87bb91a43a8d3994656e7a33bf3be9f028d7"
+  },
+  "pcb": "schematics/Memsic2125.simulab-pcb.json"
+}

@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "name": "SerialCallResponseASCII",
+    "width": 110,
+    "height": 85,
+    "bindings": {}
+  }
+}

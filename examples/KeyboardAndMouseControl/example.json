@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-keyboardandmousecontrol",
+  "title": "KeyboardAndMouseControl",
+  "category": "09.USB",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/KeyboardAndMouseControl.ino"
+  },
+  "availability": "hardware-required",
+  "notes": "The example combines a Leonardo-class USB keyboard and mouse interface with five buttons on D2–D6. SimuLab does not emulate the board's native USB HID hardware."
+}

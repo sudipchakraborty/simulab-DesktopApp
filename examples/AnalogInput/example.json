@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-analoginput",
+  "title": "AnalogInput",
+  "category": "03.Analog",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/AnalogInput.ino"
+  },
+  "availability": "simulation",
+  "notes": "The A0 wiper controls the time between changes of the D13 LED.",
+  "pcb": "schematics/AnalogInput.simulab-pcb.json",
+  "firmware": {
+    "path": "code/AnalogInput.hex",
+    "board": "uno",
+    "sourceSha256": "bc43bd10e425cec3b99c99132d9b4dba81500063ee5f67f2681978cdd48fc05f"
+  }
+}

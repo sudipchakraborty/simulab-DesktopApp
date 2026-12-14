@@ -1,0 +1,36 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.6",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.6",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.6.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named p11_CrystalBall. Rename its main sketch to p11_CrystalBall.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/simulab/sketch.ino",
+      "LiquidCrystal.cpp": "code/LiquidCrystal.cpp",
+      "LiquidCrystal.h": "code/LiquidCrystal.h"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/p11_CrystalBall"
+  },
+  "sourceSha256": "e365bb369bd4d1c60378e29d45b5a02e7f4a746b4b3473c6e85e0e1755800c77",
+  "sourceFileSha256": {
+    "sketch.ino": "c695195431468470fd3f664b19fce316c1f5ad8b9f89ad8700854ea54db9a168",
+    "LiquidCrystal.cpp": "2913d012d4c7398324d690c7d94badfa3242eee829c060adcf8757e90c9d4834",
+    "LiquidCrystal.h": "401df74a6b1fd297eb2a8af18ac838dcf201ffa5276c142261dae46eb446298b"
+  },
+  "compilerInputFileSha256": {
+    "LiquidCrystal.cpp": "2913d012d4c7398324d690c7d94badfa3242eee829c060adcf8757e90c9d4834",
+    "LiquidCrystal.h": "401df74a6b1fd297eb2a8af18ac838dcf201ffa5276c142261dae46eb446298b",
+    "sketch.ino": "c695195431468470fd3f664b19fce316c1f5ad8b9f89ad8700854ea54db9a168"
+  },
+  "firmwareSha256": "f5fb2bd815e9aae9dd60787d8e70c5adc509c2027ac7ebb76a96b94e9c06c6f8"
+}

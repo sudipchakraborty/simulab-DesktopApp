@@ -1,0 +1,33 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named toneMelody. Rename its main sketch to toneMelody.ino if needed.",
+    "inputs": {
+      "pitches.h": "code/pitches.h",
+      "sketch.ino": "code/toneMelody.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/toneMelody"
+  },
+  "sourceSha256": "b7876ddd9f8e39bfea2659a6cb917c86400722f620b3e18652213ee3ea418bfb",
+  "sourceFileSha256": {
+    "pitches.h": "6fe0301b77fffb8e6888df3a6f4c1ab8b9d88bcf32d127abd90045cab6d113e5",
+    "sketch.ino": "804f4a539b2ef4116cc43e5e90dc30e496fbc19284dc4e3f323370cb48e943f7"
+  },
+  "compilerInputFileSha256": {
+    "pitches.h": "6fe0301b77fffb8e6888df3a6f4c1ab8b9d88bcf32d127abd90045cab6d113e5",
+    "sketch.ino": "804f4a539b2ef4116cc43e5e90dc30e496fbc19284dc4e3f323370cb48e943f7"
+  },
+  "firmwareSha256": "3678a0dcb1c8a0d8f0d70dbf16256ad97ac8323efc0d724371b41176a86b1ee8"
+}

@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named p10_Zoetrope. Rename its main sketch to p10_Zoetrope.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/p10_Zoetrope.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/p10_Zoetrope"
+  },
+  "sourceSha256": "3527d79edfe84396576df0309ea809c0af0c901aa686160109a1a6b4cee339d2",
+  "sourceFileSha256": {
+    "sketch.ino": "d966965804d34daebcc8cebd73af2209e538a8cb92584a25a996ff1dddf7317b"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "d966965804d34daebcc8cebd73af2209e538a8cb92584a25a996ff1dddf7317b"
+  },
+  "firmwareSha256": "0e8eb04d92a02f9953b01386a4cdbc3f3cfc20f807798737efc7ec275d592da1"
+}

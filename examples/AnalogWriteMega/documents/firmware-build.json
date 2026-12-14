@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:mega:cpu=atmega2560",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named AnalogWriteMega. Rename its main sketch to AnalogWriteMega.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/AnalogWriteMega.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:mega:cpu=atmega2560 /path/to/AnalogWriteMega"
+  },
+  "sourceSha256": "5f3b6759fdef7547e7288ad803355f8bdb1f07a5d7688a1475690ffaf46a8761",
+  "sourceFileSha256": {
+    "sketch.ino": "8a0e01a00ff6e56de976d7efd23c58eac2388a2441b3ff188fd2e52bbdafdef8"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "8a0e01a00ff6e56de976d7efd23c58eac2388a2441b3ff188fd2e52bbdafdef8"
+  },
+  "firmwareSha256": "ec50e7fe4e0a5da6342d319482c0df679d5c2dccf7f4b15bcdc329890ba83b9d"
+}

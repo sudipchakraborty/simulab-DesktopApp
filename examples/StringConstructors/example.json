@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-stringconstructors",
+  "title": "StringConstructors",
+  "category": "08.Strings",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/StringConstructors.ino"
+  },
+  "availability": "simulation",
+  "notes": "The sketch constructs String values from literals, numeric bases, A0, and elapsed time. Set the potentiometer before starting to change the setup output.",
+  "pcb": "schematics/StringConstructors.simulab-pcb.json",
+  "firmware": {
+    "path": "code/StringConstructors.hex",
+    "board": "uno",
+    "sourceSha256": "7f2e749f4777e8fcf98932e73f103e677966a044a14087e52b435048082acdfa"
+  }
+}

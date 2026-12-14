@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "name": "Blink",
+    "width": 110,
+    "height": 85,
+    "bindings": {
+      "uno-1": {
+        "source": "Module:Arduino_UNO_R3",
+        "pins": {
+          "D0": [
+            "15"
+          ],
+          "D1": [
+            "16"
+          ],
+          "D2": [
+            "17"
+          ],
+          "D3": [
+            "18"
+          ],
+          "D4": [
+            "19"
+          ],
+          "D5": [
+            "20"
+          ],
+          "D6": [
+            "21"
+          ],
+          "D7": [
+            "22"
+          ],
+          "D8": [
+            "23"
+          ],
+          "D9": [
+            "24"
+          ],
+          "D10": [
+            "25"
+          ],
+          "D11": [
+            "26"
+          ],
+          "D12": [
+            "27"
+          ],
+          "D13": [
+            "28"
+          ],
+          "A0": [
+            "9"
+          ],
+          "A1": [
+            "10"
+          ],
+          "A2": [
+            "11"
+          ],
+          "A3": [
+            "12"
+          ],
+          "A4": [
+            "13",
+            "31"
+          ],
+          "A5": [
+            "14",
+            "32"
+          ],
+          "AREF": [
+            "30"
+          ],
+          "RESET": [
+            "3"
+          ],
+          "3V3": [
+            "4"
+          ],
+          "5V": [
+            "5"
+          ],
+          "GND": [
+            "6",
+            "7",
+            "29"
+          ],
+          "VIN": [
+            "8"
+          ]
+        },
+        "excluded": false
+      },
+      "resistor-1": {
+        "source": "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal",
+        "pins": {
+          "1": [
+            "1"
+          ],
+          "2": [
+            "2"
+          ]
+        },
+        "excluded": false
+      },
+      "led-1": {
+        "source": "LED_THT:LED_D5.0mm",
+        "pins": {
+          "A": [
+            "2"
+          ],
+          "K": [
+            "1"
+          ]
+        },
+        "excluded": false
+      },
+      "switch-1": {
+        "source": "Button_Switch_THT:SW_PUSH_6mm",
+        "pins": {
+          "1": [
+            "1"
+          ],
+          "2": [
+            "2"
+          ]
+        },
+        "excluded": false
+      }
+    }
+  }
+}

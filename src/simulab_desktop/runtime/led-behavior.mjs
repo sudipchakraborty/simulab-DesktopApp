@@ -3,6 +3,7 @@
 import { catalog, CircuitRuntime } from "../resources/engine.mjs";
 import { readFileSync } from "node:fs";
 import { PHOTORESISTOR_KIND, photoresistorBranch } from "./photoresistor.mjs";
+import { PowerSwitching } from "./power-switching.mjs";
 
 const parameters = JSON.parse(readFileSync(new URL("../resources/led-behavior.json", import.meta.url), "utf8"));
 const VOLTAGE_TOLERANCE = 1e-9;
@@ -60,6 +61,13 @@ export class DesktopCircuitRuntime extends CircuitRuntime {
     if (namedRails?.size) this.resolve();
   }
 
+  /** @brief Advance reactive branch history once for each actual electrical sample. */
+  evaluate(timeUs) {
+    this.powerSwitching.begin(timeUs);
+    super.evaluate(timeUs);
+    this.powerSwitching.finish(this.dcCurrents);
+  }
+
   solveNetwork(nodes, drivers, branches) {
     if (this.namedRails?.size) {
       const driven = { ...drivers };
@@ -74,6 +82,13 @@ export class DesktopCircuitRuntime extends CircuitRuntime {
     for (const part of this.photoresistors) {
       branches.push(photoresistorBranch(part, this.netOf.get(this.key(part.id, "1")),
         this.netOf.get(this.key(part.id, "2"))));
+    }
+    this.powerSwitching ??= new PowerSwitching(this.project.components);
+    const net = (id, pin) => this.netOf.get(this.key(id, pin));
+    if (this.powerSwitching.motors.length) branches.push(...this.powerSwitching.windingBranches(net, this.states));
+    if (this.powerSwitching.switches.length) {
+      const { volts } = super.solveNetwork(nodes, drivers, branches);
+      branches.push(...this.powerSwitching.channelBranches(net, volts));
     }
     const diodes = this.project.components.flatMap(part => {
       const junctions = ledJunctions(part.kind);
@@ -93,6 +108,8 @@ export class DesktopCircuitRuntime extends CircuitRuntime {
         };
       });
     });
+    if (this.powerSwitching.switches.length || this.powerSwitching.rectifiers.length)
+      diodes.push(...this.powerSwitching.diodeBranches(net));
     if (!diodes.length) return super.solveNetwork(nodes, drivers, branches);
 
     // Seed the direction of opposing dies with a resistive trial. Seeding both
@@ -120,7 +137,7 @@ export class DesktopCircuitRuntime extends CircuitRuntime {
     }
     const unresolved = super.solveNetwork(nodes, drivers, branches);
     for (const { id } of diodes) unresolved.currents[id] = null;
-    unresolved.issues.push("LED network did not settle within the DC solver limit.");
+    unresolved.issues.push("Diode network did not settle within the DC solver limit.");
     return unresolved;
   }
 

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "arduino-p06-lighttheremin",
+  "title": "p06_LightTheremin",
+  "category": "10.StarterKit_BasicKit",
+  "workspace": "schematics/Simulation.sml",
+  "code": {
+    "sketch.ino": "code/p06_LightTheremin.ino"
+  },
+  "availability": "simulation",
+  "notes": "Vary the light on A0 during the first five seconds while D13 is on. After calibration, the sketch maps the sensed light to a tone on D8. The physical lesson uses a passive piezo element.",
+  "pcb": "schematics/p06_LightTheremin.simulab-pcb.json",
+  "firmware": {
+    "path": "code/p06_LightTheremin.hex",
+    "board": "uno",
+    "sourceSha256": "4226938cc729da943f14c6bfc515efae8644da3fac0b1c77b9c3596c4193b7ca"
+  }
+}

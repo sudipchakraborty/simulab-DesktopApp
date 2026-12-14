@@ -1,4 +1,60 @@
 {
+  "ping-ultrasonic": {
+    "label": "Parallax 28015 PING))) · 1×3 cable header",
+    "source": "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical",
+    "mounting": "connector",
+    "pins": {"GND": ["1"], "VCC": ["2"], "SIG": ["3"]},
+    "note": "Connect to the sensor by GND, 5 V and SIG labels using a matching cable. Keep both ultrasonic transducers clear.",
+    "evidence": ["https://www.parallax.com/product/ping-ultrasonic-distance-sensor/"]
+  },
+  "adxl335-breakout": {
+    "label": "Regulated ADXL335 breakout · 1×5 harness",
+    "source": "Connector_PinHeader_2.54mm:PinHeader_1x05_P2.54mm_Vertical",
+    "mounting": "connector",
+    "pins": {"VIN": ["1"], "GND": ["2"], "X": ["3"], "Y": ["4"], "Z": ["5"]},
+    "note": "Wire this carrier header to the regulated module by signal name. This is a harness pin order, not the footprint for a specific breakout board.",
+    "evidence": ["https://learn.adafruit.com/adafruit-analog-accelerometer-breakouts/arduino-wiring"]
+  },
+  "memsic-2125": {
+    "label": "Parallax 28017 MEMSIC 2125 · six-position harness",
+    "source": "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical",
+    "mounting": "connector",
+    "pins": {"VCC": ["6"], "GND": ["3", "4"], "X": ["5"], "Y": ["2"]},
+    "note": "Connect the harness to the module by numbered terminal. Terminal 1 (temperature output) is unused. This is a cable connection, not the module's physical footprint.",
+    "evidence": ["https://www.parallax.com/package/memsic-2125-dual-axis-accelerometer-downloads/"]
+  },
+  "piezo-pickup": {
+    "label": "External piezo disc · 5.08 mm two-lead harness",
+    "source": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal",
+    "mounting": "connector",
+    "pins": {"POS": ["1"], "NEG": ["2"]},
+    "note": "Wire the pickup lead to pad 1 and the ground return to pad 2. The terminal block mounts the external leads rather than the disc body.",
+    "evidence": ["https://www.phoenixcontact.com/us/products/1711725"]
+  },
+  "potentiometer": {
+    "label": "Bourns 3386P-1-103LF · 10 kΩ trimmer",
+    "source": "Potentiometer_THT:Potentiometer_Bourns_3386P_Vertical",
+    "mounting": "direct",
+    "pins": {"1": ["1"], "2": ["2"], "3": ["3"]},
+    "note": "The 3386P has a triangular terminal pattern. Terminal 2 is the wiper. Use a different footprint for straight-line terminal styles.",
+    "evidence": ["https://www.bourns.com/docs/product-datasheets/3386.pdf"]
+  },
+  "tmp36": {
+    "label": "Analog Devices TMP36GT9Z · TO-92, formed inline leads",
+    "source": "Package_TO_SOT_THT:TO-92_Inline",
+    "mounting": "direct",
+    "pins": {"VCC": ["1"], "OUT": ["2"], "GND": ["3"]},
+    "note": "Use the inline footprint for leads formed to the footprint pitch. Confirm the flat-face orientation and add the datasheet's local supply bypass capacitor.",
+    "evidence": ["https://www.analog.com/media/en/technical-documentation/data-sheets/TMP35_36_37.pdf"]
+  },
+  "opto-4n35": {
+    "label": "Vishay 4N35 · DIP-6, 7.62 mm row spacing",
+    "source": "Package_DIP:DIP-6_W7.62mm",
+    "mounting": "direct",
+    "pins": {"A": ["1"], "K": ["2"], "E": ["4"], "C": ["5"], "B": ["6"]},
+    "note": "Pad 3 is unused. The design must preserve the required isolation spacing between the input and output sides for its intended use.",
+    "evidence": ["https://www.vishay.com/docs/81181/4n35.pdf"]
+  },
   "capacitor-104": {
     "label": "Vishay K104 size 15 · 100 nF, 50 V, 2.50 mm radial pitch",
     "source": "Capacitor_THT:C_Disc_D3.8mm_W2.6mm_P2.50mm",
@@ -16,6 +72,22 @@
     "modelProperties": {"capacitanceNf": 10000, "ratedVoltage": 50},
     "note": "The reference body is 5 mm in diameter with a 2.00 mm straight lead pitch. Pad 1 is positive and pad 2 is negative. Match the selected part's footprint and polarity.",
     "evidence": ["https://industrial.panasonic.com/cdbs/www-data/pdf/RDF0000/ABA0000C1050.pdf"]
+  },
+  "irf520": {
+    "label": "Vishay IRF520 · TO-220AB vertical",
+    "source": "Package_TO_SOT_THT:TO-220-3_Vertical",
+    "mounting": "direct",
+    "pins": {"G": ["1"], "D": ["2"], "S": ["3"]},
+    "note": "The metal mounting tab is electrically connected to the drain. Check clearance to the enclosure or heatsink.",
+    "evidence": ["https://www.vishay.com/docs/91017/irf520.pdf"]
+  },
+  "diode-1n4007": {
+    "label": "Vishay 1N4007 · DO-41 horizontal, 7.62 mm pitch",
+    "source": "Diode_THT:D_DO-41_SOD81_P7.62mm_Horizontal",
+    "mounting": "direct",
+    "pins": {"A": ["2"], "K": ["1"]},
+    "note": "Match the banded cathode to pad 1. Bend the axial leads to the selected footprint pitch.",
+    "evidence": ["https://www.vishay.com/docs/88503/1n4001.pdf"]
   },
   "ds3231": {
     "label": "DS3231 breakout harness · 1 × 6 header",

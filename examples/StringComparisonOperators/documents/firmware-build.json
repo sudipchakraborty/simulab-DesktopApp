@@ -1,0 +1,30 @@
+{
+  "compiler": {
+    "name": "Arduino CLI",
+    "version": "1.5.1",
+    "source": "https://github.com/arduino/arduino-cli/tree/v1.5.1"
+  },
+  "platform": {
+    "name": "arduino:avr",
+    "version": "1.8.8",
+    "sourceAndLicenseNotices": "https://github.com/arduino/ArduinoCore-avr/tree/1.8.8",
+    "boardManagerArchive": "https://downloads.arduino.cc/cores/staging/avr-1.8.8.tar.bz2",
+    "coreLicenseText": "../../ARDUINO-AVR-LGPL-2.1.txt"
+  },
+  "fqbn": "arduino:avr:uno",
+  "rebuild": {
+    "preparation": "Copy the listed build inputs into a folder named StringComparisonOperators. Rename its main sketch to StringComparisonOperators.ino if needed.",
+    "inputs": {
+      "sketch.ino": "code/StringComparisonOperators.ino"
+    },
+    "command": "arduino-cli compile --fqbn arduino:avr:uno /path/to/StringComparisonOperators"
+  },
+  "sourceSha256": "9a35b90eeb5b3a7db936f5adf6011ea6476783c98dcfd318429ce5fafe9f4f69",
+  "sourceFileSha256": {
+    "sketch.ino": "2d0578bde98d1446d5b62d238b304d4cedec8d80a2d74c7200afb5d1cf425f35"
+  },
+  "compilerInputFileSha256": {
+    "sketch.ino": "2d0578bde98d1446d5b62d238b304d4cedec8d80a2d74c7200afb5d1cf425f35"
+  },
+  "firmwareSha256": "02956fba9a6a3f0883f476fe4c57b186aec332d3963bf7a340752dfcb1aa9736"
+}

@@ -1,6 +1,6 @@
 """@brief Schematic grid rendering and placement snapping in scene coordinates."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import ceil, floor, hypot
 
 from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
@@ -23,6 +23,7 @@ class SchematicGridSettings:
 
     style: str = "dots"
     spacing: float = 20
+    resolution: int = 1
 
     @classmethod
     def from_profile(cls, settings) -> "SchematicGridSettings":
@@ -34,6 +35,25 @@ class SchematicGridSettings:
         spacing = settings.get(GRID_SPACING_SETTING)
         return cls(style if isinstance(style, str) and style in GRID_STYLES else defaults.style,
                    spacing if type(spacing) is int and spacing in GRID_SPACINGS else defaults.spacing)
+
+    def with_resolution(self, resolution: int) -> "SchematicGridSettings":
+        """@brief Derive a canvas grid with the requested subdivision of the base interval.
+        @param resolution Positive number of snap intervals per base grid step.
+        @return Grid with the same style and effective snap spacing.
+        """
+        if resolution == self.resolution:
+            return self
+        return replace(self, spacing=self.base_spacing / resolution, resolution=resolution)
+
+    @property
+    def base_spacing(self) -> float:
+        """@return Spacing before applying the shared subdivision."""
+        return self.spacing * self.resolution
+
+    @property
+    def refined_spacing(self) -> float:
+        """@return Explicit fine-grid step, or zero for gestures that default to continuous movement."""
+        return self.spacing if self.resolution > 1 else 0
 
     def snap_point(self, position: Point) -> Point:
         """@brief Snap a free placement to the same lattice used by the page grid.

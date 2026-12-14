@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QDialogButtonBox
 
 from simulab_desktop.footprints.geometry import FootprintSource, KiCadPadGeometry, load_footprint_source, save_edited_footprint
 from simulab_desktop.pcb.kicad import KiCadToolchain
+from simulab_desktop.ui.editor_preferences import editor_preferences
 from simulab_desktop.ui.footprint_edit_dialogs import KiCadPadEditor
 from simulab_desktop.ui import model_footprints
 
@@ -43,6 +44,34 @@ def test_pad_canvas_selects_and_moves_with_an_arrow_and_one_undo(qtbot):
     qtbot.mouseClick(editor.redo_button, Qt.MouseButton.LeftButton)
     assert editor.edits[second.index].x > second.x
     assert editor.save_button.isEnabled()
+
+
+def test_open_kicad_pad_editor_uses_global_grid_subdivisions(qtbot):
+    first, second = _example_pads()
+    preferences = editor_preferences()
+    previous_resolution = preferences.grid_resolution
+    try:
+        preferences.set_grid_resolution(4)
+        editor = KiCadPadEditor((first, second))
+        qtbot.addWidget(editor)
+        editor.show()
+        assert editor.grid_controls.resolution.currentText() == "0.025"
+        assert editor.canvas.grid_mm == 0.025 and not editor.edits
+        assert editor.snap.isChecked() and editor.canvas.snap_mm == 0.025
+        canvas = editor.canvas
+        start = canvas.world_to_canvas(QPointF(second.x, second.y)).toPoint()
+        target = canvas.world_to_canvas(QPointF(3.275, 0.625)).toPoint()
+        qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=start)
+        qtbot.mouseMove(canvas, target)
+        qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=target)
+        pad = editor.edits[second.index]
+        assert (pad.x, pad.y) == (3.275, 0.625)
+
+        qtbot.mouseClick(editor.snap, Qt.MouseButton.LeftButton)
+        preferences.set_grid_resolution(5)
+        assert canvas.grid_mm == 0.02 and canvas.snap_mm == 0.0 and not editor.snap.isChecked()
+    finally:
+        preferences.set_grid_resolution(previous_resolution)
 
 
 def test_kicad_pad_side_handle_shrinks_width_and_preserves_the_drill(qtbot):
