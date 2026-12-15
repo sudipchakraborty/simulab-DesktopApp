@@ -1146,3 +1146,16 @@ Status: completed and verified. Requested by the user: understand the browser ap
 - Started all 69 bundled Arduino firmware images through the actual AVR runtime. Blink and Fade each passed the installed KiCad design-rule check with zero violations and zero unconnected items.
 - Passed 351 native Windows tests for 3D, Arduino examples, library export and import, Outlook submission through a test substitute, and the schematic, footprint, and PCB editors. Python compilation, Node syntax checks, and the staged whitespace check passed.
 - Verified all 81 example manifests, 57 PCB starters, eight 3D definitions, and the serial dependency in the wheel. The package filters also rejected injected private KiCad preferences, lock files, and hidden files during release checks.
+
+## 2026-12-14 - Camera and voice demonstrations for 3D simulation
+
+- Replaced the open floor grid with solid, low-contrast tiles and seams. Mobile examples open with room for movement, and the car view pans when the car reaches its outer area.
+- Added the articulated puppy to the model catalog. **File → Example → Dog robot demo** plays an original synthesized bark, approaches a calibrated biscuit, backs away faster from a raised stick, and returns to wait after the stick is lowered or removed. The same cues can be rehearsed without a camera.
+- Added **Humanoid robot demo** with camera pose retargeting and new head, shoulder, and hip controls. Added **Robot car demo** with camera hand gestures and offline Windows English speech commands. Stale driving cues expire, and switching or closing the scene releases capture. Example identity survives scene saves and ZIP export.
+- `Setup.ps1 -Live3D` prepares the optional camera runtime and versioned MediaPipe models. Both models are installed and checksum-verified in the current desktop profile. The editable checkout and Python wheel were checked. Portable EXE camera support still requires verification.
+- Passed 66 native Windows tests. Prerecorded OpenCV and MediaPipe input drove the car and 14 humanoid joints through the real Qt preview and playback. Synthetic prop input covered biscuit/stick calibration, and the native rehearsal verified retreat, barking, and return. The installed Windows recognizer recognized all five command words from a test WAV. Physical camera, microphone, and audio output were left for live verification.
+
+## 2026-12-15 - 3D demo release checks
+
+- Camera startup checks for cancellation before opening the device and releases it immediately if the request ends during device opening. Tested both paths with controlled camera and detector substitutes.
+- Passed 99 native Windows tests after the fix, including 3D examples, camera and speech controls, Arduino example loading, serial instruments, and circuit runtime regressions. Python compilation, dependency checks, and staged whitespace validation passed. The generated bark is the only media asset added to the repository. The MediaPipe detector files stay in the local profile.

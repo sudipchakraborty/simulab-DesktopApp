@@ -36,6 +36,21 @@ def _render(view):
     return image
 
 
+def test_floor_uses_opaque_neighboring_tiles_with_visible_seams(canvas):
+    canvas.top_view()
+    view = canvas._projection()
+    image = _render(canvas)
+
+    def lightness(x, y):
+        return image.pixelColor(view.point(x, y, 0).toPoint()).lightness()
+
+    first = lightness(.25, .25)
+    neighbor = lightness(.75, .25)
+    assert first != neighbor
+    assert first == lightness(.75, .75)
+    assert lightness(.5, .25) < min(first, neighbor)
+
+
 def test_3d_scene_renders_and_picks_the_nearest_face(canvas, qtbot):
     # Feed the front face first so selecting it depends on depth rather than input order.
     canvas.set_scene((_square("upper", "#ee4930", 1), _square("lower", "#4575e7", 0)))
@@ -103,6 +118,21 @@ def test_camera_gestures_and_view_presets_survive_scene_refresh(canvas, qtbot):
     assert 0. < canvas._projection().rise < 1.
     canvas.fit_view()
     assert canvas._projection().target == pytest.approx((10., 0., 1.))
+
+
+def test_demo_camera_keeps_a_driven_robot_in_view_without_zooming(canvas):
+    canvas.set_scene((_square("robot", "#ee4930", 1),))
+    canvas.fit_view(minimum_extent=(2., 1.5))
+    initial = canvas._projection()
+    distant = (3., -1., 0.)
+    assert not canvas.rect().contains(initial.point(*distant).toPoint())
+
+    canvas.keep_visible(distant)
+    moved = canvas._projection()
+    assert canvas.rect().contains(moved.point(*distant).toPoint())
+    assert (moved.scale, moved.c, moved.rise) == (initial.scale, initial.c, initial.rise)
+    canvas.keep_visible(distant)
+    assert canvas._projection().center == moved.center
 
 
 def test_palette_drop_projects_pointer_to_scene_floor(canvas, qtbot):

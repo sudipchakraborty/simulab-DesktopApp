@@ -17,7 +17,7 @@ from simulab_desktop.simulation3d.models import (
 
 _MODEL_IDS = {
     "arm-6dof", "universal-arm", "dobot-magician", "uarm-metal",
-    "conveyor", "humanoid", "two-wheel-car", "robotic-car",
+    "conveyor", "humanoid", "puppy-robot", "two-wheel-car", "robotic-car",
 }
 
 
@@ -115,3 +115,27 @@ def test_custom_model_rejects_excess_data_duplicate_fields_and_unknown_controls(
     manifest["id"] = "../outside"
     with pytest.raises(ValueError, match="model ID"):
         parse_model(json.dumps(manifest))
+
+
+def test_puppy_head_jaw_tail_and_leg_controls_articulate_independently():
+    dog = bundled_models()["puppy-robot"]
+    assert dog.walk_stride_m == .36
+    assert dog.drive_track_m is None
+    still = model_faces(dog)
+    assert min(vertex[2] for face in still for vertex in face.vertices) > 0
+    for identifier in ("neckPitchDeg", "neckYawDeg", "jawOpenDeg", "tailWagDeg", "legStrideDeg"):
+        assert model_faces(dog, {identifier: 22}) != still
+
+
+def test_humanoid_pose_demo_can_pitch_head_and_spread_each_limb():
+    model = bundled_models()["humanoid"]
+    neutral = model_faces(model)
+    controls = {control.id: control for control in model.controls}
+    limits = {"headPitchDeg": 45, "leftShoulderRollDeg": 90, "rightShoulderRollDeg": 90,
+              "leftHipRollDeg": 90, "rightHipRollDeg": 90}
+    for identifier, limit in limits.items():
+        control = controls[identifier]
+        assert (control.minimum, control.maximum, control.default) == (-limit, limit, 0)
+        assert model_faces(model, {identifier: 25}) != neutral
+    assert controls["leftShoulderDeg"].maximum == 170
+    assert controls["rightShoulderDeg"].maximum == 170

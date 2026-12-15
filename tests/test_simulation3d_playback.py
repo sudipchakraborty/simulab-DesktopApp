@@ -61,3 +61,28 @@ def test_schematic_vehicle_pose_overrides_free_running_motion(vehicle_asset):
     position, yaw = playback.pose(item)
     assert position == pytest.approx((1., 3., .2))
     assert yaw == pytest.approx(90)
+
+
+def test_puppy_trots_forward_retreats_and_stops_without_changing_saved_pose():
+    dog = bundled_assets()["puppy-robot"]
+    project, item = _placed(dog, yaw=90, position=(1., 2., 0.))
+    playback = ScenePlayback()
+    forward = {"forwardSpeedMps": .45}
+    playback.advance(project, .2, {item.id: forward})
+    position, yaw = playback.pose(item)
+    assert position == pytest.approx((1., 2.09, 0.))
+    assert yaw == pytest.approx(90)
+    assert playback.faces(item, dog.definition, forward) != model_faces(
+        dog.definition, forward, position=position, yaw=yaw)
+
+    retreat = {"forwardSpeedMps": -1.35, "jawOpenDeg": 24.}
+    playback.advance(project, .4, {item.id: retreat})
+    assert playback.pose(item)[0] == pytest.approx((1., 1.82, 0.))
+    playback.advance(project, .9, {item.id: {"turnRateDegS": -90.}})
+    position, yaw = playback.pose(item)
+    assert position == pytest.approx((1., 1.82, 0.))
+    assert yaw == pytest.approx(45)
+    assert item.position == (1., 2., 0.)
+    assert playback.faces(item, dog.definition, {}) == model_faces(dog.definition, position=position, yaw=yaw)
+    playback.reset()
+    assert playback.pose(item) == (item.position, item.yaw)

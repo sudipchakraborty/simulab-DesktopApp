@@ -145,6 +145,16 @@ Expand **Communication** and select **Wi-Fi / TCP**, **Serial port**, or a wired
 
 Use **Send selected controls** to transmit the selected object's control settings. A connected peer or controller sketch must read and write the same line format. Vendor robot protocols, collision detection, and rigid-body physics require separate implementations.
 
+### Camera and voice examples
+
+In the 3D window, open **File → Example**. The example controls open beside the tiled scene. Use **Start camera** or **Start microphone** to activate the device. The camera overlays detected landmarks in its preview. Audio and video are processed locally and are excluded from scene saves and ZIP exports.
+
+- **Dog robot demo** can be rehearsed without a camera. With the camera running, select **Biscuit**, hold a biscuit inside the guide, and click **Learn from guide**. Repeat with **Stick**, held upright. Keep your shoulders and hips visible. The puppy approaches the biscuit, backs away faster and barks when the stick rises, then returns and waits after it is lowered. An optional empty-background calibration helps separate the props from a stationary background.
+- **Humanoid robot demo** tracks visible joint motion and maps it to the robot's head, arms and legs. Step back until your body fits in the preview. The robot holds its last reliable joint angles if tracking is lost. [MediaPipe Pose Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker)
+- **Robot car demo** accepts **forward**, **reverse**, **left**, **right**, and **stop** through the default microphone and the local English Windows speech engine. For hand control, hold an open hand up or down, point left or right, or make a fist to stop. Releasing the gesture stops camera-driven motion. [MediaPipe Hand Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker) · [Windows speech recognition](https://learn.microsoft.com/en-us/dotnet/api/system.speech.recognition.speechrecognitionengine.recognize?view=netframework-4.8)
+
+For a fresh Windows checkout, run `.\Setup.ps1 -Live3D` once to install the optional camera runtime and prepare the official, checksum-verified models. The **Start camera** command can prepare a missing model when the optional Python dependencies are already installed. An installed Python wheel can use the `live-3d` extra. Camera support for the portable EXE still requires verification.
+
 ## Compiler
 
 Tools → Compiler settings accepts installed Node/Arduino CLI/YAML paths. Blank paths use environment/PATH discovery and recognize an existing local SimuLab toolchain installation. The compiler implementation is bundled independently here; it never imports sibling source at runtime.

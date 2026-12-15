@@ -72,7 +72,7 @@ class _Part:
 
 @dataclass(frozen=True, slots=True)
 class ModelDefinition:
-    """@brief Validated immutable model with exposed controls and local geometry."""
+    """@brief Validated immutable model with local geometry and optional scene mobility."""
 
     id: str
     name: str
@@ -81,6 +81,7 @@ class ModelDefinition:
     controls: tuple[Control, ...]
     parts: tuple[_Part, ...]
     drive_track_m: float | None = None
+    walk_stride_m: float | None = None
 
 
 def _object(value, required, optional, field):
@@ -293,7 +294,7 @@ def parse_model(content: bytes | str) -> ModelDefinition:
     except (UnicodeError, RecursionError) as error:
         raise ValueError("Invalid 3D model JSON.") from error
     data = _object(document, {"version", "id", "name", "category", "description", "controls", "parts"},
-                   {"driveTrackM"}, "3D model")
+                   {"driveTrackM", "walkStrideM"}, "3D model")
     if type(data["version"]) is not int or data["version"] != 1:
         raise ValueError("Unsupported 3D model version.")
     controls = tuple(_parse_control(item) for item in _bounded_list(data["controls"], 32, "Controls"))
@@ -310,10 +311,18 @@ def parse_model(content: bytes | str) -> ModelDefinition:
         if not {"leftMps", "rightMps"} <= control_ids:
             raise ValueError("Drive track metadata requires both leftMps and rightMps controls.")
         drive_track = _number(data["driveTrackM"], .01, 10, "Drive track")
+    walk_stride = None
+    if "walkStrideM" in data:
+        if drive_track is not None:
+            raise ValueError("A model must choose wheeled or walking mobility.")
+        if not {"forwardSpeedMps", "turnRateDegS", "legStrideDeg"} <= control_ids:
+            raise ValueError("Walking metadata requires forward speed, turn rate and leg stride controls.")
+        walk_stride = _number(data["walkStrideM"], .01, 10, "Walking stride")
     return ModelDefinition(_identifier(data["id"], "model ID", _MODEL_ID),
                            _text(data["name"], "model name", 96),
                            _text(data["category"], "model category", 64),
-                           _text(data["description"], "model description", 1024), controls, parts, drive_track)
+                           _text(data["description"], "model description", 1024), controls, parts,
+                           drive_track_m=drive_track, walk_stride_m=walk_stride)
 
 
 @lru_cache(maxsize=1)

@@ -1,18 +1,22 @@
 """@brief Dedicated native 3D model and robot workbench."""
 
 from dataclasses import replace
+from math import cos, radians, sin
 from pathlib import Path
+import sys
 from time import monotonic
 
-from PySide6.QtCore import QMimeData, QTimer, Qt
+from PySide6.QtCore import QMimeData, QTimer, Qt, QUrl
 from PySide6.QtGui import QDrag, QKeySequence
 from PySide6.QtWidgets import (
-    QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+    QComboBox, QDockWidget, QDoubleSpinBox, QFileDialog, QFormLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QMainWindow, QMessageBox, QPushButton, QScrollArea, QSplitter, QTreeWidget, QTreeWidgetItem,
     QVBoxLayout, QWidget,
 )
 
 from ..core.history import History
+from ..paths import resource_path
+from ..simulation3d.demos import DEMOS, DemoPlayback, create_demo_scene
 from ..simulation3d.playback import ScenePlayback
 from ..simulation3d.project import (
     MANIFEST, SceneProject, export_project, import_project, load_project, save_project,
@@ -20,6 +24,7 @@ from ..simulation3d.project import (
 from .foldable_panels import FoldablePanels
 from .simulation3d_canvas import MODEL_MIME_TYPE, SceneCanvas, SceneVisual
 from .simulation3d_connections import SceneConnections
+from .simulation3d_demo_panel import DemoInputs
 from .simulation3d_transport import SceneTransport
 
 
@@ -47,11 +52,12 @@ class Simulation3DWindow(QMainWindow):
     @param send_serial Callable forwarding text to a wired schematic Serial Monitor.
     @param schematic_actions Existing MCU simulation QActions shared with the schematic window.
     @param instrument_actions Existing schematic instrument QActions.
+    @param vision_models Optional directory containing the locally prepared vision models.
     @param parent Native application window.
     """
 
     def __init__(self, library, *, project_directory, recovery_path, schematic_source,
-                 send_serial, schematic_actions=(), instrument_actions=(), parent=None):
+                 send_serial, schematic_actions=(), instrument_actions=(), vision_models=None, parent=None):
         super().__init__(parent, Qt.WindowType.Window)
         self.setObjectName("simulation3dWindow")
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -69,6 +75,9 @@ class Simulation3DWindow(QMainWindow):
         self._history = History(self.project, limit=35)
         self.selected = ""
         self.playback = ScenePlayback()
+        self._demo = None
+        self._demo_values = {}
+        self._bark_sound = None
         self._elapsed = 0.
         self._last_frame = monotonic()
         self._playing = False
@@ -85,6 +94,14 @@ class Simulation3DWindow(QMainWindow):
         self.transport.received.connect(self._receive_values)
         self.connections = SceneConnections(self.transport, send_serial, parent=self)
         self.connections.sendRequested.connect(self._send_controls)
+        vision_models = vision_models or self.recovery_path.parent.parent / "3d-input" / "models"
+        self.demo_inputs = DemoInputs(vision_models, self)
+        self.demo_inputs.cameraFrame.connect(self._observe_demo_camera)
+        self.demo_inputs.voiceCommand.connect(self._observe_demo_voice)
+        self.demo_inputs.cameraEnded.connect(self._demo_camera_ended)
+        self.demo_inputs.voiceEnded.connect(self._demo_voice_ended)
+        self.demo_inputs.playRequested.connect(self._start)
+        self.demo_inputs.dogCue.connect(self._rehearse_dog)
         self._build_layout()
         self._build_menus(schematic_actions, instrument_actions)
         self.refresh_schematic()
@@ -141,6 +158,12 @@ class Simulation3DWindow(QMainWindow):
         splitter.setSizes([320, 960])
         splitter.setStretchFactor(1, 1)
         self.setCentralWidget(splitter)
+        self.demo_dock = QDockWidget("Example controls", self)
+        self.demo_dock.setObjectName("simulation3dExampleDock")
+        self.demo_dock.setWidget(self.demo_inputs)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.demo_dock)
+        self.demo_dock.hide()
+        self.demo_dock.visibilityChanged.connect(self._demo_visibility_changed)
         self.statusBar().showMessage("Drag a model onto the grid or select one and click Add to scene.")
 
     def _populate_models(self):
@@ -178,6 +201,13 @@ class Simulation3DWindow(QMainWindow):
                 action.setShortcut(shortcut)
         self.recovery_action = file_menu.actions()[-1]
         file_menu.aboutToShow.connect(lambda: self.recovery_action.setEnabled(self.recovery_path.is_file()))
+        file_menu.addSeparator()
+        examples = file_menu.addMenu("Example")
+        examples.setObjectName("simulation3dExampleMenu")
+        for identifier, spec in DEMOS.items():
+            action = examples.addAction(spec.title)
+            action.setObjectName(f"simulation3dExample-{identifier}")
+            action.triggered.connect(lambda _checked=False, example=identifier: self.open_demo(example))
         edit = self.menuBar().addMenu("&Edit")
         self.undo_action = edit.addAction("Undo", self._undo)
         self.undo_action.setShortcut(QKeySequence.StandardKey.Undo)
@@ -190,6 +220,9 @@ class Simulation3DWindow(QMainWindow):
         palette = view.addAction("Left sidebar", self.sidebar.setVisible)
         palette.setCheckable(True)
         palette.setChecked(True)
+        self._demo_panel_action = self.demo_dock.toggleViewAction()
+        self._demo_panel_action.setVisible(False)
+        view.addAction(self._demo_panel_action)
         if schematic_actions:
             menu = self.menuBar().addMenu("Schematic &Simulation")
             menu.addActions(schematic_actions)
@@ -429,6 +462,11 @@ class Simulation3DWindow(QMainWindow):
             self.object_list.blockSignals(False)
         self._sync_selection()
         self._refresh_actions()
+        if self._demo is not None:
+            has_model = self._demo_item() is not None
+            if not has_model:
+                self.demo_inputs.stop()
+            self.demo_inputs.setEnabled(has_model)
         self._render_pending = True
 
     def _refresh_actions(self):
@@ -453,6 +491,11 @@ class Simulation3DWindow(QMainWindow):
         self._pause()
         self._elapsed = 0.
         self.playback.reset()
+        self.demo_inputs.stop()
+        if self._demo is not None:
+            self._demo.reset()
+            self._demo_values = {}
+            self.demo_inputs.set_motion_status("")
         self._render_pending = True
 
     def _fit(self):
@@ -469,20 +512,92 @@ class Simulation3DWindow(QMainWindow):
         self._render_pending = False
         linked = {item.id: self._linked[item.component_id] for item in self.project.items
                   if item.component_id in self._linked}
-        self.playback.advance(self.project, self._elapsed, self._external, linked)
+        external = self._demo_frame(now)
+        self.playback.advance(self.project, self._elapsed, external, linked)
         assets = self.project.model_assets()
         visuals = []
         for item in self.project.items:
             model = assets[item.model].definition
             live = linked.get(item.id)
-            values = dict(item.values) | self._external.get(item.id, {}) | (live or {})
+            values = dict(item.values) | external.get(item.id, {}) | (live or {})
             seconds = self._schematic_seconds if live is not None else None
             faces = self.playback.faces(item, model, values, linked=live, seconds=seconds)
             visuals.append(SceneVisual(item.id, item.name, faces))
         self.canvas.set_scene(visuals)
         if self._fit_pending:
-            self.canvas.fit_view()
+            if self._demo is None:
+                self.canvas.fit_view()
+            else:
+                self.canvas.fit_view(minimum_extent=self._demo.spec.view_extent)
             self._fit_pending = False
+        if self._playing and self._demo is not None and self._demo.spec.identifier == "car":
+            item = self._demo_item()
+            if item is not None and any(self._demo_values.get(wheel, 0.) for wheel in ("leftMps", "rightMps")):
+                self.canvas.keep_visible(self.playback.pose(item)[0])
+
+    def _demo_item(self):
+        return next((item for item in self.project.items if item.model == self._demo.spec.model), None)
+
+    def _demo_frame(self, now):
+        if self._demo is None or (item := self._demo_item()) is None:
+            return self._external
+        if self._playing:
+            (x, y, _), _ = self.playback.pose(item)
+            angle = radians(item.yaw)
+            displacement = (x - item.position[0]) * cos(angle) + (y - item.position[1]) * sin(angle)
+            result = self._demo.controls(now, self._elapsed, displacement)
+            model = self.project.model_assets()[item.model].definition
+            self._demo_values = {control.id: min(control.maximum, max(control.minimum, result.values[control.id]))
+                                 for control in model.controls if control.id in result.values}
+            self.demo_inputs.set_motion_status(result.status)
+            if result.bark:
+                self._play_bark()
+        return self._external | {item.id: self._external.get(item.id, {}) | self._demo_values}
+
+    def _observe_demo_camera(self, frame, timestamp):
+        if self._demo is not None:
+            self._demo.observe_camera(frame, timestamp)
+
+    def _observe_demo_voice(self, command):
+        if self._demo is not None:
+            self._demo.observe_voice(command, monotonic())
+
+    def _demo_camera_ended(self):
+        if self._demo is not None:
+            self._demo.vision_lost()
+
+    def _demo_voice_ended(self):
+        if self._demo is not None:
+            self._demo.voice_lost()
+
+    def _demo_visibility_changed(self, visible):
+        if not visible:
+            self.demo_inputs.stop()
+
+    def _rehearse_dog(self, cue):
+        if self._demo is not None:
+            self._demo.rehearse_dog_cue(cue)
+            if not self._playing:
+                self._start()
+
+    def _play_bark(self):
+        path = resource_path("simulation3d", "audio", "puppy-bark.wav")
+        if sys.platform == "win32":
+            import winsound
+
+            try:
+                winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+            except RuntimeError:
+                pass
+            return
+        if self._bark_sound is None:
+            try:
+                from PySide6.QtMultimedia import QSoundEffect
+            except ImportError:
+                return
+            self._bark_sound = QSoundEffect(self)
+            self._bark_sound.setSource(QUrl.fromLocalFile(str(path)))
+        self._bark_sound.play()
 
     def update_schematic_projection(self, projection: dict, *, seconds: float | None = None):
         """@brief Consume the existing runtime's component and wired instrument observations."""
@@ -540,8 +655,26 @@ class Simulation3DWindow(QMainWindow):
         self._history.reset(project)
         self.selected = ""
         self._fit_pending = True
+        spec = DEMOS.get(project.demo)
+        self._demo = DemoPlayback(spec) if spec is not None else None
+        self._demo_values = {}
+        self.demo_inputs.set_mode(spec.identifier if spec is not None else "")
+        self._demo_panel_action.setVisible(spec is not None)
+        self.demo_dock.setVisible(spec is not None)
         self._populate_models()
         self._refresh_document()
+
+    def open_demo(self, identifier: str) -> None:
+        """@brief Open an editable classroom example without opening capture devices."""
+        spec = DEMOS[identifier]
+        try:
+            project = create_demo_scene(spec, self.library)
+        except ValueError as error:
+            self._show_error(error)
+            return
+        if self._confirm_replace():
+            self._set_project(project)
+            self._select(project.items[0].id)
 
     def new_scene(self):
         """@brief Open a fresh independent scene after resolving pending edits."""
@@ -675,6 +808,7 @@ class Simulation3DWindow(QMainWindow):
 
     def hideEvent(self, event):
         self._frame_timer.stop()
+        self.demo_inputs.stop()
         super().hideEvent(event)
 
     def closeEvent(self, event):
@@ -682,5 +816,6 @@ class Simulation3DWindow(QMainWindow):
             event.ignore()
             return
         self.transport.close()
+        self.demo_inputs.stop()
         self._frame_timer.stop()
         super().closeEvent(event)

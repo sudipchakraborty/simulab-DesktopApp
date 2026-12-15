@@ -50,6 +50,7 @@ class SceneProject:
     name: str = "Untitled 3D Scene"
     items: tuple[SceneItem, ...] = ()
     assets: tuple[ModelAsset, ...] = ()
+    demo: str = ""
 
     def model_assets(self) -> dict[str, ModelAsset]:
         """@brief Index the project's model definitions by folder identifier."""
@@ -152,8 +153,11 @@ def _parse_project(document, asset_bytes):
                   for key, value in sorted(values.items())),
             _label(raw.get("component", ""), "Invalid schematic link.", optional=True),
         ))
+    demo = document.get("demo", "")
+    if not isinstance(demo, str) or (demo and not _ID.fullmatch(demo)):
+        raise ValueError("The 3D project uses an invalid demo identifier.")
     return SceneProject(_label(document.get("name"), "Enter a valid 3D project name."),
-                        tuple(items), tuple(assets.values()))
+                        tuple(items), tuple(assets.values()), demo)
 
 
 def _encoded(project):
@@ -162,6 +166,8 @@ def _encoded(project):
                 "objects": [{"id": item.id, "model": item.model, "name": item.name, "position": list(item.position),
                              "yaw": item.yaw, "values": dict(item.values), "component": item.component_id}
                             for item in project.items]}
+    if project.demo:
+        document["demo"] = project.demo
     data = (json.dumps(document, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
     _parse_project(_manifest(data), lambda identifier: models[identifier].content)
     return data, models

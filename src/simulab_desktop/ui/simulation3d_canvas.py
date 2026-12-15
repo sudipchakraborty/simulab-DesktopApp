@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from math import atan, ceil, cos, floor, hypot, log10, pi, sin, sqrt
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
@@ -19,8 +19,8 @@ _MODEL_ID = re.compile(r"[a-z][a-z0-9-]{0,63}")
 _ISOMETRIC = (-pi / 4, atan(sqrt(.5)))
 _AXES = (("X", (1, 0, 0), "#ef8585"), ("Y", (0, 1, 0), "#7bd4ad"), ("Z", (0, 0, 1), "#8fb9fa"))
 _ACCENT = QColor("#74d5ff")
-_FLOOR = QColor("#304353")
-_FLOOR_MAJOR = QColor("#40596b")
+_TILE_COLORS = (QColor("#425159"), QColor("#4a5a62"))
+_TILE_SEAM = QColor("#303d46")
 _FOCUS = QColor("#e6eff7")
 
 
@@ -134,8 +134,11 @@ class SceneCanvas(QWidget):
         self._selection = object_id
         self.update()
 
-    def fit_view(self) -> None:
-        """@brief Center and fit all displayed objects at the current camera angle."""
+    def fit_view(self, *, minimum_extent=(.25, .25)) -> None:
+        """@brief Center and fit displayed objects at the current camera angle.
+
+        @param minimum_extent Minimum width and height of the projected working area in metres.
+        """
         points = [vertex for item in self._scene for face in item.faces for vertex in face.vertices]
         if points:
             c, s = cos(self._azimuth), sin(self._azimuth)
@@ -151,11 +154,25 @@ class SceneCanvas(QWidget):
             forward = rise * vertical + reach * depth
             self._target = (c * horizontal - s * forward, s * horizontal + c * forward,
                             rise * depth - reach * vertical)
-            self._extent = (max(.25, xmax - xmin), max(.25, ymax - ymin))
+            self._extent = (max(minimum_extent[0], xmax - xmin), max(minimum_extent[1], ymax - ymin))
         else:
             self._target, self._extent = (0., 0., 0.), (3.6, 3.6)
         self._pan, self._zoom = QPointF(), 1.
         self.update()
+
+    def keep_visible(self, position: tuple[float, float, float]) -> None:
+        """@brief Pan when a moving object leaves the central area, preserving the user's camera angle."""
+        if self._gesture:
+            return
+        point = self._projection().point(*position)
+        viewport = QRectF(self.rect()).adjusted(self.width() * .22, self.height() * .22,
+                                               -self.width() * .22, -self.height() * .22)
+        x = min(viewport.right(), max(viewport.left(), point.x()))
+        y = min(viewport.bottom(), max(viewport.top(), point.y()))
+        correction = QPointF(x, y) - point
+        if not correction.isNull():
+            self._pan += correction
+            self.update()
 
     def top_view(self) -> None:
         """@brief View the ground plane from +Z."""
@@ -295,7 +312,7 @@ class SceneCanvas(QWidget):
         painter.fillRect(self.rect(), background)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         projection = self._projection()
-        self._paint_grid(painter, projection)
+        self._paint_floor(painter, projection)
         self._paint_faces(painter, projection)
         self._paint_compass(painter, projection)
         if not self._scene:
@@ -304,27 +321,36 @@ class SceneCanvas(QWidget):
                              "Choose a model to add it to the scene.")
         painter.end()
 
-    def _paint_grid(self, painter, projection):
-        desired_spacing = 35 / projection.scale
-        base = 10 ** floor(log10(desired_spacing))
-        spacing = next(base * multiple for multiple in (1, 2, 5, 10) if base * multiple >= desired_spacing)
-        half_lines = 2 + ceil(max(self.width(), self.height()) / 35)
-        dx, dy = projection.ground_delta(-self._pan)
-        tx, ty, tz = projection.target
-        if abs(projection.rise) >= .025:
-            forward = tz * projection.reach / projection.rise
-            dx += projection.s * forward
-            dy -= projection.c * forward
-        center_x, center_y = round((tx + dx) / spacing), round((ty + dy) / spacing)
-        xmin, xmax = (center_x - half_lines) * spacing, (center_x + half_lines) * spacing
-        ymin, ymax = (center_y - half_lines) * spacing, (center_y + half_lines) * spacing
-        for index in range(-half_lines, half_lines + 1):
-            ix, iy = index + center_x, index + center_y
-            x, y = ix * spacing, iy * spacing
-            painter.setPen(QPen(_FLOOR_MAJOR if ix % 5 == 0 else _FLOOR, 1))
-            painter.drawLine(projection.point(x, ymin, 0), projection.point(x, ymax, 0))
-            painter.setPen(QPen(_FLOOR_MAJOR if iy % 5 == 0 else _FLOOR, 1))
-            painter.drawLine(projection.point(xmin, y, 0), projection.point(xmax, y, 0))
+    def _paint_floor(self, painter, projection):
+        """@brief Draw opaque floor tiles on the same ground plane used for model placement."""
+        width, height = self.width(), self.height()
+        rise = abs(projection.rise)
+        painter.setPen(QPen(_TILE_SEAM, 1))
+        if rise < .025:
+            axis = projection.point(*projection.target[:2], 0).y()
+            painter.drawLine(QPointF(0, axis), QPointF(width, axis))
+            return
+
+        # Enlarge tiles as needed to keep seams legible at shallow angles and wide zoom levels.
+        desired_size = max(.5, max(28., max(width, height) / 48) / (projection.scale * rise))
+        base = 10 ** floor(log10(desired_size))
+        size = next(base * multiple for multiple in (1, 2, 5, 10) if base * multiple >= desired_size)
+        corners = [projection.ground_point(QPointF(x, y)) for x, y in
+                   ((-2, -2), (width + 2, -2), (width + 2, height + 2), (-2, height + 2))]
+        ground_x, ground_y = zip(*corners)
+        columns = range(floor(min(ground_x) / size), ceil(max(ground_x) / size))
+        rows = range(floor(min(ground_y) / size), ceil(max(ground_y) / size))
+        step_x = projection.vector(size, 0, 0)
+        step_y = projection.vector(0, size, 0)
+        viewport = QRectF(0, 0, width, height)
+        for row in rows:
+            cell = projection.point(columns.start * size, row * size, 0)
+            for column in columns:
+                polygon = QPolygonF([cell, cell + step_x, cell + step_x + step_y, cell + step_y])
+                if polygon.boundingRect().intersects(viewport):
+                    painter.setBrush(_TILE_COLORS[(row + column) % 2])
+                    painter.drawPolygon(polygon)
+                cell += step_x
 
     def _paint_faces(self, painter, projection):
         faces = []

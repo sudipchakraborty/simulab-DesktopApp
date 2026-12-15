@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "id": "puppy-robot",
+  "name": "Puppy robot",
+  "category": "Robots",
+  "description": "An articulated puppy with a four-leg trot, turning, a posable head, a moving jaw, and a wagging tail.",
+  "walkStrideM": 0.36,
+  "controls": [
+    {"id": "forwardSpeedMps", "label": "Forward speed (m/s)", "minimum": -1.8, "maximum": 1.2, "default": 0},
+    {"id": "turnRateDegS", "label": "Turn rate (deg/s)", "minimum": -150, "maximum": 150, "default": 0},
+    {"id": "neckPitchDeg", "label": "Head tilt (deg)", "minimum": -35, "maximum": 35, "default": 0},
+    {"id": "neckYawDeg", "label": "Head turn (deg)", "minimum": -50, "maximum": 50, "default": 0},
+    {"id": "jawOpenDeg", "label": "Jaw opening (deg)", "minimum": 0, "maximum": 34, "default": 0},
+    {"id": "tailWagDeg", "label": "Tail wag (deg)", "minimum": -40, "maximum": 40, "default": 0},
+    {"id": "legStrideDeg", "label": "Resting leg pose (deg)", "minimum": -36, "maximum": 36, "default": 0}
+  ],
+  "parts": [
+    {"name": "Warm enamel torso", "shape": "box", "offset": [-0.02, 0, 0.385], "size": [0.44, 0.226, 0.164], "color": "#DBA967"},
+    {"name": "Shoulder shell", "shape": "cylinder", "offset": [0.152, 0, 0.389], "radius": 0.097, "length": 0.233, "segments": 12, "rotation": [90, 0, 0], "color": "#F0C487"},
+    {"name": "Rump shell", "shape": "cylinder", "offset": [-0.195, 0, 0.379], "radius": 0.086, "length": 0.211, "segments": 12, "rotation": [90, 0, 0], "color": "#C68E50"},
+    {"name": "Rounded dorsal cover", "shape": "box", "offset": [-0.039, 0, 0.475], "size": [0.3, 0.176, 0.047], "color": "#F0C487"},
+    {"name": "Belly frame", "shape": "box", "offset": [0.001, 0, 0.3], "size": [0.35, 0.163, 0.047], "color": "#403838"},
+    {"name": "Collar band", "shape": "cylinder", "offset": [0.213, 0, 0.441], "radius": 0.105, "length": 0.043, "segments": 12, "rotation": [0, 74, 0], "color": "#268386"},
+    {"name": "Collar tag", "shape": "cylinder", "offset": [0.233, 0, 0.337], "radius": 0.027, "length": 0.009, "segments": 10, "rotation": [0, 90, 0], "color": "#FFE49C"},
+    {"name": "Left access panel", "shape": "box", "offset": [-0.019, 0.115, 0.391], "size": [0.143, 0.012, 0.071], "color": "#BE834B"},
+    {"name": "Right access panel", "shape": "box", "offset": [-0.019, -0.115, 0.391], "size": [0.143, 0.012, 0.071], "color": "#BE834B"},
+    {"name": "Left panel indicator", "shape": "box", "offset": [0.025, 0.124, 0.405], "size": [0.033, 0.006, 0.012], "color": "#63C5BD"},
+    {"name": "Right panel indicator", "shape": "box", "offset": [0.025, -0.124, 0.405], "size": [0.033, 0.006, 0.012], "color": "#63C5BD"},
+    {
+      "name": "Head swivel",
+      "shape": "group",
+      "offset": [0.227, 0, 0.458],
+      "motion": {"mode": "angle", "axis": [0, 0, 1], "control": "neckYawDeg"},
+      "children": [
+        {
+          "name": "Head tilt hinge",
+          "shape": "group",
+          "offset": [0.017, 0, 0.011],
+          "motion": {"mode": "angle", "axis": [0, 1, 0], "control": "neckPitchDeg"},
+          "children": [
+            {"name": "Skull shell", "shape": "box", "offset": [0.079, 0, 0.077], "size": [0.165, 0.181, 0.139], "color": "#E5B371"},
+            {"name": "Rounded crown", "shape": "cylinder", "offset": [0.054, 0, 0.097], "radius": 0.074, "length": 0.171, "segments": 12, "rotation": [90, 0, 0], "color": "#F0C487"},
+            {"name": "Muzzle upper shell", "shape": "box", "offset": [0.164, 0, 0.057], "size": [0.118, 0.129, 0.058], "color": "#FDE2B9"},
+            {"name": "Nose sensor", "shape": "cylinder", "offset": [0.227, 0, 0.072], "radius": 0.027, "length": 0.018, "segments": 10, "rotation": [0, 90, 0], "color": "#312D32"},
+            {"name": "Left eye rim", "shape": "cylinder", "offset": [0.163, 0.054, 0.103], "radius": 0.022, "length": 0.009, "segments": 10, "rotation": [0, 90, 0], "color": "#4B3835"},
+            {"name": "Right eye rim", "shape": "cylinder", "offset": [0.163, -0.054, 0.103], "radius": 0.022, "length": 0.009, "segments": 10, "rotation": [0, 90, 0], "color": "#4B3835"},
+            {"name": "Left optical eye", "shape": "cylinder", "offset": [0.171, 0.054, 0.103], "radius": 0.013, "length": 0.009, "segments": 10, "rotation": [0, 90, 0], "color": "#78D9D4"},
+            {"name": "Right optical eye", "shape": "cylinder", "offset": [0.171, -0.054, 0.103], "radius": 0.013, "length": 0.009, "segments": 10, "rotation": [0, 90, 0], "color": "#78D9D4"},
+            {"name": "Left floppy ear", "shape": "box", "offset": [0.009, 0.109, 0.086], "size": [0.073, 0.041, 0.107], "rotation": [-29, -14, 11], "color": "#9B603D"},
+            {"name": "Right floppy ear", "shape": "box", "offset": [0.009, -0.109, 0.086], "size": [0.073, 0.041, 0.107], "rotation": [29, -14, -11], "color": "#9B603D"},
+            {"name": "Left ear tip", "shape": "box", "offset": [-0.003, 0.135, 0.04], "size": [0.06, 0.033, 0.042], "rotation": [-28, -14, 13], "color": "#B87850"},
+            {"name": "Right ear tip", "shape": "box", "offset": [-0.003, -0.135, 0.04], "size": [0.06, 0.033, 0.042], "rotation": [28, -14, -13], "color": "#B87850"},
+            {
+              "name": "Barking jaw hinge",
+              "shape": "group",
+              "offset": [0.101, 0, 0.022],
+              "motion": {"mode": "angle", "axis": [0, 1, 0], "control": "jawOpenDeg"},
+              "children": [
+                {"name": "Muzzle lower shell", "shape": "box", "offset": [0.056, 0, -0.008], "size": [0.114, 0.116, 0.024], "color": "#FDE2B9"},
+                {"name": "Jaw interior", "shape": "box", "offset": [0.055, 0, 0.005], "size": [0.092, 0.088, 0.008], "color": "#5B3441"}
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Tail swivel",
+      "shape": "group",
+      "offset": [-0.257, 0, 0.431],
+      "motion": {"mode": "angle", "axis": [0, 0, 1], "control": "tailWagDeg"},
+      "children": [
+        {"name": "Tail lower shell", "shape": "box", "offset": [-0.064, 0, 0.04], "size": [0.143, 0.047, 0.048], "rotation": [0, 33, 0], "color": "#C68E50"},
+        {"name": "Tail upper shell", "shape": "box", "offset": [-0.137, 0, 0.097], "size": [0.084, 0.036, 0.039], "rotation": [0, 48, 0], "color": "#DBA967"},
+        {"name": "Tail tip", "shape": "box", "offset": [-0.164, 0, 0.126], "size": [0.037, 0.031, 0.034], "rotation": [0, 48, 0], "color": "#FDE2B9"}
+      ]
+    },
+    {
+      "name": "Left front leg",
+      "shape": "group",
+      "offset": [0.161, 0.122, 0.318],
+      "motion": {"mode": "angle", "axis": [0, 1, 0], "control": "legStrideDeg"},
+      "children": [
+        {"name": "Shoulder servo", "shape": "cylinder", "offset": [0, 0, 0], "radius": 0.052, "length": 0.066, "segments": 10, "rotation": [90, 0, 0], "color": "#6D5448"},
+        {"name": "Upper leg shell", "shape": "box", "offset": [-0.007, 0, -0.065], "size": [0.068, 0.058, 0.129], "rotation": [0, 6, 0], "color": "#DBA967"},
+        {"name": "Lower leg shell", "shape": "box", "offset": [0.009, 0, -0.199], "size": [0.05, 0.048, 0.153], "rotation": [0, -12, 0], "color": "#AE784A"},
+        {"name": "Paw", "shape": "box", "offset": [0.034, 0, -0.284], "size": [0.103, 0.071, 0.063], "color": "#FDE2B9"}
+      ]
+    },
+    {
+      "name": "Right front leg",
+      "shape": "group",
+      "offset": [0.161, -0.122, 0.318],
+      "motion": {"mode": "angle", "axis": [0, 1, 0], "control": "legStrideDeg", "factor": -1},
+      "children": [
+        {"name": "Shoulder servo", "shape": "cylinder", "offset": [0, 0, 0], "radius": 0.052, "length": 0.066, "segments": 10, "rotation": [90, 0, 0], "color": "#6D5448"},
+        {"name": "Upper leg shell", "shape": "box", "offset": [-0.007, 0, -0.065], "size": [0.068, 0.058, 0.129], "rotation": [0, 6, 0], "color": "#DBA967"},
+        {"name": "Lower leg shell", "shape": "box", "offset": [0.009, 0, -0.199], "size": [0.05, 0.048, 0.153], "rotation": [0, -12, 0], "color": "#AE784A"},
+        {"name": "Paw", "shape": "box", "offset": [0.034, 0, -0.284], "size": [0.103, 0.071, 0.063], "color": "#FDE2B9"}
+      ]
+    },
+    {
+      "name": "Left hind leg",
+      "shape": "group",
+      "offset": [-0.184, 0.113, 0.314],
+      "motion": {"mode": "angle", "axis": [0, 1, 0], "control": "legStrideDeg", "factor": -1},
+      "children": [
+        {"name": "Hip servo", "shape": "cylinder", "offset": [0, 0, 0], "radius": 0.053, "length": 0.067, "segments": 10, "rotation": [90, 0, 0], "color": "#6D5448"},
+        {"name": "Haunch shell", "shape": "box", "offset": [0.019, 0, -0.065], "size": [0.078, 0.061, 0.138], "rotation": [0, -18, 0], "color": "#DBA967"},
+        {"name": "Lower leg shell", "shape": "box", "offset": [0.007, 0, -0.201], "size": [0.051, 0.047, 0.149], "rotation": [0, 24, 0], "color": "#AE784A"},
+        {"name": "Paw", "shape": "box", "offset": [0.009, 0, -0.28], "size": [0.1, 0.068, 0.063], "color": "#FDE2B9"}
+      ]
+    },
+    {
+      "name": "Right hind leg",
+      "shape": "group",
+      "offset": [-0.184, -0.113, 0.314],
+      "motion": {"mode": "angle", "axis": [0, 1, 0], "control": "legStrideDeg"},
+      "children": [
+        {"name": "Hip servo", "shape": "cylinder", "offset": [0, 0, 0], "radius": 0.053, "length": 0.067, "segments": 10, "rotation": [90, 0, 0], "color": "#6D5448"},
+        {"name": "Haunch shell", "shape": "box", "offset": [0.019, 0, -0.065], "size": [0.078, 0.061, 0.138], "rotation": [0, -18, 0], "color": "#DBA967"},
+        {"name": "Lower leg shell", "shape": "box", "offset": [0.007, 0, -0.201], "size": [0.051, 0.047, 0.149], "rotation": [0, 24, 0], "color": "#AE784A"},
+        {"name": "Paw", "shape": "box", "offset": [0.009, 0, -0.28], "size": [0.1, 0.068, 0.063], "color": "#FDE2B9"}
+      ]
+    }
+  ]
+}

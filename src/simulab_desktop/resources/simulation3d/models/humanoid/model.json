@@ -3,7 +3,7 @@
   "id": "humanoid",
   "name": "Humanoid robot",
   "category": "Robots",
-  "description": "Poseable humanoid with independent head, shoulder, elbow, hip and knee controls.",
+  "description": "Poseable humanoid with independent head yaw and pitch, shoulder and hip pitch and roll, elbow and knee controls.",
   "controls": [
     {
       "id": "headYawDeg",
@@ -13,10 +13,24 @@
       "default": 0
     },
     {
+      "id": "headPitchDeg",
+      "label": "Head pitch (deg)",
+      "minimum": -45,
+      "maximum": 45,
+      "default": 0
+    },
+    {
       "id": "leftShoulderDeg",
       "label": "Left shoulder (deg)",
-      "minimum": -125,
-      "maximum": 125,
+      "minimum": -170,
+      "maximum": 170,
+      "default": 0
+    },
+    {
+      "id": "leftShoulderRollDeg",
+      "label": "Left shoulder roll (deg)",
+      "minimum": -90,
+      "maximum": 90,
       "default": 0
     },
     {
@@ -34,6 +48,13 @@
       "default": 0
     },
     {
+      "id": "leftHipRollDeg",
+      "label": "Left hip roll (deg)",
+      "minimum": -90,
+      "maximum": 90,
+      "default": 0
+    },
+    {
       "id": "leftKneeDeg",
       "label": "Left knee (deg)",
       "minimum": 0,
@@ -43,8 +64,15 @@
     {
       "id": "rightShoulderDeg",
       "label": "Right shoulder (deg)",
-      "minimum": -125,
-      "maximum": 125,
+      "minimum": -170,
+      "maximum": 170,
+      "default": 0
+    },
+    {
+      "id": "rightShoulderRollDeg",
+      "label": "Right shoulder roll (deg)",
+      "minimum": -90,
+      "maximum": 90,
       "default": 0
     },
     {
@@ -59,6 +87,13 @@
       "label": "Right hip (deg)",
       "minimum": -85,
       "maximum": 85,
+      "default": 0
+    },
+    {
+      "id": "rightHipRollDeg",
+      "label": "Right hip roll (deg)",
+      "minimum": -90,
+      "maximum": 90,
       "default": 0
     },
     {
@@ -118,41 +153,53 @@
       },
       "children": [
         {
-          "name": "Neck column",
-          "shape": "cylinder",
-          "offset": [0, 0, -0.069],
-          "radius": 0.04,
-          "length": 0.108,
-          "segments": 12,
-          "color": "#4D6278"
-        },
-        {
-          "name": "Head shell",
-          "shape": "box",
-          "offset": [0, 0, 0.004],
-          "size": [0.142, 0.157, 0.149],
-          "color": "#D4E4E4"
-        },
-        {
-          "name": "Visor",
-          "shape": "box",
-          "offset": [0.076, 0, 0.017],
-          "size": [0.012, 0.132, 0.053],
-          "color": "#1A2530"
-        },
-        {
-          "name": "Visor indicator",
-          "shape": "box",
-          "offset": [0.084, -0.037, 0.016],
-          "size": [0.008, 0.026, 0.013],
-          "color": "#5DDDD9"
-        },
-        {
-          "name": "Visor indicator",
-          "shape": "box",
-          "offset": [0.084, 0.037, 0.016],
-          "size": [0.008, 0.026, 0.013],
-          "color": "#5DDDD9"
+          "name": "Head pitch joint",
+          "shape": "group",
+          "offset": [0, 0, 0],
+          "motion": {
+            "control": "headPitchDeg",
+            "axis": [0, -1, 0],
+            "mode": "angle"
+          },
+          "children": [
+            {
+              "name": "Neck column",
+              "shape": "cylinder",
+              "offset": [0, 0, -0.069],
+              "radius": 0.04,
+              "length": 0.108,
+              "segments": 12,
+              "color": "#4D6278"
+            },
+            {
+              "name": "Head shell",
+              "shape": "box",
+              "offset": [0, 0, 0.004],
+              "size": [0.142, 0.157, 0.149],
+              "color": "#D4E4E4"
+            },
+            {
+              "name": "Visor",
+              "shape": "box",
+              "offset": [0.076, 0, 0.017],
+              "size": [0.012, 0.132, 0.053],
+              "color": "#1A2530"
+            },
+            {
+              "name": "Visor indicator",
+              "shape": "box",
+              "offset": [0.084, -0.037, 0.016],
+              "size": [0.008, 0.026, 0.013],
+              "color": "#5DDDD9"
+            },
+            {
+              "name": "Visor indicator",
+              "shape": "box",
+              "offset": [0.084, 0.037, 0.016],
+              "size": [0.008, 0.026, 0.013],
+              "color": "#5DDDD9"
+            }
+          ]
         }
       ]
     },
@@ -167,55 +214,67 @@
       },
       "children": [
         {
-          "name": "Shoulder joint",
-          "shape": "cylinder",
-          "offset": [0, 0, 0],
-          "radius": 0.06,
-          "length": 0.075,
-          "segments": 12,
-          "color": "#4D6278",
-          "rotation": [90, 0, 0]
-        },
-        {
-          "name": "Upper arm shell",
-          "shape": "box",
-          "offset": [0, 0, -0.12],
-          "size": [0.067, 0.08, 0.188],
-          "color": "#398FA7"
-        },
-        {
-          "name": "Elbow",
+          "name": "Left shoulder roll joint",
           "shape": "group",
-          "offset": [0, 0, -0.227],
+          "offset": [0, 0, 0],
           "motion": {
-            "control": "leftElbowDeg",
-            "axis": [0, -1, 0],
+            "control": "leftShoulderRollDeg",
+            "axis": [1, 0, 0],
             "mode": "angle"
           },
           "children": [
             {
-              "name": "Elbow joint",
+              "name": "Shoulder joint",
               "shape": "cylinder",
               "offset": [0, 0, 0],
-              "radius": 0.039,
-              "length": 0.079,
+              "radius": 0.06,
+              "length": 0.075,
               "segments": 12,
               "color": "#4D6278",
               "rotation": [90, 0, 0]
             },
             {
-              "name": "Forearm shell",
+              "name": "Upper arm shell",
               "shape": "box",
-              "offset": [0, 0, -0.097],
-              "size": [0.066, 0.074, 0.158],
-              "color": "#D4E4E4"
+              "offset": [0, 0, -0.12],
+              "size": [0.067, 0.08, 0.188],
+              "color": "#398FA7"
             },
             {
-              "name": "Hand",
-              "shape": "box",
-              "offset": [0.006, 0, -0.212],
-              "size": [0.051, 0.064, 0.067],
-              "color": "#4D6278"
+              "name": "Elbow",
+              "shape": "group",
+              "offset": [0, 0, -0.227],
+              "motion": {
+                "control": "leftElbowDeg",
+                "axis": [0, -1, 0],
+                "mode": "angle"
+              },
+              "children": [
+                {
+                  "name": "Elbow joint",
+                  "shape": "cylinder",
+                  "offset": [0, 0, 0],
+                  "radius": 0.039,
+                  "length": 0.079,
+                  "segments": 12,
+                  "color": "#4D6278",
+                  "rotation": [90, 0, 0]
+                },
+                {
+                  "name": "Forearm shell",
+                  "shape": "box",
+                  "offset": [0, 0, -0.097],
+                  "size": [0.066, 0.074, 0.158],
+                  "color": "#D4E4E4"
+                },
+                {
+                  "name": "Hand",
+                  "shape": "box",
+                  "offset": [0.006, 0, -0.212],
+                  "size": [0.051, 0.064, 0.067],
+                  "color": "#4D6278"
+                }
+              ]
             }
           ]
         }
@@ -232,62 +291,74 @@
       },
       "children": [
         {
-          "name": "Hip joint",
-          "shape": "cylinder",
-          "offset": [0, 0, 0],
-          "radius": 0.061,
-          "length": 0.092,
-          "segments": 12,
-          "color": "#4D6278",
-          "rotation": [90, 0, 0]
-        },
-        {
-          "name": "Thigh shell",
-          "shape": "box",
-          "offset": [0, 0, -0.181],
-          "size": [0.1, 0.099, 0.288],
-          "color": "#398FA7"
-        },
-        {
-          "name": "Knee",
+          "name": "Left hip roll joint",
           "shape": "group",
-          "offset": [0, 0, -0.364],
+          "offset": [0, 0, 0],
           "motion": {
-            "control": "leftKneeDeg",
-            "axis": [0, 1, 0],
+            "control": "leftHipRollDeg",
+            "axis": [1, 0, 0],
             "mode": "angle"
           },
           "children": [
             {
-              "name": "Knee joint",
+              "name": "Hip joint",
               "shape": "cylinder",
               "offset": [0, 0, 0],
-              "radius": 0.053,
-              "length": 0.105,
+              "radius": 0.061,
+              "length": 0.092,
               "segments": 12,
               "color": "#4D6278",
               "rotation": [90, 0, 0]
             },
             {
-              "name": "Shin shell",
+              "name": "Thigh shell",
               "shape": "box",
-              "offset": [0.008, 0, -0.165],
-              "size": [0.091, 0.101, 0.284],
-              "color": "#D4E4E4"
-            },
-            {
-              "name": "Foot sole",
-              "shape": "box",
-              "offset": [0.049, 0, -0.444],
-              "size": [0.196, 0.108, 0.05],
-              "color": "#1A2530"
-            },
-            {
-              "name": "Foot shell",
-              "shape": "box",
-              "offset": [0.049, 0, -0.407],
-              "size": [0.172, 0.1, 0.04],
+              "offset": [0, 0, -0.181],
+              "size": [0.1, 0.099, 0.288],
               "color": "#398FA7"
+            },
+            {
+              "name": "Knee",
+              "shape": "group",
+              "offset": [0, 0, -0.364],
+              "motion": {
+                "control": "leftKneeDeg",
+                "axis": [0, 1, 0],
+                "mode": "angle"
+              },
+              "children": [
+                {
+                  "name": "Knee joint",
+                  "shape": "cylinder",
+                  "offset": [0, 0, 0],
+                  "radius": 0.053,
+                  "length": 0.105,
+                  "segments": 12,
+                  "color": "#4D6278",
+                  "rotation": [90, 0, 0]
+                },
+                {
+                  "name": "Shin shell",
+                  "shape": "box",
+                  "offset": [0.008, 0, -0.165],
+                  "size": [0.091, 0.101, 0.284],
+                  "color": "#D4E4E4"
+                },
+                {
+                  "name": "Foot sole",
+                  "shape": "box",
+                  "offset": [0.049, 0, -0.444],
+                  "size": [0.196, 0.108, 0.05],
+                  "color": "#1A2530"
+                },
+                {
+                  "name": "Foot shell",
+                  "shape": "box",
+                  "offset": [0.049, 0, -0.407],
+                  "size": [0.172, 0.1, 0.04],
+                  "color": "#398FA7"
+                }
+              ]
             }
           ]
         }
@@ -304,55 +375,67 @@
       },
       "children": [
         {
-          "name": "Shoulder joint",
-          "shape": "cylinder",
-          "offset": [0, 0, 0],
-          "radius": 0.06,
-          "length": 0.075,
-          "segments": 12,
-          "color": "#4D6278",
-          "rotation": [90, 0, 0]
-        },
-        {
-          "name": "Upper arm shell",
-          "shape": "box",
-          "offset": [0, 0, -0.12],
-          "size": [0.067, 0.08, 0.188],
-          "color": "#398FA7"
-        },
-        {
-          "name": "Elbow",
+          "name": "Right shoulder roll joint",
           "shape": "group",
-          "offset": [0, 0, -0.227],
+          "offset": [0, 0, 0],
           "motion": {
-            "control": "rightElbowDeg",
-            "axis": [0, -1, 0],
+            "control": "rightShoulderRollDeg",
+            "axis": [1, 0, 0],
             "mode": "angle"
           },
           "children": [
             {
-              "name": "Elbow joint",
+              "name": "Shoulder joint",
               "shape": "cylinder",
               "offset": [0, 0, 0],
-              "radius": 0.039,
-              "length": 0.079,
+              "radius": 0.06,
+              "length": 0.075,
               "segments": 12,
               "color": "#4D6278",
               "rotation": [90, 0, 0]
             },
             {
-              "name": "Forearm shell",
+              "name": "Upper arm shell",
               "shape": "box",
-              "offset": [0, 0, -0.097],
-              "size": [0.066, 0.074, 0.158],
-              "color": "#D4E4E4"
+              "offset": [0, 0, -0.12],
+              "size": [0.067, 0.08, 0.188],
+              "color": "#398FA7"
             },
             {
-              "name": "Hand",
-              "shape": "box",
-              "offset": [0.006, 0, -0.212],
-              "size": [0.051, 0.064, 0.067],
-              "color": "#4D6278"
+              "name": "Elbow",
+              "shape": "group",
+              "offset": [0, 0, -0.227],
+              "motion": {
+                "control": "rightElbowDeg",
+                "axis": [0, -1, 0],
+                "mode": "angle"
+              },
+              "children": [
+                {
+                  "name": "Elbow joint",
+                  "shape": "cylinder",
+                  "offset": [0, 0, 0],
+                  "radius": 0.039,
+                  "length": 0.079,
+                  "segments": 12,
+                  "color": "#4D6278",
+                  "rotation": [90, 0, 0]
+                },
+                {
+                  "name": "Forearm shell",
+                  "shape": "box",
+                  "offset": [0, 0, -0.097],
+                  "size": [0.066, 0.074, 0.158],
+                  "color": "#D4E4E4"
+                },
+                {
+                  "name": "Hand",
+                  "shape": "box",
+                  "offset": [0.006, 0, -0.212],
+                  "size": [0.051, 0.064, 0.067],
+                  "color": "#4D6278"
+                }
+              ]
             }
           ]
         }
@@ -369,62 +452,74 @@
       },
       "children": [
         {
-          "name": "Hip joint",
-          "shape": "cylinder",
-          "offset": [0, 0, 0],
-          "radius": 0.061,
-          "length": 0.092,
-          "segments": 12,
-          "color": "#4D6278",
-          "rotation": [90, 0, 0]
-        },
-        {
-          "name": "Thigh shell",
-          "shape": "box",
-          "offset": [0, 0, -0.181],
-          "size": [0.1, 0.099, 0.288],
-          "color": "#398FA7"
-        },
-        {
-          "name": "Knee",
+          "name": "Right hip roll joint",
           "shape": "group",
-          "offset": [0, 0, -0.364],
+          "offset": [0, 0, 0],
           "motion": {
-            "control": "rightKneeDeg",
-            "axis": [0, 1, 0],
+            "control": "rightHipRollDeg",
+            "axis": [1, 0, 0],
             "mode": "angle"
           },
           "children": [
             {
-              "name": "Knee joint",
+              "name": "Hip joint",
               "shape": "cylinder",
               "offset": [0, 0, 0],
-              "radius": 0.053,
-              "length": 0.105,
+              "radius": 0.061,
+              "length": 0.092,
               "segments": 12,
               "color": "#4D6278",
               "rotation": [90, 0, 0]
             },
             {
-              "name": "Shin shell",
+              "name": "Thigh shell",
               "shape": "box",
-              "offset": [0.008, 0, -0.165],
-              "size": [0.091, 0.101, 0.284],
-              "color": "#D4E4E4"
-            },
-            {
-              "name": "Foot sole",
-              "shape": "box",
-              "offset": [0.049, 0, -0.444],
-              "size": [0.196, 0.108, 0.05],
-              "color": "#1A2530"
-            },
-            {
-              "name": "Foot shell",
-              "shape": "box",
-              "offset": [0.049, 0, -0.407],
-              "size": [0.172, 0.1, 0.04],
+              "offset": [0, 0, -0.181],
+              "size": [0.1, 0.099, 0.288],
               "color": "#398FA7"
+            },
+            {
+              "name": "Knee",
+              "shape": "group",
+              "offset": [0, 0, -0.364],
+              "motion": {
+                "control": "rightKneeDeg",
+                "axis": [0, 1, 0],
+                "mode": "angle"
+              },
+              "children": [
+                {
+                  "name": "Knee joint",
+                  "shape": "cylinder",
+                  "offset": [0, 0, 0],
+                  "radius": 0.053,
+                  "length": 0.105,
+                  "segments": 12,
+                  "color": "#4D6278",
+                  "rotation": [90, 0, 0]
+                },
+                {
+                  "name": "Shin shell",
+                  "shape": "box",
+                  "offset": [0.008, 0, -0.165],
+                  "size": [0.091, 0.101, 0.284],
+                  "color": "#D4E4E4"
+                },
+                {
+                  "name": "Foot sole",
+                  "shape": "box",
+                  "offset": [0.049, 0, -0.444],
+                  "size": [0.196, 0.108, 0.05],
+                  "color": "#1A2530"
+                },
+                {
+                  "name": "Foot shell",
+                  "shape": "box",
+                  "offset": [0.049, 0, -0.407],
+                  "size": [0.172, 0.1, 0.04],
+                  "color": "#398FA7"
+                }
+              ]
             }
           ]
         }

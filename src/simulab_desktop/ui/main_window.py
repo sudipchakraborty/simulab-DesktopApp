@@ -2629,7 +2629,8 @@ class MainWindow(QMainWindow):
                 schematic_source=self._simulation_3d_parts,
                 send_serial=lambda identity, text: self._instrument_action(identity, "send", text),
                 schematic_actions=self._schematic_simulation_actions,
-                instrument_actions=self._schematic_instrument_actions, parent=self,
+                instrument_actions=self._schematic_instrument_actions,
+                vision_models=self.data_dir / "3d-input" / "models", parent=self,
             )
             workspace.destroyed.connect(self._clear_simulation_3d)
             self._simulation_3d = workspace

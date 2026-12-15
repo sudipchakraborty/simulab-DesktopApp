@@ -1,4 +1,4 @@
-"""@brief Qt-free scene playback with a transient differential-drive pose."""
+"""@brief Qt-free playback for transient wheeled and walking motion."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -13,15 +13,17 @@ class _DrivePose:
     x: float = 0.
     y: float = 0.
     heading: float = 0.
+    travel: float = 0.
 
-    def step(self, left: float, right: float, track: float, dt: float):
-        half_turn = (right - left) * dt / (2 * track)
-        distance = (left + right) * dt / 2
+    def step(self, speed: float, turn_rate: float, dt: float):
+        half_turn = turn_rate * dt / 2
+        travel = speed * dt
+        distance = travel
         if abs(half_turn) > 1e-8:
             distance *= sin(half_turn) / half_turn
         midpoint = self.heading + half_turn
         return _DrivePose(self.x + distance * cos(midpoint), self.y + distance * sin(midpoint),
-                          remainder(self.heading + 2 * half_turn, tau))
+                          remainder(self.heading + 2 * half_turn, tau), self.travel + travel)
 
 
 def _telemetry_pose(values: Mapping[str, float] | None) -> _DrivePose | None:
@@ -33,19 +35,12 @@ def _telemetry_pose(values: Mapping[str, float] | None) -> _DrivePose | None:
     return None
 
 
-def _wheel_speeds(model: ModelDefinition, values: Mapping[str, float]) -> tuple[float, float]:
-    controls = {control.id: control for control in model.controls}
-    result = []
-    for identifier in ("leftMps", "rightMps"):
-        control = controls.get(identifier)
-        if control is None:
-            result.append(0.)
-            continue
-        value = values.get(identifier, control.default)
-        if type(value) not in (int, float) or not isfinite(value):
-            value = control.default
-        result.append(min(control.maximum, max(control.minimum, value)))
-    return tuple(result)
+def _control_value(model: ModelDefinition, identifier: str, values: Mapping[str, float]) -> float:
+    control = next(c for c in model.controls if c.id == identifier)
+    value = values.get(identifier, control.default)
+    if type(value) not in (int, float) or not isfinite(value):
+        value = control.default
+    return min(control.maximum, max(control.minimum, value))
 
 
 class ScenePlayback:
@@ -56,14 +51,14 @@ class ScenePlayback:
         self._poses: dict[str, _DrivePose] = {}
 
     def reset(self) -> None:
-        """@brief Restore simulation time and discard all transient vehicle poses."""
+        """@brief Restore simulation time and discard all transient motion poses."""
         self._time = 0.
         self._poses.clear()
 
     def advance(self, project: SceneProject, seconds: float,
                 external: Mapping[str, Mapping[str, float]] | None = None,
                 linked: Mapping[str, Mapping[str, float]] | None = None) -> None:
-        """@brief Advance free cars analytically and adopt measured schematic poses.
+        """@brief Advance mobile objects analytically and adopt measured schematic car poses.
 
         @param project Active scene and its model definitions.
         @param seconds Absolute elapsed simulation seconds. Rewinding resets transient motion.
@@ -81,16 +76,22 @@ class ScenePlayback:
         for item in project.items:
             model = assets[item.model].definition
             track = model.drive_track_m
-            if track is None:
+            if track is None and model.walk_stride_m is None:
                 continue
-            measured = _telemetry_pose(linked.get(item.id))
+            measured = _telemetry_pose(linked.get(item.id)) if track is not None else None
             if measured is not None:
                 poses[item.id] = measured
                 continue
             values = dict(item.values) | external.get(item.id, {}) | linked.get(item.id, {})
-            left, right = _wheel_speeds(model, values)
+            if track is None:
+                speed = _control_value(model, "forwardSpeedMps", values)
+                turn_rate = radians(_control_value(model, "turnRateDegS", values))
+            else:
+                left = _control_value(model, "leftMps", values)
+                right = _control_value(model, "rightMps", values)
+                speed, turn_rate = (left + right) / 2, (right - left) / track
             pose = self._poses.get(item.id, _DrivePose())
-            poses[item.id] = pose.step(left, right, track, dt)
+            poses[item.id] = pose.step(speed, turn_rate, dt)
         self._poses = poses
 
     def pose(self, item: SceneItem, linked: Mapping[str, float] | None = None) -> tuple[tuple[float, float, float], float]:
@@ -114,10 +115,17 @@ class ScenePlayback:
 
         @param item Scene instance providing transform and identity.
         @param model Validated asset referenced by the scene instance.
-        @param values Current resolved joint, belt and wheel controls.
+        @param values Current resolved joint and motion controls.
         @param linked Latest measured pose for that object, if available.
         @param seconds Time from the linked schematic runtime, or the independent scene clock if omitted.
         @return World-space faces at the current playback time.
         """
         position, yaw = self.pose(item, linked if model.drive_track_m is not None else None)
+        pose = self._poses.get(item.id)
+        if pose is not None and model.walk_stride_m is not None:
+            speed = _control_value(model, "forwardSpeedMps", values)
+            if speed:
+                phase = tau * remainder(pose.travel, model.walk_stride_m) / model.walk_stride_m
+                stride = 28 * min(abs(speed) / .35, 1) * sin(phase)
+                values = {**values, "legStrideDeg": stride}
         return model_faces(model, values, position=position, yaw=yaw, seconds=self._time if seconds is None else seconds)
