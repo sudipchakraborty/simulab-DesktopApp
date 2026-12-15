@@ -1,6 +1,7 @@
 """@brief Verify the classroom scene entry points and their live control mappings."""
 
 from dataclasses import replace
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -8,7 +9,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMenu, QPushButton
 
 from simulab_desktop.core.registry import create_registry
-from simulab_desktop.simulation3d.demos import DEMOS, DemoPlayback, create_demo_scene, humanoid_controls
+from simulab_desktop.simulation3d.demos import DEMOS, DemoPlayback, PuppyPlayback, create_demo_scene, humanoid_controls
+from simulab_desktop.simulation3d.models import model_faces
 from simulab_desktop.simulation3d.project import bundled_assets, export_project, import_project
 from simulab_desktop.simulation3d.vision import Landmark
 from simulab_desktop.ui.main_window import MainWindow
@@ -38,6 +40,27 @@ def test_puppy_distinguishes_approach_quick_retreat_and_return_to_wait():
     settled = player.controls(1., 1., .14)
     assert settled.values["forwardSpeedMps"] == 0 and settled.status == "Waiting for a biscuit"
     assert player.controls(2., 2.).values["forwardSpeedMps"] == 0
+
+
+def test_placed_puppy_barks_until_quiet_and_finishes_retreat_after_camera_loss():
+    puppy = PuppyPlayback()
+    assert puppy.controls(0., 0., baseline={}).bark
+    assert puppy.controls(2., 2., baseline={}).bark
+    puppy.silence()
+    quiet = puppy.controls(2.1, 2.1, baseline={})
+    assert not quiet.bark and quiet.values["jawOpenDeg"] == 0
+    raised_hand = SimpleNamespace(prop="", stick_raised=False, hand_threat=True, pose=())
+    puppy.observe_camera(raised_hand, 2.3)
+    retreat = puppy.controls(2.3, 2.3, 2., baseline={"turnRateDegS": 60.})
+    assert not retreat.bark and retreat.values["forwardSpeedMps"] < -1.
+    assert retreat.values["turnRateDegS"] == 0.
+    puppy.vision_lost()
+    assert puppy.controls(3., 3., 1.5, baseline={}).values["forwardSpeedMps"] < 0.
+    away = puppy.controls(4., 4., 1.08, baseline={"forwardSpeedMps": .5})
+    assert not away.bark and away.values["forwardSpeedMps"] == 0.
+    assert away.status == "Keeping away from the raised hand"
+    puppy.reset()
+    assert puppy.controls(5., 0., baseline={}).bark
 
 
 def test_car_stops_when_camera_stales_and_accepts_offline_voice():
@@ -74,6 +97,60 @@ def test_pose_mapping_tracks_the_visible_head_arm_and_leg():
     player.observe_camera(SimpleNamespace(pose_world=pose), 5.)
     assert player.controls(5., 0.).values == pytest.approx(changes)
     assert player.controls(6., 1.).status == "Waiting for a pose"
+
+
+def _arm_heights(asset, values, side):
+    model = asset.definition
+    rendered = iter(model_faces(model, values))
+    heights = {}
+
+    def visit(part, source, in_arm=False):
+        name = source["name"]
+        in_arm = in_arm or name == f"{side.title()} arm"
+        vertices = [point for _ in part.faces for point in next(rendered).vertices]
+        if in_arm and name in {"Shoulder joint", "Hand"}:
+            heights[name] = sum(point[2] for point in vertices) / len(vertices)
+        for child, child_source in zip(part.children, source.get("children", ()), strict=True):
+            visit(child, child_source, in_arm)
+
+    for part, source in zip(model.parts, json.loads(asset.content)["parts"], strict=True):
+        visit(part, source)
+    return heights["Shoulder joint"], heights["Hand"]
+
+
+@pytest.mark.parametrize(("side", "elbow", "wrist", "sign"), [("left", 13, 15, 1), ("right", 14, 16, -1)])
+def test_chest_up_wave_lifts_the_correct_rendered_hand(side, elbow, wrist, sign):
+    pose = [Landmark(0., 0., 0., 0.)] * 33
+    pose[11], pose[12] = Landmark(.2, 0., 0.), Landmark(-.2, 0., 0.)
+    pose[elbow], pose[wrist] = Landmark(sign * .43, 0., 0.), Landmark(sign * .43, -.24, 0.)
+
+    player = DemoPlayback(DEMOS["humanoid"])
+    player.observe_camera(SimpleNamespace(pose_world=pose), 1.)
+    result = player.controls(1., 0.)
+    assert result.status == "Following your pose"
+    assert result.values[f"{side}ElbowDeg"] == pytest.approx(90.)
+    assert result.values[f"{side}ElbowSwivelDeg"] == pytest.approx(sign * 90.)
+    assert not any("Knee" in key for key in result.values)
+
+    asset = bundled_assets()["humanoid"]
+    shoulder, hand = _arm_heights(asset, result.values, side)
+    assert hand > shoulder + .18
+    other = "right" if side == "left" else "left"
+    other_shoulder, other_hand = _arm_heights(asset, result.values, other)
+    assert other_hand < other_shoulder - .35
+
+
+def test_raised_shoulder_does_not_drop_across_angle_wrap():
+    pose = [Landmark(0., 0., 0., 0.)] * 33
+    pose[11], pose[12] = Landmark(.2, 0., 0.), Landmark(-.2, 0., 0.)
+    player = DemoPlayback(DEMOS["humanoid"])
+    for now, depth in ((1., -.01), (1.1, .01)):
+        pose[13], pose[15] = Landmark(.2, -.25, depth), Landmark(.2, -.5, 2 * depth)
+        player.observe_camera(SimpleNamespace(pose_world=pose), now)
+        controls = player.controls(now, 0.).values
+        assert abs(controls["leftShoulderDeg"]) > 170.
+        shoulder, hand = _arm_heights(bundled_assets()["humanoid"], controls, "left")
+        assert hand > shoulder + .4
 
 
 def test_example_identity_survives_zip_round_trip(tmp_path):

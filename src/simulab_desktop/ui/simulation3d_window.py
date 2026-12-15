@@ -1,12 +1,12 @@
 """@brief Dedicated native 3D model and robot workbench."""
 
 from dataclasses import replace
-from math import cos, radians, sin
+from datetime import datetime
+from hashlib import sha256
 from pathlib import Path
-import sys
 from time import monotonic
 
-from PySide6.QtCore import QMimeData, QTimer, Qt, QUrl
+from PySide6.QtCore import QMimeData, QTimer, Qt
 from PySide6.QtGui import QDrag, QKeySequence
 from PySide6.QtWidgets import (
     QComboBox, QDockWidget, QDoubleSpinBox, QFileDialog, QFormLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
@@ -16,19 +16,31 @@ from PySide6.QtWidgets import (
 
 from ..core.history import History
 from ..paths import resource_path
-from ..simulation3d.demos import DEMOS, DemoPlayback, create_demo_scene
+from ..simulation3d.demos import DEMOS, DemoControls, DemoPlayback, PuppyPlayback, create_demo_scene
+from ..simulation3d.gate_playback import GatePlayback
 from ..simulation3d.playback import ScenePlayback
+from ..simulation3d.rtsp_stream import RtspStream
+from ..simulation3d.stone_gate_playback import StoneGatePlayback
 from ..simulation3d.project import (
     MANIFEST, SceneProject, export_project, import_project, load_project, save_project,
 )
 from .foldable_panels import FoldablePanels
+from .simulation3d_audio import WaveSoundPlayer
+from .simulation3d_camera import SceneCamera
 from .simulation3d_canvas import MODEL_MIME_TYPE, SceneCanvas, SceneVisual
 from .simulation3d_connections import SceneConnections
 from .simulation3d_demo_panel import DemoInputs
+from .simulation3d_stone_presentation import StoneGatePresentation
+from .simulation3d_surveillance import CAMERA_FPS, CAMERA_HEIGHT, CAMERA_WIDTH, SurveillancePanel, encode_camera_jpeg
 from .simulation3d_transport import SceneTransport
 
 
 _ROLE = Qt.ItemDataRole.UserRole
+# The first bundled rig is embedded verbatim in older scenes. Custom model definitions remain portable.
+_ORIGINAL_HUMANOID = "4ee2a51c367c67d56653dbd9c67a58e70ab75338845a76bfc572861769242a59"
+_STONE_DEMO = DEMOS["stone-gate"]
+_SURVEILLANCE_DEMO = DEMOS["gate-surveillance"]
+_GATE_CAMERA = SceneCamera((-3.65, 4.55, 3.25), (-.10, -.90, 1.47), 68.)
 
 
 class _ModelLibrary(QTreeWidget):
@@ -76,8 +88,25 @@ class Simulation3DWindow(QMainWindow):
         self.selected = ""
         self.playback = ScenePlayback()
         self._demo = None
-        self._demo_values = {}
-        self._bark_sound = None
+        self._gate = GatePlayback()
+        self._stone = StoneGatePlayback()
+        self._stone_presentation = None
+        self._stone_motion = ""
+        self._stone_sounds = {direction: WaveSoundPlayer(
+            resource_path("simulation3d", "audio", f"stone-door-{direction}.wav"), self)
+            for direction in ("open", "close")}
+        self._rtsp_factory = RtspStream
+        self._rtsp = None
+        self._camera_available = False
+        self._last_surveillance_frame = float("-inf")
+        self._puppies: dict[str, PuppyPlayback] = {}
+        self._humanoid = DemoPlayback(DEMOS["humanoid"])
+        self._humanoid_ids: tuple[str, ...] = ()
+        self._humanoid_display_asset = None
+        self._behavior_values: dict[str, dict[str, float]] = {}
+        self._input_mode = ""
+        self._scene_inputs_requested = False
+        self._bark_sound = WaveSoundPlayer(resource_path("simulation3d", "audio", "puppy-bark.wav"), self)
         self._elapsed = 0.
         self._last_frame = monotonic()
         self._playing = False
@@ -164,6 +193,13 @@ class Simulation3DWindow(QMainWindow):
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.demo_dock)
         self.demo_dock.hide()
         self.demo_dock.visibilityChanged.connect(self._demo_visibility_changed)
+        self.surveillance = SurveillancePanel(self)
+        self.surveillance_dock = QDockWidget("Gate camera", self)
+        self.surveillance_dock.setObjectName("simulation3dSurveillanceDock")
+        self.surveillance_dock.setWidget(self.surveillance)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.surveillance_dock)
+        self.surveillance_dock.hide()
+        self.surveillance_dock.visibilityChanged.connect(self._surveillance_visibility_changed)
         self.statusBar().showMessage("Drag a model onto the grid or select one and click Add to scene.")
 
     def _populate_models(self):
@@ -223,6 +259,11 @@ class Simulation3DWindow(QMainWindow):
         self._demo_panel_action = self.demo_dock.toggleViewAction()
         self._demo_panel_action.setVisible(False)
         view.addAction(self._demo_panel_action)
+        self._stone_view_action = view.addAction("Full-screen stone door", self._present_stone)
+        self._stone_view_action.setShortcut(QKeySequence("F11"))
+        self._surveillance_view_action = self.surveillance_dock.toggleViewAction()
+        self._surveillance_view_action.setVisible(False)
+        view.addAction(self._surveillance_view_action)
         if schematic_actions:
             menu = self.menuBar().addMenu("Schematic &Simulation")
             menu.addActions(schematic_actions)
@@ -232,7 +273,7 @@ class Simulation3DWindow(QMainWindow):
         tools = self.addToolBar("3D controls")
         tools.setObjectName("simulation3dControls")
         tools.setMovable(False)
-        self.run_action = tools.addAction("▶ Run scene", self._start)
+        self.run_action = tools.addAction("▶ Run scene", self._run_scene)
         self.pause_action = tools.addAction("Pause", self._pause)
         tools.addAction("Stop", self._stop)
         tools.addSeparator()
@@ -317,6 +358,7 @@ class Simulation3DWindow(QMainWindow):
             return
         self.selected = identifier
         self._sync_selection()
+        self._refresh_input_context()
 
     def _sync_selection(self):
         self.object_list.blockSignals(True)
@@ -462,40 +504,119 @@ class Simulation3DWindow(QMainWindow):
             self.object_list.blockSignals(False)
         self._sync_selection()
         self._refresh_actions()
-        if self._demo is not None:
-            has_model = self._demo_item() is not None
-            if not has_model:
-                self.demo_inputs.stop()
-            self.demo_inputs.setEnabled(has_model)
+        puppies = {}
+        for item in self.project.items:
+            if item.model == DEMOS["dog"].model:
+                puppies[item.id] = self._puppies.get(item.id) or PuppyPlayback()
+        if self._puppies and not puppies:
+            self._bark_sound.stop()
+        self._puppies = puppies
+        humanoids = tuple(item.id for item in self.project.items if item.model == self._humanoid.spec.model)
+        if self._humanoid_ids and not humanoids:
+            self._humanoid.reset()
+        self._humanoid_ids = humanoids
+        if self._gate_item() is None:
+            self._gate.reset()
+        if self._stone_item() is None:
+            self._stone.reset()
+            self._set_stone_sound("")
+            self._hide_stone_presentation()
+        model_id = self._humanoid.spec.model
+        saved = self.project.model_assets().get(model_id)
+        self._humanoid_display_asset = None
+        if saved is not None and sha256(saved.content.replace(b"\r\n", b"\n")).hexdigest() == _ORIGINAL_HUMANOID:
+            self._humanoid_display_asset = self.library.get(model_id)
+        available = {item.id for item in self.project.items}
+        self._behavior_values = {key: value for key, value in self._behavior_values.items() if key in available}
+        self._refresh_input_context()
+        available = self._surveillance_item() is not None
+        if available != self._camera_available:
+            self._camera_available = available
+            self._surveillance_view_action.setVisible(available)
+            self.surveillance_dock.setVisible(available)
+            if not available:
+                self._stop_surveillance()
         self._render_pending = True
+
+    def _refresh_input_context(self):
+        demo_item = self._demo_item()
+        selected_pose_model = self.selected in self._puppies or self.selected in self._humanoid_ids
+        if self._stone_item() is not None:
+            mode = "stone"
+        elif self._gate_item() is not None and not selected_pose_model:
+            mode = "face"
+        elif demo_item is not None and not selected_pose_model:
+            mode = "car"
+        elif self._puppies:
+            mode = "dog"
+        else:
+            mode = "humanoid" if self._humanoid_ids else ""
+        title = {"dog": "Puppy and humanoid controls" if self._humanoid_ids else "Puppy controls",
+                 "humanoid": "Humanoid controls", "face": "Face gate controls",
+                 "stone": "Stone door controls"}.get(mode, "Example controls")
+        self.demo_dock.setWindowTitle(title)
+        if self._input_mode != mode:
+            self.demo_inputs.set_mode(mode)
+            self._input_mode = mode
+            self._demo_panel_action.setVisible(bool(mode))
+            self.demo_dock.setVisible(bool(mode))
+            if self._playing and self._scene_inputs_requested:
+                self.demo_inputs.start_scene_inputs()
+            else:
+                self._scene_inputs_requested = False
 
     def _refresh_actions(self):
         self.setWindowTitle(f"{self.project.name}{' *' if self.project != self._saved else ''} — 3D Simulation")
         self.undo_action.setEnabled(self._history.can_undo)
         self.redo_action.setEnabled(self._history.can_redo)
+        self._stone_view_action.setVisible(self._stone_item() is not None)
 
     def _playback_actions(self):
         self.run_action.setEnabled(not self._playing)
         self.pause_action.setEnabled(self._playing)
 
+    def _run_scene(self):
+        self._start()
+        if self._surveillance_item() is not None and self._rtsp is None:
+            self._start_surveillance()
+        if not self._scene_inputs_requested:
+            self._scene_inputs_requested = True
+            if self._input_mode in {"dog", "humanoid", "face", "stone"}:
+                self.demo_dock.show()
+                self.demo_inputs.start_scene_inputs()
+
     def _start(self):
+        if self._playing:
+            return
         self._last_frame = monotonic()
         self._playing = True
+        if self._stone_item() is not None:
+            self._stone.start(self._elapsed)
         self._playback_actions()
 
     def _pause(self):
         self._playing = False
+        self._bark_sound.stop()
+        self._set_stone_sound("")
         self._playback_actions()
+        self._render_pending = True
 
     def _stop(self):
         self._pause()
         self._elapsed = 0.
         self.playback.reset()
+        self._stop_surveillance()
         self.demo_inputs.stop()
+        self._scene_inputs_requested = False
         if self._demo is not None:
             self._demo.reset()
-            self._demo_values = {}
-            self.demo_inputs.set_motion_status("")
+        self._gate.reset()
+        self._stone.reset()
+        self._humanoid.reset()
+        for puppy in self._puppies.values():
+            puppy.reset()
+        self._behavior_values.clear()
+        self.demo_inputs.set_motion_status("")
         self._render_pending = True
 
     def _fit(self):
@@ -512,9 +633,11 @@ class Simulation3DWindow(QMainWindow):
         self._render_pending = False
         linked = {item.id: self._linked[item.component_id] for item in self.project.items
                   if item.component_id in self._linked}
-        external = self._demo_frame(now)
-        self.playback.advance(self.project, self._elapsed, external, linked)
         assets = self.project.model_assets()
+        if self._humanoid_display_asset is not None:
+            assets[self._humanoid.spec.model] = self._humanoid_display_asset
+        external = self._behavior_frame(now, assets)
+        self.playback.advance(self.project, self._elapsed, external, linked)
         visuals = []
         for item in self.project.items:
             model = assets[item.model].definition
@@ -524,45 +647,181 @@ class Simulation3DWindow(QMainWindow):
             faces = self.playback.faces(item, model, values, linked=live, seconds=seconds)
             visuals.append(SceneVisual(item.id, item.name, faces))
         self.canvas.set_scene(visuals)
+        self._capture_surveillance(visuals, now)
+        if self._stone_presentation is not None and self._stone_presentation.isVisible():
+            if (stone_item := self._stone_item()) is not None:
+                stone_visual = next(visual for visual in visuals if visual.id == stone_item.id)
+                self._stone_presentation.display(stone_visual, _STONE_DEMO.view_extent, playing=self._playing,
+                                                 motion=self._stone.controls(self._elapsed).status,
+                                                 voice=self.demo_inputs.voice_status.text())
         if self._fit_pending:
-            if self._demo is None:
+            spec = DEMOS.get(self.project.demo) or DEMOS.get(self._input_mode)
+            if spec is None:
                 self.canvas.fit_view()
             else:
-                self.canvas.fit_view(minimum_extent=self._demo.spec.view_extent)
+                self.canvas.fit_view(minimum_extent=spec.view_extent)
             self._fit_pending = False
-        if self._playing and self._demo is not None and self._demo.spec.identifier == "car":
+        if self._playing and self._demo is not None:
             item = self._demo_item()
-            if item is not None and any(self._demo_values.get(wheel, 0.) for wheel in ("leftMps", "rightMps")):
+            if item is not None and any(self._behavior_values.get(item.id, {}).get(wheel, 0.)
+                                        for wheel in ("leftMps", "rightMps")):
                 self.canvas.keep_visible(self.playback.pose(item)[0])
 
     def _demo_item(self):
-        return next((item for item in self.project.items if item.model == self._demo.spec.model), None)
+        if self._demo is not None:
+            return next((item for item in self.project.items if item.model == self._demo.spec.model), None)
+        return None
 
-    def _demo_frame(self, now):
-        if self._demo is None or (item := self._demo_item()) is None:
-            return self._external
+    def _gate_item(self):
+        if self.project.demo == "face-gate":
+            return next((item for item in self.project.items if item.model == DEMOS["face-gate"].model), None)
+        return None
+
+    def _stone_item(self):
+        if self.project.demo == _STONE_DEMO.identifier:
+            return next((item for item in self.project.items if item.model == _STONE_DEMO.model), None)
+        return None
+
+    def _surveillance_item(self):
+        if self.project.demo == _SURVEILLANCE_DEMO.identifier:
+            return next((item for item in self.project.items if item.model == _SURVEILLANCE_DEMO.model), None)
+        return None
+
+    def _surveillance_visibility_changed(self, visible):
+        if visible:
+            self._last_surveillance_frame = float("-inf")
+            self._render_pending = True
+
+    def _start_surveillance(self):
+        self.surveillance_dock.show()
+        try:
+            stream = self._rtsp_factory(port=8554, path="gate", fps=CAMERA_FPS)
+            stream.start()
+        except (OSError, ValueError) as error:
+            self.surveillance.set_stream("", f"Could not start the RTSP stream. {error}")
+            return
+        self._rtsp = stream
+        self._last_surveillance_frame = float("-inf")
+        self.surveillance.set_stream(stream.url, "Streaming · Open this link in VLC on the local network.")
+
+    def _stop_surveillance(self):
+        if self._rtsp is not None:
+            stream, self._rtsp = self._rtsp, None
+            stream.stop()
+        self._last_surveillance_frame = float("-inf")
+        self.surveillance.set_stream("", "Run scene to start the gate camera stream.")
+
+    def _capture_surveillance(self, visuals, now):
+        item = self._surveillance_item()
+        if item is None or (self._rtsp is None and not self.surveillance_dock.isVisible()):
+            return
+        if self._playing and now - self._last_surveillance_frame < 1. / CAMERA_FPS:
+            return
+        self._last_surveillance_frame = now
+        position, yaw = self.playback.pose(item)
+        camera = _GATE_CAMERA.placed(position, yaw)
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        frame = camera.capture(visuals, width=CAMERA_WIDTH, height=CAMERA_HEIGHT,
+                               caption="GATE CAMERA", timestamp=timestamp)
+        if self.surveillance_dock.isVisible():
+            self.surveillance.set_frame(frame)
+        if self._rtsp is not None:
+            try:
+                self._rtsp.publish(encode_camera_jpeg(frame))
+            except (RuntimeError, ValueError) as error:
+                self._stop_surveillance()
+                self.surveillance.set_stream("", str(error))
+
+    def _present_stone(self):
+        if self._stone_item() is not None:
+            if self._stone_presentation is None:
+                self._stone_presentation = StoneGatePresentation(self)
+                self._stone_presentation.runRequested.connect(self._run_scene)
+            self._stone_presentation.present()
+            self._render_pending = True
+            self._frame()
+
+    def _hide_stone_presentation(self):
+        if self._stone_presentation is not None and self._stone_presentation.isVisible():
+            self._stone_presentation.close()
+
+    def _set_stone_sound(self, motion):
+        if motion == self._stone_motion:
+            return
+        if self._stone_motion:
+            self._stone_sounds[self._stone_motion].stop()
+        self._stone_motion = motion
+        if motion:
+            self._stone_sounds[motion].play()
+
+    def _behavior_frame(self, now, assets):
         if self._playing:
-            (x, y, _), _ = self.playback.pose(item)
-            angle = radians(item.yaw)
-            displacement = (x - item.position[0]) * cos(angle) + (y - item.position[1]) * sin(angle)
-            result = self._demo.controls(now, self._elapsed, displacement)
-            model = self.project.model_assets()[item.model].definition
-            self._demo_values = {control.id: min(control.maximum, max(control.minimum, result.values[control.id]))
-                                 for control in model.controls if control.id in result.values}
-            self.demo_inputs.set_motion_status(result.status)
-            if result.bark:
+            results = {}
+            demo_item = self._demo_item()
+            if demo_item is not None:
+                results[demo_item.id] = self._demo.controls(now, self._elapsed)
+            gate_item = self._gate_item()
+            if gate_item is not None:
+                gate = self._gate.controls(self._elapsed)
+                results[gate_item.id] = DemoControls({"opening": gate.opening}, gate.status)
+            stone_item = self._stone_item()
+            if stone_item is not None:
+                stone = self._stone.controls(self._elapsed)
+                results[stone_item.id] = DemoControls({"opening": stone.opening}, stone.status)
+                self._set_stone_sound(stone.motion)
+            if self._humanoid_ids:
+                pose = self._humanoid.controls(now, self._elapsed)
+                results.update((identifier, pose) for identifier in self._humanoid_ids)
+            for item in self.project.items:
+                if (puppy := self._puppies.get(item.id)) is not None:
+                    baseline = None if self.project.demo == "dog" else dict(item.values) | self._external.get(item.id, {})
+                    results[item.id] = puppy.controls(now, self._elapsed, self.playback.travel(item), baseline=baseline)
+            self._behavior_values = {
+                item.id: {control.id: min(control.maximum, max(control.minimum, results[item.id].values[control.id]))
+                          for control in assets[item.model].definition.controls if control.id in results[item.id].values}
+                for item in self.project.items if item.id in results
+            }
+            if self.selected in results:
+                self.demo_inputs.set_motion_status(results[self.selected].status)
+            elif stone_item is not None:
+                self.demo_inputs.set_motion_status(results[stone_item.id].status)
+            elif self._input_mode == "dog":
+                self.demo_inputs.set_motion_status(results[next(iter(self._puppies))].status)
+            elif self._humanoid_ids and self._input_mode == "humanoid":
+                self.demo_inputs.set_motion_status(results[self._humanoid_ids[0]].status)
+            elif gate_item is not None and self._input_mode == "face":
+                self.demo_inputs.set_motion_status(results[gate_item.id].status)
+            elif demo_item is not None:
+                self.demo_inputs.set_motion_status(results[demo_item.id].status)
+            if any(result.bark for result in results.values()):
                 self._play_bark()
-        return self._external | {item.id: self._external.get(item.id, {}) | self._demo_values}
+        return self._external | {key: self._external.get(key, {}) | values for key, values in self._behavior_values.items()}
 
     def _observe_demo_camera(self, frame, timestamp):
-        if self._demo is not None:
+        if self._input_mode in {"dog", "humanoid"} and self._humanoid_ids:
+            self._humanoid.observe_camera(frame, timestamp)
+        if self._input_mode == "dog":
+            for puppy in self._puppies.values():
+                puppy.observe_camera(frame, timestamp)
+        elif self._input_mode == "car" and self._demo is not None:
             self._demo.observe_camera(frame, timestamp)
+        elif self._input_mode == "face" and self._playing and frame.face is not None:
+            self._gate.observe_face(frame.face.matched, self._elapsed)
 
     def _observe_demo_voice(self, command):
-        if self._demo is not None:
+        if self._input_mode == "dog":
+            if command == "stop":
+                self._silence_puppies()
+        elif self._input_mode == "car" and self._demo is not None:
             self._demo.observe_voice(command, monotonic())
+        elif self._input_mode == "stone" and self._playing:
+            self._stone.command(command, self._elapsed)
 
     def _demo_camera_ended(self):
+        self._gate.vision_lost()
+        self._humanoid.vision_lost()
+        for puppy in self._puppies.values():
+            puppy.vision_lost()
         if self._demo is not None:
             self._demo.vision_lost()
 
@@ -575,28 +834,23 @@ class Simulation3DWindow(QMainWindow):
             self.demo_inputs.stop()
 
     def _rehearse_dog(self, cue):
-        if self._demo is not None:
-            self._demo.rehearse_dog_cue(cue)
-            if not self._playing:
-                self._start()
+        if cue == "quiet":
+            self._silence_puppies()
+        elif self._puppies:
+            for puppy in self._puppies.values():
+                puppy.rehearse(cue)
+            self._start()
+
+    def _silence_puppies(self):
+        self._bark_sound.stop()
+        for identifier, puppy in self._puppies.items():
+            puppy.silence()
+            if identifier in self._behavior_values:
+                self._behavior_values[identifier]["jawOpenDeg"] = 0.
+        self.demo_inputs.set_motion_status("Barking stopped")
+        self._render_pending = True
 
     def _play_bark(self):
-        path = resource_path("simulation3d", "audio", "puppy-bark.wav")
-        if sys.platform == "win32":
-            import winsound
-
-            try:
-                winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
-            except RuntimeError:
-                pass
-            return
-        if self._bark_sound is None:
-            try:
-                from PySide6.QtMultimedia import QSoundEffect
-            except ImportError:
-                return
-            self._bark_sound = QSoundEffect(self)
-            self._bark_sound.setSource(QUrl.fromLocalFile(str(path)))
         self._bark_sound.play()
 
     def update_schematic_projection(self, projection: dict, *, seconds: float | None = None):
@@ -647,6 +901,7 @@ class Simulation3DWindow(QMainWindow):
     def _set_project(self, project, folder=None, revision=None):
         self.transport.close()
         self._stop()
+        self._hide_stone_presentation()
         self._external.clear()
         self._linked.clear()
         self._schematic_seconds = None
@@ -656,13 +911,12 @@ class Simulation3DWindow(QMainWindow):
         self.selected = ""
         self._fit_pending = True
         spec = DEMOS.get(project.demo)
-        self._demo = DemoPlayback(spec) if spec is not None else None
-        self._demo_values = {}
-        self.demo_inputs.set_mode(spec.identifier if spec is not None else "")
-        self._demo_panel_action.setVisible(spec is not None)
-        self.demo_dock.setVisible(spec is not None)
+        self._demo = DemoPlayback(spec) if spec is not None and spec.identifier == "car" else None
+        self._puppies.clear()
         self._populate_models()
         self._refresh_document()
+        self.demo_dock.setVisible(bool(self._input_mode))
+        self.surveillance_dock.setVisible(self._camera_available)
 
     def open_demo(self, identifier: str) -> None:
         """@brief Open an editable classroom example without opening capture devices."""
@@ -675,6 +929,8 @@ class Simulation3DWindow(QMainWindow):
         if self._confirm_replace():
             self._set_project(project)
             self._select(project.items[0].id)
+            if identifier == _STONE_DEMO.identifier:
+                self._present_stone()
 
     def new_scene(self):
         """@brief Open a fresh independent scene after resolving pending edits."""
@@ -807,8 +1063,12 @@ class Simulation3DWindow(QMainWindow):
         self._frame_timer.start()
 
     def hideEvent(self, event):
-        self._frame_timer.stop()
+        if self._rtsp is None:
+            self._frame_timer.stop()
         self.demo_inputs.stop()
+        self._bark_sound.stop()
+        self._set_stone_sound("")
+        self._hide_stone_presentation()
         super().hideEvent(event)
 
     def closeEvent(self, event):
@@ -816,6 +1076,10 @@ class Simulation3DWindow(QMainWindow):
             event.ignore()
             return
         self.transport.close()
+        self._stop_surveillance()
         self.demo_inputs.stop()
+        self._bark_sound.stop()
+        self._set_stone_sound("")
+        self._hide_stone_presentation()
         self._frame_timer.stop()
         super().closeEvent(event)

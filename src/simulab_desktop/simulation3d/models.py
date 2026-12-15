@@ -210,8 +210,8 @@ def _parse_motion(value, control_ids):
     if magnitude < 1e-6:
         raise ValueError("Motion axis must have a direction.")
     mode = motion["mode"]
-    if mode not in ("angle", "spin", "slide"):
-        raise ValueError("Motion mode must be angle, spin, or slide.")
+    if mode not in ("angle", "spin", "slide", "linear"):
+        raise ValueError("Motion mode must be angle, spin, slide, or linear.")
     if ("length" in motion) != (mode == "slide"):
         raise ValueError("A motion length is required for slide motion only.")
     return _Motion(control, tuple(item / magnitude for item in axis), mode,
@@ -351,7 +351,10 @@ def _pose_part(part, values, parent_offset, parent_rotation, seconds, result):
     motion = part.motion
     if motion is not None:
         value = values[motion.control] * motion.factor
-        if motion.mode == "slide":
+        if motion.mode == "linear":
+            # A position control supplies an absolute displacement, independent of elapsed time.
+            offset = _add(offset, _scale(value, motion.axis))
+        elif motion.mode == "slide":
             distance = value * seconds
             coordinate = sum(a * b for a, b in zip(offset, motion.axis))
             wrapped = (coordinate + distance + motion.length / 2) % motion.length - motion.length / 2

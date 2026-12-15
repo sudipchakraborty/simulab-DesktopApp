@@ -87,6 +87,7 @@ def _face_color(normal, color, selected):
 class SceneCanvas(QWidget):
     """@brief Display and interact with scene meshes without an OpenGL dependency.
 
+    @param presentation Show a large, undecorated rendering for a presentation viewport.
     `selectionChanged` carries the clicked object ID, or an empty string for the ground.
     `objectMoveRequested` carries a Shift-drag object ID and the ground-plane displacement in metres.
     `modelDropped` carries a palette model ID and the ground-plane placement in metres.
@@ -96,13 +97,14 @@ class SceneCanvas(QWidget):
     objectMoveRequested = Signal(str, float, float)
     modelDropped = Signal(str, float, float)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, presentation: bool = False):
         super().__init__(parent)
         self.setObjectName("simulation3dCanvas")
         self.setAccessibleName("3D simulation canvas")
         self.setToolTip("Drag to orbit. Middle- or right-drag to pan. Scroll to zoom. Shift-drag to move an object.")
         self.setMinimumSize(360, 260)
         self.setAcceptDrops(True)
+        self._presentation = presentation
         self._scene: tuple[SceneVisual, ...] = ()
         self._selection = ""
         self._target = (0., 0., 0.)
@@ -192,7 +194,8 @@ class SceneCanvas(QWidget):
 
     def _projection(self):
         width, height = self._extent
-        scale = .82 * min(self.width() / width, self.height() / height) * self._zoom
+        fill = .94 if self._presentation else .82
+        scale = fill * min(self.width() / width, self.height() / height) * self._zoom
         return _Projection(QPointF(self.width() / 2, self.height() / 2) + self._pan,
                            scale, self._target, cos(self._azimuth), sin(self._azimuth),
                            sin(self._elevation), cos(self._elevation))
@@ -307,14 +310,16 @@ class SceneCanvas(QWidget):
     def paintEvent(self, _event):
         painter = QPainter(self)
         background = QLinearGradient(0, 0, 0, self.height())
-        background.setColorAt(0, QColor("#182531"))
-        background.setColorAt(1, QColor("#0f1822"))
+        background.setColorAt(0, QColor("#2a2622" if self._presentation else "#182531"))
+        background.setColorAt(1, QColor("#0f0e0d" if self._presentation else "#0f1822"))
         painter.fillRect(self.rect(), background)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         projection = self._projection()
-        self._paint_floor(painter, projection)
+        if not self._presentation:
+            self._paint_floor(painter, projection)
         self._paint_faces(painter, projection)
-        self._paint_compass(painter, projection)
+        if not self._presentation:
+            self._paint_compass(painter, projection)
         if not self._scene:
             painter.setPen(_FOCUS)
             painter.drawText(self.rect().adjusted(14, 14, -14, -14), Qt.AlignmentFlag.AlignTop,

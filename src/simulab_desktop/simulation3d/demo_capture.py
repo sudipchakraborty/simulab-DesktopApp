@@ -96,8 +96,10 @@ class DemoCamera:
             self._send(CameraUpdate("error", str(error) or type(error).__name__))
 
     def _prepare_models(self, mode, model_dir):
-        if find_spec("cv2") is None or find_spec("mediapipe") is None:
+        if find_spec("cv2") is None or (mode != "face" and find_spec("mediapipe") is None):
             raise RuntimeError("Install camera support with Setup.ps1 -Live3D, then reopen SimuLab.")
+        if mode == "face":
+            return
         try:
             prepared_vision_model(model_dir, mode)
         except RuntimeError:
@@ -111,8 +113,9 @@ class DemoCamera:
             return
         try:
             tracker.calibrate(kind)
-        except (ValueError, RuntimeError) as error:
+        except (OSError, ValueError, RuntimeError) as error:
             self._send(CameraUpdate("calibration-error", str(error)))
         else:
-            label = {"background": "Background reference captured", "treat": "Biscuit learned", "stick": "Stick learned"}
+            label = {"background": "Background reference captured", "treat": "Biscuit learned",
+                     "stick": "Stick learned", "face": "Face registered. Sample saved in the faces folder."}
             self._send(CameraUpdate("calibrated", label[kind]))

@@ -61,7 +61,7 @@ def test_camera_panel_starts_by_request_then_clears_preview_and_old_cues(qtbot, 
     panel.playRequested.connect(lambda: playback.append(True))
     panel.cameraEnded.connect(lambda: ended.append(True))
     assert not attempts and not panel.preview.isVisible()
-    assert panel.rehearsal.isVisible() and not panel.voice_button.isVisible()
+    assert panel.rehearsal.isVisible() and panel.voice_button.isVisible()
     panel.camera_number.setValue(2)
     qtbot.mouseClick(panel.camera_button, Qt.MouseButton.LeftButton)
     assert attempts and attempts[0][:3] == ("dog", 2, tmp_path)
@@ -127,7 +127,28 @@ def test_microphone_panel_starts_by_request_and_ignores_stopped_reader(qtbot, tm
     panel.set_mode("dog")
     voice.updates.append(SpeechEvent("command", "reverse"))
     panel._poll()
-    assert commands == ["left"] and not panel.voice_button.isVisible()
+    assert commands == ["left"] and panel.voice_button.isVisible()
+
+
+def test_running_puppy_again_waits_for_previous_camera_to_release(qtbot, tmp_path):
+    cameras = []
+
+    def make_camera(*_args):
+        camera = _InputStub(deferred=True)
+        cameras.append(camera)
+        return camera
+
+    panel = DemoInputs(tmp_path, camera_factory=make_camera, puppy_voice_factory=_InputStub)
+    qtbot.addWidget(panel)
+    panel.set_mode("dog")
+    panel.start_scene_inputs()
+    panel.stop()
+    panel.start_scene_inputs()
+    assert len(cameras) == 1 and cameras[0].stop_requested
+    cameras[0].is_running = False
+    panel._poll()
+    assert len(cameras) == 2 and cameras[-1].is_running
+    panel.stop()
 
 
 def test_camera_worker_coalesces_preview_and_drops_a_frame_finishing_after_stop(qtbot, tmp_path):

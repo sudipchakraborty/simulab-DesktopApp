@@ -41,6 +41,13 @@
       "default": 18
     },
     {
+      "id": "leftElbowSwivelDeg",
+      "label": "Left elbow swivel (deg)",
+      "minimum": -180,
+      "maximum": 180,
+      "default": 0
+    },
+    {
       "id": "leftHipDeg",
       "label": "Left hip (deg)",
       "minimum": -85,
@@ -81,6 +88,13 @@
       "minimum": 0,
       "maximum": 135,
       "default": 18
+    },
+    {
+      "id": "rightElbowSwivelDeg",
+      "label": "Right elbow swivel (deg)",
+      "minimum": -180,
+      "maximum": 180,
+      "default": 0
     },
     {
       "id": "rightHipDeg",
@@ -241,38 +255,50 @@
               "color": "#398FA7"
             },
             {
-              "name": "Elbow",
+              "name": "Left elbow swivel joint",
               "shape": "group",
               "offset": [0, 0, -0.227],
               "motion": {
-                "control": "leftElbowDeg",
-                "axis": [0, -1, 0],
+                "control": "leftElbowSwivelDeg",
+                "axis": [0, 0, 1],
                 "mode": "angle"
               },
               "children": [
                 {
-                  "name": "Elbow joint",
-                  "shape": "cylinder",
+                  "name": "Elbow",
+                  "shape": "group",
                   "offset": [0, 0, 0],
-                  "radius": 0.039,
-                  "length": 0.079,
-                  "segments": 12,
-                  "color": "#4D6278",
-                  "rotation": [90, 0, 0]
-                },
-                {
-                  "name": "Forearm shell",
-                  "shape": "box",
-                  "offset": [0, 0, -0.097],
-                  "size": [0.066, 0.074, 0.158],
-                  "color": "#D4E4E4"
-                },
-                {
-                  "name": "Hand",
-                  "shape": "box",
-                  "offset": [0.006, 0, -0.212],
-                  "size": [0.051, 0.064, 0.067],
-                  "color": "#4D6278"
+                  "motion": {
+                    "control": "leftElbowDeg",
+                    "axis": [0, -1, 0],
+                    "mode": "angle"
+                  },
+                  "children": [
+                    {
+                      "name": "Elbow joint",
+                      "shape": "cylinder",
+                      "offset": [0, 0, 0],
+                      "radius": 0.039,
+                      "length": 0.079,
+                      "segments": 12,
+                      "color": "#4D6278",
+                      "rotation": [90, 0, 0]
+                    },
+                    {
+                      "name": "Forearm shell",
+                      "shape": "box",
+                      "offset": [0, 0, -0.097],
+                      "size": [0.066, 0.074, 0.158],
+                      "color": "#D4E4E4"
+                    },
+                    {
+                      "name": "Hand",
+                      "shape": "box",
+                      "offset": [0.006, 0, -0.212],
+                      "size": [0.051, 0.064, 0.067],
+                      "color": "#4D6278"
+                    }
+                  ]
                 }
               ]
             }
@@ -402,38 +428,50 @@
               "color": "#398FA7"
             },
             {
-              "name": "Elbow",
+              "name": "Right elbow swivel joint",
               "shape": "group",
               "offset": [0, 0, -0.227],
               "motion": {
-                "control": "rightElbowDeg",
-                "axis": [0, -1, 0],
+                "control": "rightElbowSwivelDeg",
+                "axis": [0, 0, 1],
                 "mode": "angle"
               },
               "children": [
                 {
-                  "name": "Elbow joint",
-                  "shape": "cylinder",
+                  "name": "Elbow",
+                  "shape": "group",
                   "offset": [0, 0, 0],
-                  "radius": 0.039,
-                  "length": 0.079,
-                  "segments": 12,
-                  "color": "#4D6278",
-                  "rotation": [90, 0, 0]
-                },
-                {
-                  "name": "Forearm shell",
-                  "shape": "box",
-                  "offset": [0, 0, -0.097],
-                  "size": [0.066, 0.074, 0.158],
-                  "color": "#D4E4E4"
-                },
-                {
-                  "name": "Hand",
-                  "shape": "box",
-                  "offset": [0.006, 0, -0.212],
-                  "size": [0.051, 0.064, 0.067],
-                  "color": "#4D6278"
+                  "motion": {
+                    "control": "rightElbowDeg",
+                    "axis": [0, -1, 0],
+                    "mode": "angle"
+                  },
+                  "children": [
+                    {
+                      "name": "Elbow joint",
+                      "shape": "cylinder",
+                      "offset": [0, 0, 0],
+                      "radius": 0.039,
+                      "length": 0.079,
+                      "segments": 12,
+                      "color": "#4D6278",
+                      "rotation": [90, 0, 0]
+                    },
+                    {
+                      "name": "Forearm shell",
+                      "shape": "box",
+                      "offset": [0, 0, -0.097],
+                      "size": [0.066, 0.074, 0.158],
+                      "color": "#D4E4E4"
+                    },
+                    {
+                      "name": "Hand",
+                      "shape": "box",
+                      "offset": [0.006, 0, -0.212],
+                      "size": [0.051, 0.064, 0.067],
+                      "color": "#4D6278"
+                    }
+                  ]
                 }
               ]
             }

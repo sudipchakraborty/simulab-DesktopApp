@@ -10,7 +10,9 @@ from pathlib import Path
 from time import monotonic_ns
 from typing import TYPE_CHECKING
 
+from .face_access import FaceAccess, FaceObservation
 from .vision_assets import prepared_vision_model
+from .vision_gestures import RaisedHandGesture
 from .vision_props import PROP_GUIDES as PROP_GUIDES, PropTracker
 
 if TYPE_CHECKING:
@@ -39,6 +41,8 @@ class VisionFrame:
     prop: str | None = None
     stick_raised: bool = False
     prop_bounds: tuple[float, float, float, float] | None = None
+    hand_threat: bool = False
+    face: FaceObservation | None = None
 
 
 def _landmarks(points) -> tuple[Landmark, ...]:
@@ -87,16 +91,16 @@ def hand_command(points: Sequence[Landmark]) -> str | None:
 
 
 class CameraTracker:
-    """@brief Open one camera and infer the landmarks or props needed by a demo.
+    """@brief Open one camera and infer the cues needed by a demo.
 
     @param cancelled Optional caller-owned stop check during device startup.
-    Construct, open, read, calibrate, and close on the owning worker thread. No frame
-    or calibration sample is written to disk or sent over the network.
+    Construct, open, read, calibrate, and close on the owning worker thread. Only
+    an explicit face registration writes a cropped sample to local storage.
     """
 
     def __init__(self, mode: str, camera_index: int = 0, *, model_dir: Path,
                  capture_factory: Callable | None = None, cancelled: Callable[[], bool] | None = None):
-        if mode not in ("dog", "humanoid", "car"):
+        if mode not in ("dog", "humanoid", "car", "face"):
             raise ValueError(f"Unknown camera demo mode: {mode}.")
         if isinstance(camera_index, bool) or not isinstance(camera_index, int) or camera_index < 0:
             raise ValueError("Camera number must be a nonnegative integer.")
@@ -120,20 +124,12 @@ class CameraTracker:
         self._check_startup()
         try:
             import cv2
-            import mediapipe as mp
-            import numpy as np
         except (ImportError, OSError) as error:
-            raise RuntimeError("Camera demos need working OpenCV and MediaPipe installations.") from error
-        model = prepared_vision_model(self.model_dir, self.mode)
+            raise RuntimeError("Camera demos need a working OpenCV installation.") from error
         try:
             with ExitStack() as resources:
-                vision = mp.tasks.vision
-                options = dict(base_options=mp.tasks.BaseOptions(model_asset_path=str(model.resolve())),
-                               running_mode=vision.RunningMode.VIDEO)
-                detector = (vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(**options))
-                            if self.mode == "car" else
-                            vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(**options)))
-                resources.callback(detector.close)
+                self._face_access = FaceAccess(self.model_dir.parent / "faces") if self.mode == "face" else None
+                self._detector = self._open_landmarker(resources) if self._face_access is None else None
                 self._check_startup()
                 factory = self._capture_factory or cv2.VideoCapture
                 capture = factory(self.camera_index)
@@ -143,15 +139,33 @@ class CameraTracker:
                     raise OSError(f"Camera {self.camera_index} cannot be opened. Check camera access and the selected camera number.")
                 capture.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
                 capture.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-                self._props = PropTracker(cv2, np) if self.mode == "dog" else None
-                self._cv2, self._mp = cv2, mp
-                self._detector, self._capture = detector, capture
+                self._props = None
+                if self.mode == "dog":
+                    import numpy as np
+
+                    self._props = PropTracker(cv2, np)
+                self._hand_gesture = RaisedHandGesture() if self.mode == "dog" else None
+                self._cv2, self._capture = cv2, capture
                 self._resources = resources.pop_all()
-        except (OSError, RuntimeError, ValueError, cv2.error) as error:
+        except (ImportError, OSError, RuntimeError, ValueError, cv2.error) as error:
             raise RuntimeError(f"The {self.mode} camera session could not start. {error}") from error
         self._unavailable_frames = 0
         self._timestamp = -1
         return self
+
+    def _open_landmarker(self, resources):
+        import mediapipe as mp
+
+        model = prepared_vision_model(self.model_dir, self.mode)
+        vision = mp.tasks.vision
+        options = dict(base_options=mp.tasks.BaseOptions(model_asset_path=str(model.resolve())),
+                       running_mode=vision.RunningMode.VIDEO)
+        detector = (vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(**options))
+                    if self.mode == "car" else
+                    vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(**options)))
+        resources.callback(detector.close)
+        self._mp = mp
+        return detector
 
     def __exit__(self, *_exc) -> None:
         self.close()
@@ -161,7 +175,7 @@ class CameraTracker:
         resources, self._resources = self._resources, None
         self._frame = None
         if resources is not None:
-            self._props = self._detector = self._capture = None
+            self._props = self._hand_gesture = self._face_access = self._detector = self._capture = None
             resources.close()
 
     def read(self) -> VisionFrame | None:
@@ -170,6 +184,8 @@ class CameraTracker:
             raise RuntimeError("Open a camera session before reading frames.")
         valid, image = self._capture.read()
         if not valid or image is None or not image.size:
+            if self._face_access is not None:
+                self._face_access.invalidate()
             self._unavailable_frames += 1
             if self._unavailable_frames >= 15:
                 raise RuntimeError(f"Camera {self.camera_index} stopped returning frames.")
@@ -181,6 +197,9 @@ class CameraTracker:
             image = self._cv2.resize(image, (max(1, round(width * ratio)), max(1, round(height * ratio))),
                                      interpolation=self._cv2.INTER_AREA)
         rgb = self._cv2.cvtColor(image, self._cv2.COLOR_BGR2RGB)
+        if self._face_access is not None:
+            self._frame = VisionFrame(rgb, face=self._face_access.observe(image))
+            return self._frame
         frame = self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=rgb)
         self._timestamp = max(self._timestamp + 1, monotonic_ns() // 1_000_000)
         result = self._detector.detect_for_video(frame, self._timestamp)
@@ -191,14 +210,20 @@ class CameraTracker:
             pose = _landmarks(result.pose_landmarks[0]) if result.pose_landmarks else ()
             world = _landmarks(result.pose_world_landmarks[0]) if result.pose_world_landmarks else ()
             prop = self._props.observe(rgb, pose) if self._props is not None else None
+            hand_threat = self._hand_gesture is not None and self._hand_gesture.observe(
+                pose, self._timestamp / 1000., image_height_over_width=rgb.shape[0] / rgb.shape[1])
             self._frame = VisionFrame(rgb, pose=pose, pose_world=world,
                                       prop=prop.kind if prop else None,
                                       stick_raised=bool(prop and prop.raised),
-                                      prop_bounds=prop.bounds if prop else None)
+                                      prop_bounds=prop.bounds if prop else None,
+                                      hand_threat=hand_threat)
         return self._frame
 
     def calibrate(self, kind: str) -> None:
-        """@brief Calibrate the puppy's `background`, `treat`, or `stick` from the current preview."""
+        """@brief Register an eligible face or learn a puppy cue from the current preview."""
+        if self._resources is not None and self._face_access is not None and kind == "face":
+            self._face_access.register()
+            return
         if self._resources is None or self._props is None or self._frame is None:
             raise RuntimeError("Start the puppy camera and wait for a preview before calibration.")
         self._props.calibrate(kind, self._frame.rgb)

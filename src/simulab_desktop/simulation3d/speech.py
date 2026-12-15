@@ -1,7 +1,7 @@
-"""@brief Stream bounded car commands from the local Windows speech engine."""
+"""@brief Stream configured commands from the local Windows speech engine."""
 
 from base64 import b64encode
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -12,12 +12,13 @@ from threading import Thread
 from typing import Literal
 
 
-_COMMANDS = {
+_CAR_COMMANDS = {
     "forward": "forward", "go forward": "forward", "ahead": "forward",
     "reverse": "reverse", "back": "reverse", "backward": "reverse", "go back": "reverse",
     "left": "left", "turn left": "left", "right": "right", "turn right": "right",
     "stop": "stop", "halt": "stop",
 }
+_PUPPY_COMMANDS = {"puppy stop": "stop"}
 
 _RECOGNIZER = r"""
 $ErrorActionPreference = 'Stop'
@@ -58,22 +59,22 @@ try {
 } finally {
     if ($null -ne $engine) { $engine.Dispose() }
 }
-""".replace("__PHRASES__", ",".join(f"'{phrase}'" for phrase in _COMMANDS))
+"""
 
 
 @dataclass(frozen=True, slots=True)
 class SpeechEvent:
-    """@brief A recognizer status or normalized motion command.
+    """@brief A recognizer status or configured command.
 
     @param kind Ready, command, or error event.
-    @param value Recognizer language, car direction, or user-facing error text.
+    @param value Recognizer language, command value, or user-facing error text.
     """
 
     kind: Literal["ready", "command", "error"]
     value: str
 
 
-def _windows_command() -> tuple[str, ...]:
+def _windows_command(phrases: Sequence[str]) -> tuple[str, ...]:
     if sys.platform != "win32":
         raise RuntimeError("Voice control uses Windows Speech Recognition.")
     windows = os.environ.get("SystemRoot")
@@ -81,11 +82,15 @@ def _windows_command() -> tuple[str, ...]:
                   if windows else None)
     if executable is None or not executable.is_file():
         raise RuntimeError("Windows PowerShell is unavailable for local speech recognition.")
-    encoded = b64encode(_RECOGNIZER.encode("utf-16-le")).decode("ascii")
+    literals = ",".join("'" + phrase.replace("'", "''") + "'" for phrase in phrases)
+    recognizer = _RECOGNIZER.replace("__PHRASES__", literals)
+    encoded = b64encode(recognizer.encode("utf-16-le")).decode("ascii")
     return str(executable), "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded
 
 
-def _read_events(process: subprocess.Popen[str], events: SimpleQueue[SpeechEvent]) -> None:
+def _read_events(
+    process: subprocess.Popen[str], events: SimpleQueue[SpeechEvent], phrases: Mapping[str, str],
+) -> None:
     error_reported = False
     with process.stdout as stream:
         for row in stream:
@@ -93,7 +98,7 @@ def _read_events(process: subprocess.Popen[str], events: SimpleQueue[SpeechEvent
             if not value:
                 continue
             if kind == "phrase":
-                command = _COMMANDS.get(value.strip().casefold())
+                command = phrases.get(" ".join(value.casefold().split()))
                 if command:
                     events.put(SpeechEvent("command", command))
             elif kind == "ready":
@@ -106,14 +111,16 @@ def _read_events(process: subprocess.Popen[str], events: SimpleQueue[SpeechEvent
         events.put(SpeechEvent("error", "The local speech recognizer stopped."))
 
 
-class SpeechCarInput:
+class SpeechCommandInput:
     """@brief Run an offline command recognizer behind a non-blocking event boundary.
 
+    @param phrases Mapping from spoken phrases to command values.
     @param command Optional alternate recognizer command using the same line protocol.
     The caller starts capture explicitly and consumes only recognized command text.
     """
 
-    def __init__(self, *, command: Sequence[str] | None = None):
+    def __init__(self, phrases: Mapping[str, str], *, command: Sequence[str] | None = None):
+        self._phrases = {" ".join(phrase.casefold().split()): value for phrase, value in phrases.items()}
         self._command = tuple(command) if command is not None else None
         self._process: subprocess.Popen[str] | None = None
         self._events: SimpleQueue[SpeechEvent] = SimpleQueue()
@@ -127,13 +134,14 @@ class SpeechCarInput:
         """@brief Start one recognizer process and drain its output off the UI thread."""
         if self.is_running:
             return
-        command = self._command if self._command is not None else _windows_command()
+        command = self._command if self._command is not None else _windows_command(tuple(self._phrases))
         self._events = SimpleQueue()
         self._process = subprocess.Popen(
             command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        Thread(target=_read_events, args=(self._process, self._events), name="simulab-car-voice", daemon=True).start()
+        Thread(target=_read_events, args=(self._process, self._events, self._phrases),
+               name="simulab-voice", daemon=True).start()
 
     def poll(self) -> tuple[SpeechEvent, ...]:
         """@brief Return all available events without waiting for the next recognition."""
@@ -150,3 +158,23 @@ class SpeechCarInput:
         self._events = SimpleQueue()
         if process is not None and process.poll() is None:
             process.terminate()
+
+
+class SpeechCarInput(SpeechCommandInput):
+    """@brief Recognize spoken driving commands for the car demo.
+
+    @param command Optional alternate recognizer command using the same line protocol.
+    """
+
+    def __init__(self, *, command: Sequence[str] | None = None):
+        super().__init__(_CAR_COMMANDS, command=command)
+
+
+class SpeechPuppyInput(SpeechCommandInput):
+    """@brief Recognize the puppy's spoken stop command.
+
+    @param command Optional alternate recognizer command using the same line protocol.
+    """
+
+    def __init__(self, *, command: Sequence[str] | None = None):
+        super().__init__(_PUPPY_COMMANDS, command=command)

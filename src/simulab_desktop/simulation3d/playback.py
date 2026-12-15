@@ -109,6 +109,11 @@ class ScenePlayback:
         return (x + pose.x * cos(angle) - pose.y * sin(angle),
                 y + pose.x * sin(angle) + pose.y * cos(angle), z), item.yaw + degrees(pose.heading)
 
+    def travel(self, item: SceneItem) -> float:
+        """@brief Return an object's signed travel along its simulated path in metres."""
+        pose = self._poses.get(item.id)
+        return pose.travel if pose is not None else 0.
+
     def faces(self, item: SceneItem, model: ModelDefinition, values: Mapping[str, float],
               linked: Mapping[str, float] | None = None, *, seconds: float | None = None) -> tuple[Face, ...]:
         """@brief Render the animated model at its saved or simulated placement.

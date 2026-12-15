@@ -17,7 +17,8 @@ from simulab_desktop.simulation3d.models import (
 
 _MODEL_IDS = {
     "arm-6dof", "universal-arm", "dobot-magician", "uarm-metal",
-    "conveyor", "humanoid", "puppy-robot", "two-wheel-car", "robotic-car",
+    "conveyor", "humanoid", "puppy-robot", "two-wheel-car", "robotic-car", "face-gate", "stone-gate",
+    "gate-surveillance",
 }
 
 
@@ -87,6 +88,69 @@ def test_belt_and_both_wheeled_vehicles_advance_with_elapsed_time():
         assert {item.id for item in model.controls} == controls.keys()
         assert model_faces(model, seconds=.327) == model_faces(model, seconds=0)
         assert model_faces(model, controls, seconds=.327) != model_faces(model, controls, seconds=0)
+
+
+def test_gate_leaf_slides_to_the_pocket_without_moving_the_frame():
+    model = bundled_models()["face-gate"]
+    closed = model_faces(model)
+    halfway = model_faces(model, {"opening": .5}, seconds=4.)
+    opened = model_faces(model, {"opening": 1.}, seconds=8.)
+    assert halfway == model_faces(model, {"opening": .5})
+    assert opened == model_faces(model, {"opening": 1.5}, seconds=75.)
+    assert model_faces(model, {"opening": -1.}, seconds=10.) == closed
+
+    moving = 0
+    for original, middle, final in zip(closed, halfway, opened, strict=True):
+        if final == original:
+            assert middle == original
+            continue
+        moving += 1
+        for (x, y, z), middle_point, final_point in zip(original.vertices, middle.vertices, final.vertices, strict=True):
+            assert middle_point == pytest.approx((x + 1.28, y, z))
+            assert final_point == pytest.approx((x + 2.56, y, z))
+    assert 0 < moving < len(closed)
+    assert min(x for original, final in zip(closed, opened, strict=True) if original != final
+               for x, _, _ in final.vertices) > 1.25
+
+
+def test_stone_door_parts_move_apart_from_the_center():
+    model = bundled_models()["stone-gate"]
+    closed = model_faces(model)
+    halfway = model_faces(model, {"opening": .5}, seconds=4.)
+    opened = model_faces(model, {"opening": 1.}, seconds=8.)
+    assert model_faces(model, {"opening": 1.}, seconds=0.) == opened
+
+    moving_sides = set()
+    for original, middle, final in zip(closed, halfway, opened, strict=True):
+        if final == original:
+            assert middle == original
+            continue
+        sign = math.copysign(1, original.vertices[0][0])
+        moving_sides.add(sign)
+        assert all(sign * x > 1.97 for x, _, _ in final.vertices)
+        for (x, y, z), middle_point, final_point in zip(original.vertices, middle.vertices, final.vertices, strict=True):
+            assert middle_point == pytest.approx((x + sign * 1.06, y, z))
+            assert final_point == pytest.approx((x + sign * 2.12, y, z))
+    assert moving_sides == {-1., 1.}
+
+
+def test_surveillance_gate_moves_independently_of_the_entrance_and_camera():
+    model = bundled_models()["gate-surveillance"]
+    closed = model_faces(model)
+    opened = model_faces(model, {"opening": 1.}, seconds=12.)
+    assert opened == model_faces(model, {"opening": 1.}, seconds=0.)
+
+    lens = [face for face in closed if face.color == "#84BDC3"]
+    assert lens == [face for face in opened if face.color == "#84BDC3"] and lens
+    assert all(-3.73 < x < -3.60 and 4.49 < y < 4.61 and 3.20 < z < 3.30
+               for face in lens for x, y, z in face.vertices)
+
+    moving = [(original, final) for original, final in zip(closed, opened, strict=True) if original != final]
+    assert 0 < len(moving) < len(closed)
+    for original, final in moving:
+        assert all(x > 1.52 for x, _, _ in final.vertices)
+        for (x, y, z), vertex in zip(original.vertices, final.vertices, strict=True):
+            assert vertex == pytest.approx((x + 3.79, y, z))
 
 
 def test_custom_model_pose_composes_clamped_joint_rotation_and_world_transform(tmp_path):
