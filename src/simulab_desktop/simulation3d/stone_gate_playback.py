@@ -1,4 +1,4 @@
-"""@brief Play a startup demonstration and voice-controlled stone door motion."""
+"""@brief Play a startup demonstration and commanded stone door motion."""
 
 from dataclasses import dataclass
 from math import isfinite
@@ -64,7 +64,7 @@ class StoneGatePlayback:
 
     def command(self, command: str, elapsed: float) -> None:
         """@brief Apply a recognized open or close command after the demonstration."""
-        if self._intro_close is None or elapsed < self._intro_close.start + self._travel_seconds:
+        if not self.accepts_commands(elapsed):
             return
         if command not in {"open", "close"}:
             return
@@ -73,6 +73,10 @@ class StoneGatePlayback:
         target = 1. if command == "open" else 0.
         source = self.controls(elapsed).opening
         self._manual = _Slide(elapsed, self._travel_seconds * abs(target - source), source, target)
+
+    def accepts_commands(self, elapsed: float) -> bool:
+        """@brief Report whether the startup demonstration has finished."""
+        return self._intro_close is not None and elapsed >= self._intro_close.start + self._travel_seconds
 
     def controls(self, elapsed: float) -> StoneGateFrame:
         """@brief Resolve slide position from the current scene time."""

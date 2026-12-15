@@ -43,6 +43,7 @@ class VisionFrame:
     prop_bounds: tuple[float, float, float, float] | None = None
     hand_threat: bool = False
     face: FaceObservation | None = None
+    hands: tuple[tuple[Landmark, ...], ...] = ()
 
 
 def _landmarks(points) -> tuple[Landmark, ...]:
@@ -100,7 +101,7 @@ class CameraTracker:
 
     def __init__(self, mode: str, camera_index: int = 0, *, model_dir: Path,
                  capture_factory: Callable | None = None, cancelled: Callable[[], bool] | None = None):
-        if mode not in ("dog", "humanoid", "car", "face"):
+        if mode not in ("dog", "humanoid", "car", "face", "stone"):
             raise ValueError(f"Unknown camera demo mode: {mode}.")
         if isinstance(camera_index, bool) or not isinstance(camera_index, int) or camera_index < 0:
             raise ValueError("Camera number must be a nonnegative integer.")
@@ -160,9 +161,11 @@ class CameraTracker:
         vision = mp.tasks.vision
         options = dict(base_options=mp.tasks.BaseOptions(model_asset_path=str(model.resolve())),
                        running_mode=vision.RunningMode.VIDEO)
-        detector = (vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(**options))
-                    if self.mode == "car" else
-                    vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(**options)))
+        if self.mode in {"car", "stone"}:
+            hand_options = vision.HandLandmarkerOptions(**options, num_hands=2 if self.mode == "stone" else 1)
+            detector = vision.HandLandmarker.create_from_options(hand_options)
+        else:
+            detector = vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(**options))
         resources.callback(detector.close)
         self._mp = mp
         return detector
@@ -206,6 +209,8 @@ class CameraTracker:
         if self.mode == "car":
             hand = _landmarks(result.hand_landmarks[0]) if result.hand_landmarks else ()
             self._frame = VisionFrame(rgb, hand=hand, gesture=hand_command(hand))
+        elif self.mode == "stone":
+            self._frame = VisionFrame(rgb, hands=tuple(_landmarks(hand) for hand in result.hand_landmarks))
         else:
             pose = _landmarks(result.pose_landmarks[0]) if result.pose_landmarks else ()
             world = _landmarks(result.pose_world_landmarks[0]) if result.pose_world_landmarks else ()

@@ -16,7 +16,7 @@ _TIPS = {
     "humanoid": "Keep both shoulders and your hands in the preview. Raise a hand or wave to see the robot follow. Step back to include your legs.",
     "car": "Say forward, reverse, left, right, or stop. Show an open hand up or down, point left or right, or make a fist to stop.",
     "face": "Look at the camera and click Register face. The gate opens for a registered face and closes three seconds after it is fully open.",
-    "stone": "After the first opening and closing, say “chi ching fakh” to open and “chi ching bondh” to close.",
+    "stone": "After the first opening and closing, hold both hands apart to open or bring them close together to close. You can also say “chi ching fakh” or “chi ching bondh”.",
 }
 _VOICE_READY = {"car": "Listening for driving commands", "dog": "Listening for ‘puppy stop’",
                 "stone": "Listening for Bengali commands"}
@@ -68,8 +68,7 @@ class DemoInputs(QWidget):
         self.camera_button = QPushButton("Start camera")
         self.camera_button.clicked.connect(self._toggle_camera)
         camera_row = QHBoxLayout()
-        self.camera_label = QLabel("Camera")
-        camera_row.addWidget(self.camera_label)
+        camera_row.addWidget(QLabel("Camera"))
         camera_row.addWidget(self.camera_number)
         camera_row.addWidget(self.camera_button, 1)
         layout.addLayout(camera_row)
@@ -158,16 +157,13 @@ class DemoInputs(QWidget):
 
     def start_scene_inputs(self) -> None:
         """@brief Start the local inputs required by the active scene model."""
-        if self._mode == "stone":
-            self._start_voice(play_on_ready=False)
-            return
-        if self._mode not in {"dog", "humanoid", "face"}:
+        if self._mode not in {"dog", "humanoid", "face", "stone"}:
             return
         if not self._camera_enabled and self._camera is not None and self._camera.is_running:
             self._restart_camera = True
         else:
             self._start_camera(play_on_ready=False)
-        if self._mode == "dog":
+        if self._mode in {"dog", "stone"}:
             self._start_voice(play_on_ready=False)
 
     def _toggle_camera(self):
@@ -308,8 +304,6 @@ class DemoInputs(QWidget):
         self.camera_number.setEnabled(not camera and available)
         self.camera_button.setEnabled(camera or available)
         self.camera_button.setText("Stop camera" if camera else "Start camera")
-        for widget in (self.camera_label, self.camera_number, self.camera_button, self.camera_status):
-            widget.setVisible(self._mode != "stone")
         self.preview.setVisible(camera)
         dog = self._mode == "dog"
         face = self._mode == "face"
@@ -345,10 +339,13 @@ class DemoInputs(QWidget):
                 x, y, w, h = frame.prop_bounds
                 painter.setPen(QPen(QColor("#ff806b" if frame.stick_raised else "#64eadb"), 3.))
                 painter.drawRect(QRectF(x * width, y * height, w * width, h * height))
-        points = frame.hand if self._mode == "car" else frame.pose
-        segments = _HAND_SEGMENTS if self._mode == "car" else _POSE_SEGMENTS
+        hands = self._mode in {"car", "stone"}
+        segments = _HAND_SEGMENTS if hands else _POSE_SEGMENTS
+        skeletons = frame.hands if self._mode == "stone" else (frame.hand if hands else frame.pose,)
         painter.setPen(QPen(QColor("#ff806b" if self._mode == "dog" and frame.hand_threat else "#64eadb"), 3.))
-        if points:
+        for points in skeletons:
+            if not points:
+                continue
             for start, end in segments:
                 a, b = points[start], points[end]
                 if min(a.visibility, b.visibility) >= .55:

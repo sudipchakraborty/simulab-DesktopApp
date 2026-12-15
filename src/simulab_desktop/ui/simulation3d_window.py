@@ -21,6 +21,7 @@ from ..simulation3d.gate_playback import GatePlayback
 from ..simulation3d.playback import ScenePlayback
 from ..simulation3d.rtsp_stream import RtspStream
 from ..simulation3d.stone_gate_playback import StoneGatePlayback
+from ..simulation3d.stone_gestures import TwoHandSeparation
 from ..simulation3d.project import (
     MANIFEST, SceneProject, export_project, import_project, load_project, save_project,
 )
@@ -90,6 +91,7 @@ class Simulation3DWindow(QMainWindow):
         self._demo = None
         self._gate = GatePlayback()
         self._stone = StoneGatePlayback()
+        self._stone_gestures = TwoHandSeparation()
         self._stone_presentation = None
         self._stone_motion = ""
         self._stone_sounds = {direction: WaveSoundPlayer(
@@ -612,6 +614,7 @@ class Simulation3DWindow(QMainWindow):
             self._demo.reset()
         self._gate.reset()
         self._stone.reset()
+        self._stone_gestures.reset()
         self._humanoid.reset()
         for puppy in self._puppies.values():
             puppy.reset()
@@ -653,7 +656,8 @@ class Simulation3DWindow(QMainWindow):
                 stone_visual = next(visual for visual in visuals if visual.id == stone_item.id)
                 self._stone_presentation.display(stone_visual, _STONE_DEMO.view_extent, playing=self._playing,
                                                  motion=self._stone.controls(self._elapsed).status,
-                                                 voice=self.demo_inputs.voice_status.text())
+                                                 voice=self.demo_inputs.voice_status.text(),
+                                                 camera=self.demo_inputs.camera_status.text())
         if self._fit_pending:
             spec = DEMOS.get(self.project.demo) or DEMOS.get(self._input_mode)
             if spec is None:
@@ -807,6 +811,19 @@ class Simulation3DWindow(QMainWindow):
             self._demo.observe_camera(frame, timestamp)
         elif self._input_mode == "face" and self._playing and frame.face is not None:
             self._gate.observe_face(frame.face.matched, self._elapsed)
+        elif self._input_mode == "stone":
+            self._observe_stone_camera(frame, timestamp)
+
+    def _observe_stone_camera(self, frame, timestamp):
+        if self._stone_presentation is not None and self._stone_presentation.isVisible():
+            self._stone_presentation.set_camera_preview(self.demo_inputs.preview.pixmap(), len(frame.hands))
+        if not self._playing or not self._stone.accepts_commands(self._elapsed):
+            self._stone_gestures.observe((), timestamp)
+            return
+        height, width = frame.rgb.shape[:2]
+        command = self._stone_gestures.observe(frame.hands, timestamp, image_height_over_width=height / width)
+        if command is not None:
+            self._stone.command(command, self._elapsed)
 
     def _observe_demo_voice(self, command):
         if self._input_mode == "dog":
@@ -820,6 +837,9 @@ class Simulation3DWindow(QMainWindow):
     def _demo_camera_ended(self):
         self._gate.vision_lost()
         self._humanoid.vision_lost()
+        self._stone_gestures.reset()
+        if self._stone_presentation is not None:
+            self._stone_presentation.clear_camera()
         for puppy in self._puppies.values():
             puppy.vision_lost()
         if self._demo is not None:

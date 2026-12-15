@@ -25,7 +25,7 @@ _POSE = _Model("pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_l
                5_777_746, "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a")
 _HAND = _Model("hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
                7_819_105, "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1")
-_MODELS = {"dog": _POSE, "humanoid": _POSE, "car": _HAND}
+_MODELS = {"dog": _POSE, "humanoid": _POSE, "car": _HAND, "stone": _HAND}
 
 
 def _matches(data: bytes, model: _Model) -> bool:

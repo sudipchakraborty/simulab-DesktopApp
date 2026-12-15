@@ -39,13 +39,16 @@ def test_stone_door_example_presents_and_routes_spoken_commands(qtbot, tmp_path,
     scene.show()
     scene._frame_timer.stop()
 
-    def unexpected_camera(*_args):
-        pytest.fail("The spoken stone door should only start the Bengali microphone.")
+    camera_activity = []
+    camera = SimpleNamespace(
+        is_running=True, poll=tuple,
+        start=lambda: camera_activity.append("start"), stop=lambda: camera_activity.append("stop"),
+    )
 
     voice = _BengaliVoice()
     sounds = []
     monkeypatch.setattr(scene.demo_inputs, "_stone_voice_factory", lambda: voice)
-    monkeypatch.setattr(scene.demo_inputs, "_camera_factory", unexpected_camera)
+    monkeypatch.setattr(scene.demo_inputs, "_camera_factory", lambda *_args: camera)
     monkeypatch.setattr(scene, "_stone_sounds", {
         direction: SimpleNamespace(
             play=lambda motion=direction: sounds.append((motion, "play")),
@@ -64,14 +67,14 @@ def test_stone_door_example_presents_and_routes_spoken_commands(qtbot, tmp_path,
     presentation = scene._stone_presentation
     assert presentation.isVisible() and presentation.isFullScreen()
     assert presentation.motion_status.text() == "Door closed"
-    assert not scene.demo_inputs.camera_button.isVisible()
-    assert not voice.running and sounds == []
+    assert scene.demo_inputs.camera_button.isVisible()
+    assert not voice.running and sounds == [] and camera_activity == []
     closed_faces = presentation.canvas._scene[0].faces
     assert closed_faces
 
     qtbot.mouseClick(presentation.run_button, Qt.MouseButton.LeftButton)
     scene.demo_inputs._timer.stop()
-    assert voice.running
+    assert voice.running and camera_activity == ["start"]
     scene.demo_inputs._poll()
 
     def render_at(elapsed):
@@ -115,5 +118,5 @@ def test_stone_door_example_presents_and_routes_spoken_commands(qtbot, tmp_path,
 
     toolbar = scene.findChild(QToolBar, "simulation3dControls")
     next(action for action in toolbar.actions() if action.text() == "Stop").trigger()
-    assert not voice.running
+    assert not voice.running and camera_activity == ["start", "stop"]
     assert scene.demo_inputs._voice is None

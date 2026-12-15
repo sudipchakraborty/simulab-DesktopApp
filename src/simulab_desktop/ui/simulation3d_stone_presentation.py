@@ -1,4 +1,4 @@
-"""@brief Native full-screen presentation for the Bengali stone door example."""
+"""@brief Native full-screen presentation for the stone door example."""
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
@@ -36,9 +36,29 @@ class StoneGatePresentation(QWidget):
         overlay = QWidget(self)
         layout = QVBoxLayout(overlay)
         layout.setContentsMargins(24, 20, 24, 20)
+        top_row = QHBoxLayout()
+        self.camera_monitor = QFrame(overlay)
+        self.camera_monitor.setStyleSheet("background-color: #211e1a; color: #f4e5cd; border-radius: 5px;")
+        camera_layout = QVBoxLayout(self.camera_monitor)
+        camera_layout.setContentsMargins(7, 7, 7, 7)
+        self.camera_preview = QLabel(self.camera_monitor)
+        self.camera_preview.setObjectName("simulation3dStoneCameraPreview")
+        self.camera_preview.setAccessibleName("Live two-hand camera preview")
+        self.camera_preview.setFixedSize(216, 144)
+        self.camera_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.camera_preview.setStyleSheet("background-color: #101923;")
+        self.camera_hint = QLabel(self.camera_monitor)
+        self.camera_hint.setWordWrap(True)
+        self.camera_hint.setMaximumWidth(216)
+        camera_layout.addWidget(self.camera_preview)
+        camera_layout.addWidget(self.camera_hint)
+        self.camera_monitor.hide()
+        top_row.addWidget(self.camera_monitor, 0, Qt.AlignmentFlag.AlignTop)
+        top_row.addStretch(1)
         leave = QPushButton("Exit full screen (Esc)", overlay)
         leave.clicked.connect(self.close)
-        layout.addWidget(leave, 0, Qt.AlignmentFlag.AlignRight)
+        top_row.addWidget(leave, 0, Qt.AlignmentFlag.AlignTop)
+        layout.addLayout(top_row)
         layout.addStretch(1)
 
         panel = QFrame(overlay)
@@ -50,7 +70,8 @@ class StoneGatePresentation(QWidget):
         row = QHBoxLayout(panel)
         row.setContentsMargins(18, 10, 18, 10)
         row.setSpacing(22)
-        commands = QLabel("Open · chi ching fakh    /    Close · chi ching bondh", panel)
+        commands = QLabel("Open · hands apart or chi ching fakh    /    Close · hands close together or chi ching bondh", panel)
+        commands.setWordWrap(True)
         row.addWidget(commands)
         row.addStretch(1)
         status_column = QVBoxLayout()
@@ -84,7 +105,24 @@ class StoneGatePresentation(QWidget):
         self.raise_()
         self.activateWindow()
 
-    def display(self, visual, extent, *, playing: bool, motion: str, voice: str) -> None:
+    def set_camera_preview(self, picture, hand_count: int) -> None:
+        """@brief Display the local camera preview and whether both hands are visible."""
+        if picture is None or picture.isNull():
+            return
+        self.camera_preview.setPixmap(picture.scaled(self.camera_preview.size(), Qt.AspectRatioMode.KeepAspectRatio,
+                                                     Qt.TransformationMode.SmoothTransformation))
+        self.camera_preview.show()
+        hint = "Both hands visible" if hand_count == 2 else "Show both hands"
+        if self.camera_hint.text() != hint:
+            self.camera_hint.setText(hint)
+        self.camera_monitor.show()
+
+    def clear_camera(self) -> None:
+        """@brief Drop the previous camera image when capture ends."""
+        self.camera_preview.clear()
+        self.camera_monitor.hide()
+
+    def display(self, visual, extent, *, playing: bool, motion: str, voice: str, camera: str) -> None:
         """@brief Synchronize the displayed door and controls with the active scene."""
         self.canvas.set_scene((visual,))
         if self._fit:
@@ -95,4 +133,10 @@ class StoneGatePresentation(QWidget):
         if self.voice_status.text() != voice:
             self.voice_status.setText(voice)
         self.voice_status.setVisible(bool(voice))
+        picture = self.camera_preview.pixmap()
+        if picture is None or picture.isNull():
+            self.camera_preview.hide()
+            if self.camera_hint.text() != camera:
+                self.camera_hint.setText(camera)
+            self.camera_monitor.setVisible(bool(camera))
         self.run_button.setVisible(not playing)
