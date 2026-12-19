@@ -46,6 +46,7 @@ from ..pcb.footprint_assignments import ComponentFootprintAssignments
 from ..pcb.project import footprint_component_catalog
 from ..pcb.simulation_links import SimulationPcbLinks
 from ..services.dc_preview import DcPreview
+from ..services.data_sync import SyncConfig
 from ..services.controller_runtime import ControllerImage, ControllerRuntimeGroup
 from ..services.runtime import RuntimeProcess
 from ..services.tasks import BackgroundTask
@@ -54,14 +55,15 @@ from .center_guides import CENTER_GUIDE_SETTING, CenterGuideSettings
 from .component_preview import ComponentPreviewWindow
 from .component_shortcuts import component_categories
 from .connection_tools import ConnectionTools, add_sheet_connector_menu
+from .data_sync import SyncController, SyncFields
 from .differential_pair_prompt import prompt_differential_pair
 from .dock_edges import DockEdgeControls
 from .editor import CodePanel
 from .editor_grid import format_length_mm
 from .editor_menu import EditorMenu
-from .editor_preferences import (AUTOSAVE_MINUTES_SETTING, DEFAULT_AUTOSAVE_MINUTES, DEFAULT_GRID_RESOLUTION,
+from .editor_preferences import (AUTOSAVE_MINUTES_SETTING, AUTOSAVE_SECONDS_SETTING, DEFAULT_GRID_RESOLUTION,
                                  DEFAULT_SCHEMATIC_ROTATION_STEP, GRID_RESOLUTIONS, GRID_RESOLUTION_SETTING,
-                                 MAX_AUTOSAVE_MINUTES, MIN_AUTOSAVE_MINUTES, CanvasCrosshair, editor_preferences)
+                                 CanvasCrosshair, editor_preferences)
 from .editor_workspace import CodeEditorWindow
 from .foldable_panels import FoldablePanels
 from .library_archive import LibraryArchiveMenu
@@ -112,6 +114,15 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.registry = registry
         self.data_dir = data_directory(data_dir)
+        self._settings = self._read_settings()
+        if not restore:
+            retain = ("dataSync", AUTOSAVE_SECONDS_SETTING, AUTOSAVE_MINUTES_SETTING)
+            self._settings = {key: self._settings[key] for key in retain if key in self._settings}
+        self.data_sync = SyncController(self.data_dir, SyncConfig.from_settings(self._settings), self)
+        saved = self._settings.get("savedWorkspace")
+        source = saved.get("path") if isinstance(saved, dict) else None
+        # Load the library and workspaces only after applying incoming design revisions.
+        self.data_sync.start(Path(source) if isinstance(source, str) else None)
         self._schematic_images = SchematicImageLibrary(self.data_dir)
         self._pending_image: QImage | None = None
         self._schematic_drawing_kind = ""
@@ -166,7 +177,6 @@ class MainWindow(QMainWindow):
         self._bus_monitor = None
         self.thread_pool = QThreadPool(self)
         self.thread_pool.setMaxThreadCount(3)
-        self._settings = self._read_settings() if restore else {}
         try:
             self._drawing_defaults = normalize_drawing_style(self._settings.get(DRAWING_PROPERTIES_SETTING))
         except ValueError:
@@ -178,7 +188,7 @@ class MainWindow(QMainWindow):
                                                                          self.editor_preferences.unit))
         self.editor_preferences.set_cursor_mode(self._settings.get("canvasCursor", "arrow"))
         self.editor_preferences.set_rotation_step(self._settings.get("schematicRotationStep", DEFAULT_SCHEMATIC_ROTATION_STEP))
-        self.editor_preferences.set_autosave_minutes(self._settings.get(AUTOSAVE_MINUTES_SETTING, DEFAULT_AUTOSAVE_MINUTES))
+        self.editor_preferences.load_autosave_interval(self._settings)
         self.editor_preferences.set_grid_resolution(self._settings.get(GRID_RESOLUTION_SETTING, DEFAULT_GRID_RESOLUTION))
         self.editor_preferences.set_schematic_colors(self._settings.get("schematicColors"))
         self._theme_name = saved_theme(self._settings)
@@ -201,8 +211,8 @@ class MainWindow(QMainWindow):
         self.periodic_save_timer = QTimer(self)
         self.periodic_save_timer.timeout.connect(self._autosave_open_tasks)
         self._periodic_save_running = False
-        self.editor_preferences.autosave_minutes_changed.connect(self._start_periodic_save)
-        self._start_periodic_save(self.editor_preferences.autosave_minutes)
+        self.editor_preferences.autosave_seconds_changed.connect(self._start_periodic_save)
+        self._start_periodic_save(self.editor_preferences.autosave_seconds)
         self._set_document(self.document, dirty=False)
         if restore:
             self._restore_layout()
@@ -210,6 +220,12 @@ class MainWindow(QMainWindow):
         else:
             self.code_window.show()
         self._title()
+        self.data_sync.reported.connect(self._sync_status)
+        if self.data_sync.config.enabled:
+            # Start the first interval after the editor's save timer is running.
+            if self.data_sync.timer.isActive():
+                self.data_sync.timer.start()
+            self._sync_status(self.data_sync.status)
 
     @property
     def project(self):
@@ -503,6 +519,7 @@ class MainWindow(QMainWindow):
         tools.addAction(self._action("Check installed toolchain", self._check_compiler))
         tools.addAction(self._action("Install component library…", self._install_library))
         tools.addAction(self._action("Load component plugin…", self._load_plugin))
+        tools.addAction(self._action("Sync designs now", self._sync_now))
         service = self.menuBar().addMenu("Se&rvice")
         service.setObjectName("service-menu")
         service.setToolTipsVisible(True)
@@ -560,7 +577,7 @@ class MainWindow(QMainWindow):
         support_menu.addAction(self._action("Submit support report…", self._show_support))
         help_menu = self.menuBar().addMenu("&Help")
         help_menu.addAction(self._action("Controls and model limits", self._show_help))
-        help_menu.addAction(self._action("About SimuLab Desktop", lambda: QMessageBox.about(self, "SimuLab Desktop", f"SimuLab Desktop {__version__}\nNative Python/Qt circuit studio.\nReal AVR8js and official Espressif WASM in an isolated Node process.\nAll workspaces are local.")))
+        help_menu.addAction(self._action("About SimuLab Desktop", lambda: QMessageBox.about(self, "SimuLab Desktop", f"SimuLab Desktop {__version__}\nNative Python/Qt circuit studio.\nReal AVR8js and official Espressif WASM in an isolated Node process.\nLocal workspaces with optional Git sync.")))
 
     def _build_simulation_controls(self):
         self.build_action = self._action("Build", lambda: self.build_code(False))
@@ -598,12 +615,18 @@ class MainWindow(QMainWindow):
             if isinstance(source, str) and isinstance(revision, str):
                 path = Path(source)
                 try:
+                    received = self.data_sync.last
+                    if received and any(self.data_sync.service.files.path(key) == path
+                                        for key in received.downloaded if key.lower().endswith(".sml")):
+                        # The last session closed cleanly and only its named project
+                        # changed remotely. Reopen the received revision, not an old draft.
+                        revision = document_revision(path)
                     saved_snapshot = (load_document_snapshot(path, self.registry)
-                                      if path.is_absolute() and document_revision(path) == revision else None)
+                                      if path.is_absolute() and revision and document_revision(path) == revision else None)
                     if saved_snapshot is not None and saved_snapshot.assets is not None:
                         self._schematic_images.validate_embedded(saved_snapshot.assets)
                         self._schematic_images.stage_embedded(saved_snapshot.assets)
-                except (ValueError, OSError):
+                except (ValueError, OSError, RuntimeError):
                     saved_snapshot = None
                 if saved_snapshot is not None and saved_snapshot.revision == revision:
                     if saved_snapshot.assets is not None:
@@ -615,9 +638,46 @@ class MainWindow(QMainWindow):
                         self._restore_pcb_link(path)
                         self._notice("Recovered the legacy workspace. Use Save to create its SML file.")
                     return
+        received = self.data_sync.last
+        if received and received.downloaded:
+            # Device paths never travel with the project. Reopen a received SML
+            # as saved only if it contains this exact recovery document.
+            for key in received.downloaded:
+                if not key.lower().endswith(".sml"):
+                    continue
+                try:
+                    path = self.data_sync.service.files.path(key)
+                    candidate = self._validated_workspace(path)
+                    if not self._matches_recovery(candidate.document, snapshot.document):
+                        continue
+                    self._schematic_images.stage_embedded(candidate.assets)
+                except (ValueError, OSError, RuntimeError):
+                    continue
+                self._set_document(snapshot.document, dirty=False, path=path, file_revision=candidate.revision)
+                self._record_recent_file(path)
+                self._notice(f"Reopened synced workspace {path}")
+                return
         self._set_document(snapshot.document, dirty=True, modified_source=recovery)
         self._restore_pcb_link(recovery, revision=snapshot.revision)
         self._notice("Recovered the last native workspace. Save it to a project file when ready.")
+
+    @staticmethod
+    def _matches_recovery(saved, recovered):
+        """@brief Compare work including the automatic title fields added on first open."""
+        if saved == recovered:
+            return True
+        day = None
+        # A download has a new modification time. Reuse only the date that
+        # the originating editor filled in on an undated sheet.
+        for before, after in zip(project_sheets(saved["circuit"]), project_sheets(recovered["circuit"])):
+            if not before.get("titleBlock", {}).get("date"):
+                try:
+                    day = date.fromisoformat(after.get("titleBlock", {}).get("date", ""))
+                except (TypeError, ValueError):
+                    return False
+                break
+        initialized = initialize_sheet_revisions(saved["circuit"], day=day)
+        return {**saved, "circuit": initialized} == recovered
 
     def _restore_layout(self):
         try:
@@ -663,6 +723,18 @@ class MainWindow(QMainWindow):
 
     def _notice(self, message):
         self.statusBar().showMessage(message, 15000)
+
+    def _sync_status(self, message):
+        self.output.append(message)
+        self._notice(message)
+
+    def _sync_now(self):
+        if not self.data_sync.config.enabled:
+            self._edit_global_parameters(sync_tab=True)
+            return
+        self._autosave_open_tasks()
+        self._notice("Checking the design repository…")
+        self.data_sync.request(force=True)
 
     def _refresh_sheets(self, *, reset_properties=False):
         sheets = project_sheets(self.project)
@@ -1817,6 +1889,7 @@ class MainWindow(QMainWindow):
             action.triggered.connect(lambda _checked=False, selected=path: self.open_path(selected, show_error=True))
 
     def _record_recent_file(self, path):
+        self.data_sync.track(path)
         try:
             self.recent_files.record(path)
         except OSError as error:
@@ -1979,9 +2052,9 @@ class MainWindow(QMainWindow):
         except (ValueError, OSError) as error:
             self.output.append(f"Autosave: {error}")
 
-    def _start_periodic_save(self, minutes: int) -> None:
+    def _start_periodic_save(self, seconds: int) -> None:
         if not self._closing:
-            self.periodic_save_timer.start(minutes * 60_000)
+            self.periodic_save_timer.start(seconds * 1000)
 
     def _autosave_open_tasks(self) -> None:
         """@brief Checkpoint open work without opening save or filename dialogs."""
@@ -2853,15 +2926,22 @@ class MainWindow(QMainWindow):
         self._settings["editorUnit"] = unit
         self.editor_preferences.set_unit(unit)
 
-    def _edit_global_parameters(self):
+    def _edit_global_parameters(self, *, sync_tab=False):
         """@brief Edit and persist application-wide schematic and file preferences."""
+        from PySide6.QtWidgets import QTabWidget
         from ..core.export_names import export_name_preferences
         from .center_guide_preferences import CenterGuideFields
         from .export_preferences import ExportFilenameFields
+        from .interval_picker import IntervalPicker
 
         dialog = QDialog(self)
         dialog.setWindowTitle("Global parameters")
-        layout = QFormLayout(dialog)
+        outer = QVBoxLayout(dialog)
+        tabs = QTabWidget(dialog)
+        outer.addWidget(tabs)
+        editor = QWidget()
+        layout = QFormLayout(editor)
+        tabs.addTab(editor, "Editor")
         rotation_step = QSpinBox()
         rotation_step.setRange(1, 359)
         rotation_step.setValue(self.editor_preferences.rotation_step)
@@ -2883,34 +2963,44 @@ class MainWindow(QMainWindow):
         center_guides = CenterGuideFields(self.editor_preferences.center_guides, dialog)
         layout.addRow(center_guides)
         prompt = QCheckBox("Show save prompt when closing saved projects")
+        prompt.setObjectName("confirmSaveOnClose")
         prompt.setChecked(self._show_save_prompt_on_close())
         layout.addRow(prompt)
-        autosave_interval = QSpinBox()
-        autosave_interval.setObjectName("autosaveIntervalMinutes")
-        autosave_interval.setRange(MIN_AUTOSAVE_MINUTES, MAX_AUTOSAVE_MINUTES)
-        autosave_interval.setSuffix(" min")
-        autosave_interval.setValue(self.editor_preferences.autosave_minutes)
+        autosave_interval = IntervalPicker(self.editor_preferences.autosave_seconds)
+        autosave_interval.setObjectName("autosaveIntervalSeconds")
+        autosave_interval.setToolTip("Save changes in all open editors. Untitled work is saved as a recovery draft.")
         layout.addRow("Autosave interval", autosave_interval)
         preset, pattern = export_name_preferences(self._settings)
         filenames = ExportFilenameFields(self.project["name"], preset, pattern, dialog)
         layout.addRow(filenames)
+        sync = SyncFields(self.data_sync)
+        tabs.addTab(sync, "Git sync")
+        if sync_tab:
+            tabs.setCurrentWidget(sync)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         accept = buttons.button(QDialogButtonBox.StandardButton.Ok)
-        accept.setEnabled(filenames.is_valid())
-        filenames.validity_changed.connect(accept.setEnabled)
+        def validate():
+            accept.setEnabled(filenames.is_valid() and sync.is_valid())
+        validate()
+        filenames.validity_changed.connect(validate)
+        sync.validity_changed.connect(validate)
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
-        layout.addRow(buttons)
-        if dialog.exec() == QDialog.DialogCode.Accepted and filenames.is_valid():
+        outer.addWidget(buttons)
+        if dialog.exec() == QDialog.DialogCode.Accepted and filenames.is_valid() and sync.is_valid():
             degrees = rotation_step.value()
             preset, pattern = filenames.preferences()
             guide_settings = center_guides.preferences()
             previous_settings = self._settings.copy()
+            connection = sync.preferences()
+            self._settings["dataSync"] = connection.profile()
             self._settings.update(schematicRotationStep=degrees, confirmSaveOnClose=prompt.isChecked(),
                                   exportNamePreset=preset, exportNamePattern=pattern)
             self._settings[MEASUREMENT_UNIT_SETTING] = measurement_unit.currentData()
             self._settings[CENTER_GUIDE_SETTING] = guide_settings.to_profile()
-            self._settings[AUTOSAVE_MINUTES_SETTING] = autosave_interval.value()
+            seconds = autosave_interval.currentData()
+            self._settings[AUTOSAVE_SECONDS_SETTING] = seconds
+            self._settings[AUTOSAVE_MINUTES_SETTING] = max(1, seconds // 60)
             self._settings[GRID_RESOLUTION_SETTING] = grid_resolution.currentData()
             try:
                 self._save_settings()
@@ -2921,8 +3011,10 @@ class MainWindow(QMainWindow):
                 self.editor_preferences.set_rotation_step(degrees)
                 self.editor_preferences.set_measurement_unit(measurement_unit.currentData())
                 self.editor_preferences.set_center_guides(guide_settings)
-                self.editor_preferences.set_autosave_minutes(autosave_interval.value())
+                self.editor_preferences.set_autosave_seconds(seconds)
                 self.editor_preferences.set_grid_resolution(grid_resolution.currentData())
+                self.data_sync.configure(connection, self.file_path)
+        dialog.deleteLater()
 
     def _save_settings(self):
         """@brief Write the active local application settings atomically."""
@@ -2990,6 +3082,9 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, self.view.fit_sheet)
 
     def closeEvent(self, event):
+        if self._closing:
+            event.accept()
+            return
         if self._busy:
             self._cancel_pending()
         if self.dirty and self.isVisible() and not self._confirm_close():
@@ -3047,4 +3142,5 @@ class MainWindow(QMainWindow):
             self._save_settings()
         except OSError:
             pass
+        self.data_sync.finish()
         event.accept()

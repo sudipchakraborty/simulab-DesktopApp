@@ -30,7 +30,7 @@ def window(qtbot, tmp_path, monkeypatch):
     return app
 
 
-def test_interval_tick_saves_the_named_workspace_and_calls_both_editors(window, tmp_path, monkeypatch):
+def test_interval_tick_saves_the_named_workspace_and_calls_all_editors(window, tmp_path, monkeypatch):
     class Editor(QWidget):
         def __init__(self, *, error=None):
             super().__init__(window)
@@ -44,6 +44,7 @@ def test_interval_tick_saves_the_named_workspace_and_calls_both_editors(window, 
     # A failed component or footprint save must not block PCB or schematic autosave.
     component_editor = Editor(error="Test footprint write failure")
     pcb_editor = Editor()
+    scene_editor = Editor()
     monkeypatch.setattr(window, "_component_workspace", component_editor)
     monkeypatch.setattr(window, "_pcb_workspace", pcb_editor)
 
@@ -51,6 +52,8 @@ def test_interval_tick_saves_the_named_workspace_and_calls_both_editors(window, 
     assert window.periodic_save_timer.isActive() and window.periodic_save_timer.interval() == 60_000
     window.editor_preferences.set_autosave_minutes(60)
     assert window.periodic_save_timer.interval() == 3_600_000
+    window.editor_preferences.set_autosave_seconds(10)
+    assert window.periodic_save_timer.interval() == 10_000
 
     path = tmp_path / "workspace.sml"
     assert window.save_to(path)
@@ -59,9 +62,10 @@ def test_interval_tick_saves_the_named_workspace_and_calls_both_editors(window, 
     window.autosave_timer.stop()
     assert window.dirty and document_revision(path) == initial_revision
 
+    monkeypatch.setattr(window, "_simulation_3d", scene_editor)
     window.periodic_save_timer.timeout.emit()
 
-    assert component_editor.calls == pcb_editor.calls == 1
+    assert component_editor.calls == pcb_editor.calls == scene_editor.calls == 1
     assert window.file_path == path and not window.dirty
     assert document_revision(path) != initial_revision
     assert load_document(path, window.registry)["circuit"]["components"] == window.project["components"]

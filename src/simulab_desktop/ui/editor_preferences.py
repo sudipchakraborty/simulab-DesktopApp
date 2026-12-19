@@ -5,13 +5,16 @@ from PySide6.QtGui import QCursor, QPainter, QPalette, QPen
 from PySide6.QtWidgets import QApplication, QWidget
 
 from .center_guides import CenterGuideSettings
+from .interval_picker import INTERVAL_SECONDS
 from .schematic_colors import SchematicColorProfile
 from .schematic_grid import SchematicGridSettings
 
 
 DEFAULT_SCHEMATIC_ROTATION_STEP = 90
 AUTOSAVE_MINUTES_SETTING = "autosaveMinutes"
+AUTOSAVE_SECONDS_SETTING = "autosaveSeconds"
 DEFAULT_AUTOSAVE_MINUTES = 5
+DEFAULT_AUTOSAVE_SECONDS = DEFAULT_AUTOSAVE_MINUTES * 60
 MIN_AUTOSAVE_MINUTES = 1
 MAX_AUTOSAVE_MINUTES = 60
 GRID_RESOLUTION_SETTING = "gridResolution"
@@ -29,6 +32,7 @@ class EditorPreferences(QObject):
     grid_resolution_changed = Signal(int)
     center_guides_changed = Signal(CenterGuideSettings)
     autosave_minutes_changed = Signal(int)
+    autosave_seconds_changed = Signal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -40,7 +44,7 @@ class EditorPreferences(QObject):
         self._schematic_grid = SchematicGridSettings()
         self._grid_resolution = DEFAULT_GRID_RESOLUTION
         self._center_guides = CenterGuideSettings()
-        self._autosave_minutes = DEFAULT_AUTOSAVE_MINUTES
+        self._autosave_seconds = DEFAULT_AUTOSAVE_SECONDS
 
     @property
     def unit(self) -> str:
@@ -84,8 +88,35 @@ class EditorPreferences(QObject):
 
     @property
     def autosave_minutes(self) -> int:
-        """@brief Return the interval between automatic saves in minutes."""
-        return self._autosave_minutes
+        """@return Legacy whole-minute setting, rounded up for sub-minute selections."""
+        return max(1, self.autosave_seconds // 60)
+
+    @property
+    def autosave_seconds(self) -> int:
+        """@return Exact interval between periodic saves in seconds."""
+        return self._autosave_seconds
+
+    def load_autosave_interval(self, settings: dict) -> None:
+        """@brief Restore the precise interval or migrate an older whole-minute profile.
+        @param settings Saved application preferences.
+        """
+        if AUTOSAVE_SECONDS_SETTING in settings:
+            self.set_autosave_seconds(settings[AUTOSAVE_SECONDS_SETTING])
+        else:
+            self.set_autosave_minutes(settings.get(AUTOSAVE_MINUTES_SETTING, DEFAULT_AUTOSAVE_MINUTES))
+
+    def set_autosave_seconds(self, seconds: int) -> None:
+        """@brief Change the shared timer interval, falling back to the default for invalid data.
+        @param seconds A supported duration in seconds.
+        """
+        if type(seconds) is not int or seconds not in INTERVAL_SECONDS:
+            seconds = DEFAULT_AUTOSAVE_SECONDS
+        if seconds != self._autosave_seconds:
+            previous_minutes = self.autosave_minutes
+            self._autosave_seconds = seconds
+            self.autosave_seconds_changed.emit(seconds)
+            if self.autosave_minutes != previous_minutes:
+                self.autosave_minutes_changed.emit(self.autosave_minutes)
 
     def set_autosave_minutes(self, minutes: int) -> None:
         """@brief Set the shared autosave interval, using the default for invalid profile values.
@@ -93,9 +124,7 @@ class EditorPreferences(QObject):
         """
         if type(minutes) is not int or not MIN_AUTOSAVE_MINUTES <= minutes <= MAX_AUTOSAVE_MINUTES:
             minutes = DEFAULT_AUTOSAVE_MINUTES
-        if minutes != self._autosave_minutes:
-            self._autosave_minutes = minutes
-            self.autosave_minutes_changed.emit(minutes)
+        self.set_autosave_seconds(minutes * 60)
 
     def set_schematic_colors(self, overrides) -> None:
         """@brief Apply saved RGB schematic colors with defaults for omitted roles.

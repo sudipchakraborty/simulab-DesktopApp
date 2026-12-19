@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication
 from .core.registry import create_registry
 from .examples import available_examples
 from .ui.main_window import MainWindow
+from .ui.software_updates import SoftwareUpdateController
 from .ui.theme import apply_theme
 
 
@@ -56,7 +57,14 @@ def main(argv=None):
             window.close()
             application.quit()
         QTimer.singleShot(max(1500, options.quit_after), finish)
-    return application.exec()
+    updates = None
+    if options.quit_after is None and not options.screenshot:
+        updates = SoftwareUpdateController(window, window.data_dir, options.data_dir, options.plugin)
+        updates.start()
+    result = application.exec()
+    if updates is not None:
+        updates.finish()
+    return result
 
 
 if __name__ == "__main__":

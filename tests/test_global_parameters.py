@@ -2,14 +2,16 @@
 
 import json
 
+import pytest
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QApplication, QCheckBox, QColorDialog, QComboBox, QDialog,
-                               QDialogButtonBox, QDoubleSpinBox, QPushButton, QSpinBox)
+                               QDialogButtonBox, QDoubleSpinBox, QPushButton)
 
 from simulab_desktop.core.registry import create_registry
 from simulab_desktop.ui.center_guides import CENTER_GUIDE_SETTING, CenterGuideSettings
-from simulab_desktop.ui.editor_preferences import AUTOSAVE_MINUTES_SETTING, DEFAULT_AUTOSAVE_MINUTES
+from simulab_desktop.ui.editor_preferences import (AUTOSAVE_MINUTES_SETTING, AUTOSAVE_SECONDS_SETTING,
+                                                   DEFAULT_AUTOSAVE_MINUTES)
 from simulab_desktop.ui.main_window import MainWindow
 
 
@@ -94,26 +96,44 @@ def test_symbol_center_guide_settings_persist_and_can_use_theme_color(qtbot, mon
     assert json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))[CENTER_GUIDE_SETTING] == hidden.to_profile()
 
 
-def test_autosave_interval_is_bounded_and_persists_from_global_parameters(qtbot, tmp_path):
+@pytest.mark.parametrize("seconds", (10, 30, 60, 3600))
+def test_autosave_interval_is_bounded_and_persists_from_global_parameters(qtbot, tmp_path, seconds):
     window = _show_window(qtbot, tmp_path, restore=False)
     assert window.editor_preferences.autosave_minutes == DEFAULT_AUTOSAVE_MINUTES
 
     def set_interval(dialog):
-        field = dialog.findChild(QSpinBox, "autosaveIntervalMinutes")
-        assert (field.minimum(), field.maximum()) == (1, 60)
-        assert field.value() == DEFAULT_AUTOSAVE_MINUTES
-        field.setValue(60)
+        field = dialog.findChild(QComboBox, "autosaveIntervalSeconds")
+        assert [field.itemData(i) for i in range(field.count())] == [10, 30, *range(60, 3601, 60)]
+        assert field.currentData() == DEFAULT_AUTOSAVE_MINUTES * 60
+        field.setCurrentIndex(field.findData(seconds))
 
-    signal = window.editor_preferences.autosave_minutes_changed
+    signal = window.editor_preferences.autosave_seconds_changed
     with qtbot.assertNotEmitted(signal):
         _edit_global_parameters(qtbot, window, set_interval, accept=False)
-    assert window.editor_preferences.autosave_minutes == DEFAULT_AUTOSAVE_MINUTES
+    assert window.periodic_save_timer.interval() == DEFAULT_AUTOSAVE_MINUTES * 60_000
 
     with qtbot.waitSignal(signal) as changed:
         _edit_global_parameters(qtbot, window, set_interval, accept=True)
-    assert changed.args == [60]
-    assert json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))[AUTOSAVE_MINUTES_SETTING] == 60
+    assert changed.args == [seconds]
+    assert window.periodic_save_timer.isActive() and window.periodic_save_timer.interval() == seconds * 1000
+    stored = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    assert stored[AUTOSAVE_SECONDS_SETTING] == seconds
+    assert stored[AUTOSAVE_MINUTES_SETTING] == max(1, seconds // 60)
     assert window.close()
 
     reopened = _show_window(qtbot, tmp_path, restore=True)
-    assert reopened.editor_preferences.autosave_minutes == 60
+    assert reopened.editor_preferences.autosave_seconds == seconds
+    assert reopened.periodic_save_timer.interval() == seconds * 1000
+
+
+def test_legacy_autosave_interval_survives_reopening_and_upgrading_settings(qtbot, tmp_path):
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({AUTOSAVE_MINUTES_SETTING: 17}), encoding="utf-8")
+    window = _show_window(qtbot, tmp_path, restore=True)
+    assert window.periodic_save_timer.interval() == 17 * 60_000
+
+    def check_interval(dialog):
+        assert dialog.findChild(QComboBox, "autosaveIntervalSeconds").currentData() == 17 * 60
+
+    _edit_global_parameters(qtbot, window, check_interval, accept=True)
+    assert json.loads(settings.read_text(encoding="utf-8"))[AUTOSAVE_SECONDS_SETTING] == 17 * 60

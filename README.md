@@ -21,6 +21,28 @@ The Windows folder build is **`dist\SimuLabDesktop\SimuLabDesktop.exe`**. Keep i
 .\.venv\Scripts\python.exe -m simulab_desktop --plugin plugins\green_indicator.py
 ```
 
+## Autosave, device sync and software updates
+
+**Edit → Global parameters → Editor** sets autosave to 10 seconds, 30 seconds or any whole minute from 1 to 60. A new profile starts at five minutes. Existing minute settings carry over. The timer saves edited workspaces, components, footprints, PCB projects and 3D scenes. Untitled work and files changed outside the editor keep recovery drafts.
+
+### Connect another device
+
+1. Install Git and sign in with access to your private GitHub data repository. Use a dedicated repository with a `main` branch. Keep the software source in a separate repository.
+2. Open **Edit → Global parameters → Git sync**, enable sync and enter the same HTTPS repository URL on each device. Git uses its saved credentials. Keep passwords and tokens out of the URL.
+3. Set **Check for uploads** independently of autosave. The default is 30 seconds. Choose **OK**, then restart for the initial download. **Tools → Sync designs now** saves open edits and checks the repository immediately.
+
+Before loading editors, SimuLab compares the two copies with their last common revisions. During editing, remote changes wait for restart so an upload cannot replace open work. The final close waits for any current upload, then checks again for late saves. If nothing has changed locally, periodic checks and the final check skip the network. A failed push is retried at the next check or launch. The Output panel and the local `.sync/history.log` report results.
+
+The repository's `data/` folder contains saved designs and sketch source, recovery drafts, user component and footprint libraries, boards, schematic images and 3D scenes. Other than SML workspaces opened or saved in the app, files must be in the corresponding profile folders to sync. External SML files appear under `Workspaces/` on another device. **Open design folder** shows those files. Device settings, absolute workspace links, face enrollments, camera models, compiler artifacts, support reports and update history stay on the device. Keep secrets out of sketch source. Git history retains earlier versions. Limits are 32 MiB per file, 256 MiB total and 8,192 files.
+
+If both devices edited a file, **Open conflict copies** shows both versions. At startup, SimuLab applies the repository version and preserves local edits separately. Save the preferred copy back to its normal location to publish it. Prior copies from ordinary replacements and deletions go to `Sync backups`. A missing external drive does not delete registered workspaces. If the entire remote data set unexpectedly disappears, sync pauses to protect local files.
+
+### Software releases
+
+Interactive launches check the official Desktop repository in the background. A higher stable version on `main` offers **Update now** and **Later**. Updating goes through the normal save and sync flow, verifies the approved revision again, installs it and restarts. Canceling close cancels the update. **Later** logs the decision in the profile's `updates/history.jsonl` and asks again on a subsequent launch.
+
+Automatic installation requires Git and access to the official Desktop repository. Source checkouts must be on a clean `main` branch that can fast-forward. Installed Python packages use pip. A Windows folder build in its source checkout needs the build environment. A standalone copy without the checkout reports new versions and requires a replacement application folder. To publish a version, increase both `project.version` in `pyproject.toml` and `__version__` in `src/simulab_desktop/__init__.py` to the same X.Y.Z number.
+
 ## Native workspace
 
 - **File → Export** saves the active schematic sheet as **PDF**, **PNG**, or **JPEG** on white in every display theme. **Workspace → Export canvas PNG** saves the current view with the same white background. Choose a folder and edit the suggested filename in the save dialog. **Edit → Global parameters → Export filename pattern** sets the suggestion. Choose `{project}_{ddmmyy}`, `{ddmmyy}_{project}`, or a custom pattern with a live preview.

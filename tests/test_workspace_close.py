@@ -107,7 +107,7 @@ def test_global_parameters_can_restore_the_saved_workspace_prompt(make_window, t
 
     def change_settings():
         dialog = QApplication.activeModalWidget()
-        checkbox = dialog.findChild(QCheckBox)
+        checkbox = dialog.findChild(QCheckBox, "confirmSaveOnClose")
         if checkbox is not None:
             controls.append(checkbox.isChecked())
             checkbox.setChecked(True)

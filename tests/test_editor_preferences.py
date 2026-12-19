@@ -22,6 +22,22 @@ def test_autosave_interval_validates_saved_minutes_and_notifies_open_editors(qtb
         assert preferences.autosave_minutes == DEFAULT_AUTOSAVE_MINUTES
 
 
+def test_autosave_seconds_validate_values_and_notify_subminute_changes(qtbot):
+    from simulab_desktop.ui.editor_preferences import DEFAULT_AUTOSAVE_SECONDS, EditorPreferences
+
+    preferences = EditorPreferences()
+    preferences.set_autosave_seconds(10)
+    with qtbot.waitSignal(preferences.autosave_seconds_changed) as changed:
+        preferences.set_autosave_seconds(30)
+    assert changed.args == [30]
+    with qtbot.assertNotEmitted(preferences.autosave_seconds_changed):
+        preferences.set_autosave_seconds(30)
+    for invalid in (0, 1, 9, 11, 3601, 10.0, True, "30", None):
+        preferences.set_autosave_seconds(10)
+        preferences.set_autosave_seconds(invalid)
+        assert preferences.autosave_seconds == DEFAULT_AUTOSAVE_SECONDS
+
+
 def test_center_guide_profile_round_trips_and_recovers_invalid_fields():
     import json
 
